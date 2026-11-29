@@ -33,6 +33,7 @@ var (
 	hookIngestStdout io.Writer = os.Stdout
 	hookIngestGetenv           = os.Getenv
 	hookIngestNow              = time.Now
+	hookIngestGetwd            = os.Getwd
 	// hookIngestRawArgs are the command line arguments, read when urfave/cli couldn't parse
 	// them.
 	hookIngestRawArgs = func() []string { return os.Args }
@@ -41,6 +42,11 @@ var (
 // HookIngestCommand is what the Cursor and Antigravity hooks run (`shelltime cursor install`,
 // `shelltime agy install`). It must never get in the agent's way: whatever happens, stdout
 // holds exactly the reply that lets the agent carry on, and the command exits 0.
+//
+// With --event ShellCommand it records a command an Antigravity remote agent ran instead: that
+// agent runs outside its VM and no hook there, so cloud.bash's login profile reports each
+// command (stdin) with --session, --exit-code and --duration-ms. Nothing is written to stdout
+// then, since no agent waits for a reply.
 var HookIngestCommand = &cli.Command{
 	Name:     "hook-ingest",
 	Usage:    "record a Cursor or Antigravity hook event (run by the agent's hooks)",
@@ -50,14 +56,31 @@ var HookIngestCommand = &cli.Command{
 		&cli.StringFlag{Name: "agent", Usage: "the agent that runs the hook: cursor, or agy (antigravity)"},
 		&cli.StringFlag{Name: "event", Usage: "the hook event"},
 		&cli.BoolFlag{Name: "project", Usage: "run from a project's hook file (cursor/agy install)"},
+		&cli.StringFlag{Name: "session", Usage: "with --event ShellCommand: the conversation the command belongs to"},
+		&cli.IntFlag{Name: "exit-code", Usage: "with --event ShellCommand: the command's exit status"},
+		&cli.Int64Flag{Name: "duration-ms", Value: -1, Usage: "with --event ShellCommand: how long the command ran"},
 	},
 	Action: func(c *cli.Context) error {
+		if agenthook.IsShellCommandEvent(c.String("event")) {
+			runShellCommandIngest(c.Context, c.String("agent"), agenthook.ShellCommand{
+				SessionID:  c.String("session"),
+				ExitCode:   c.Int("exit-code"),
+				DurationMs: c.Int64("duration-ms"),
+			})
+			return nil
+		}
 		runHookIngest(c.Context, c.String("agent"), c.String("event"), c.Bool("project"))
 		return nil
 	},
 	OnUsageError: func(c *cli.Context, err error, isSubcommand bool) error {
 		// The hook still answers. Read the flags from the arguments as they are.
 		agent, event, project := hookIngestFlagsFromArgs(hookIngestRawArgs())
+		if agenthook.IsShellCommandEvent(event) {
+			// No agent waits on a shell command's report, and its flags can't be trusted
+			SetupLogger(os.ExpandEnv("$HOME/" + model.COMMAND_BASE_STORAGE_FOLDER))
+			slog.Warn("hook-ingest: shell command not recorded", slog.String("agent", agent), slog.Any("err", err))
+			return nil
+		}
 		runHookIngest(c.Context, agent, event, project)
 		return nil
 	},
@@ -119,6 +142,47 @@ func runHookIngest(ctx context.Context, agent, event string, project bool) {
 		return
 	}
 	ev.YieldToUserHooks = project && ev.Cloud == "" && userHooksRecord(ev.Agent, ev.HookEventName)
+	recordHookEvent(ctx, ev)
+}
+
+// runShellCommandIngest records a command a cloud agent's login shell ran (--event
+// ShellCommand): the command is stdin, the folder it ended in this process's working directory,
+// the rest comes from the flags. It writes nothing to stdout, and a panic is only logged.
+func runShellCommandIngest(ctx context.Context, agent string, cmd agenthook.ShellCommand) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			slog.Error("hook-ingest failed", slog.Any("panic", r))
+		}
+	}()
+
+	// The log goes to a file (or stderr), never stdout
+	SetupLogger(os.ExpandEnv("$HOME/" + model.COMMAND_BASE_STORAGE_FOLDER))
+
+	readCtx, cancel := context.WithTimeout(ctx, hookIngestStdinTimeout)
+	stdin, readErr := readWithTimeout(readCtx, hookIngestStdin, hookIngestStdinLimit)
+	cancel()
+	// A command over the limit is kept from its start: the event holds 64 KB of it anyway
+	if readErr != nil && !errors.Is(readErr, errInputTooLarge) {
+		slog.Warn("hook-ingest: couldn't read the shell command", slog.String("agent", agent), slog.Any("err", readErr))
+		return
+	}
+	cmd.Command = string(stdin)
+	cmd.Workspace, _ = hookIngestGetwd()
+
+	ev, err := agenthook.NormalizeShellCommand(agent, cmd, hookIngestNow(), hookIngestGetenv)
+	if err != nil {
+		slog.Warn("hook-ingest: shell command not recorded", slog.String("agent", agent), slog.Any("err", err))
+		return
+	}
+	recordHookEvent(ctx, ev)
+}
+
+// recordHookEvent hands ev to the daemon, or without one keeps it in the pending file the
+// daemon resends from.
+func recordHookEvent(ctx context.Context, ev agenthook.Event) {
 	ev.Hostname, _ = os.Hostname()
 
 	// Fast path, before any config is read: the daemon applies the privacy settings, adds the

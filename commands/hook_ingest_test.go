@@ -44,9 +44,11 @@ func setupHookIngest(t *testing.T, stdin io.Reader) *hookIngestTest {
 	stdout := &bytes.Buffer{}
 	origConfig, origIn, origOut := configService, hookIngestStdin, hookIngestStdout
 	origEnv, origNow, origArgs, origSocket := hookIngestGetenv, hookIngestNow, hookIngestRawArgs, trackSocketPath
+	origGetwd := hookIngestGetwd
 	t.Cleanup(func() {
 		configService, hookIngestStdin, hookIngestStdout = origConfig, origIn, origOut
 		hookIngestGetenv, hookIngestNow, hookIngestRawArgs, trackSocketPath = origEnv, origNow, origArgs, origSocket
+		hookIngestGetwd = origGetwd
 	})
 	configService = mc
 	hookIngestStdin = stdin
@@ -54,6 +56,7 @@ func setupHookIngest(t *testing.T, stdin io.Reader) *hookIngestTest {
 	hookIngestGetenv = func(string) string { return "" }
 	hookIngestNow = func() time.Time { return time.Date(2026, 11, 27, 9, 0, 0, 0, time.UTC) }
 	hookIngestRawArgs = func() []string { return nil }
+	hookIngestGetwd = func() (string, error) { return "/home/antigravity/server", nil }
 	trackSocketPath = filepath.Join(home, "no-daemon.sock")
 	return &hookIngestTest{home: home, stdout: stdout, config: mc}
 }
@@ -603,4 +606,73 @@ func TestUserHooksRecord_ProjectCommandsInTheUserFile(t *testing.T) {
 	require.NoError(t, os.WriteFile(path, data, 0644))
 
 	assert.False(t, userHooksRecord(agenthook.AgentCursor, "stop"), "the project hook must not leave the event to itself")
+}
+
+func TestHookIngest_ShellCommandWithoutDaemonSavesEvent(t *testing.T) {
+	h := setupHookIngest(t, strings.NewReader("cd ~/server && go test ./...\n"))
+	h.config.On("ReadConfigFile", mock.Anything).Return(model.ShellTimeConfig{}, nil)
+
+	h.run(t, "--agent", "agy", "--event", "ShellCommand", "--session", "f35305b9", "--exit-code", "1", "--duration-ms", "1520")
+
+	assert.Empty(t, h.stdout.String(), "no agent waits for a reply")
+	events := pendingHookEvents(t)
+	require.Len(t, events, 1)
+	ev := events[0]
+	assert.Equal(t, agenthook.AgentAntigravity, ev.Agent)
+	assert.Equal(t, "f35305b9", ev.SessionID)
+	assert.Equal(t, agenthook.HookEventShellCommand, ev.HookEventName)
+	assert.Equal(t, agenthook.EventToolFailure, ev.EventType)
+	assert.Equal(t, "exit status 1", ev.Error)
+	assert.Equal(t, agenthook.AntigravityShellTool, ev.ToolName)
+	assert.Equal(t, "cd ~/server && go test ./...", ev.Command)
+	assert.Equal(t, "/home/antigravity/server", ev.Workspace, "the folder the command ended in")
+	assert.Equal(t, int64(1520), ev.DurationMs)
+	assert.Equal(t, "2026-11-27T09:00:00Z", ev.Timestamp)
+	assert.NotEmpty(t, ev.Hostname)
+}
+
+func TestHookIngest_ShellCommandSendsToDaemon(t *testing.T) {
+	h := setupHookIngest(t, strings.NewReader("ls -la"))
+	socketPath, got := fakeHookDaemon(t, `{"status":"ok"}`)
+	trackSocketPath = socketPath
+
+	h.run(t, "--agent", "agy", "--event", "ShellCommand", "--session", "s1")
+
+	assert.Empty(t, h.stdout.String())
+	select {
+	case msg := <-got:
+		assert.Equal(t, daemon.SocketMessageTypeAgentHook, msg.Type)
+		raw, err := json.Marshal(msg.Payload)
+		require.NoError(t, err)
+		var ev agenthook.Event
+		require.NoError(t, json.Unmarshal(raw, &ev))
+		assert.Equal(t, "s1", ev.SessionID)
+		assert.Equal(t, agenthook.EventToolUse, ev.EventType)
+		assert.Equal(t, "ls -la", ev.Command)
+		assert.Zero(t, ev.DurationMs, "no --duration-ms, no duration")
+		assert.False(t, ev.YieldToUserHooks)
+	case <-time.After(2 * time.Second):
+		t.Fatal("the daemon got nothing")
+	}
+	assert.Empty(t, pendingHookEvents(t))
+}
+
+func TestHookIngest_ShellCommandRecordsNothingWithoutASession(t *testing.T) {
+	h := setupHookIngest(t, strings.NewReader("ls"))
+
+	h.run(t, "--agent", "agy", "--event", "ShellCommand", "--exit-code", "0")
+
+	assert.Empty(t, h.stdout.String())
+	assert.Empty(t, pendingHookEvents(t))
+}
+
+func TestHookIngest_ShellCommandWithBadFlagsRecordsNothing(t *testing.T) {
+	args := []string{"--agent", "agy", "--event", "ShellCommand", "--session", "s1", "--exit-code", "abc"}
+	h := setupHookIngest(t, strings.NewReader("ls"))
+	hookIngestRawArgs = func() []string { return append([]string{"shelltime", "hook-ingest"}, args...) }
+
+	h.run(t, args...)
+
+	assert.Empty(t, h.stdout.String(), "not even a hook's reply")
+	assert.Empty(t, pendingHookEvents(t))
 }
