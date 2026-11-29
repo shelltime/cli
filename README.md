@@ -110,7 +110,7 @@ shelltime agy install      # in each repository you use Google Antigravity in
 | `shelltime codex projects` | Same as `shelltime cc projects`: the projects of both agents are grouped together |
 | `shelltime cursor install` | Add the ShellTime hooks to the current repository's `.cursor/hooks.json` (Cursor IDE, `cursor-agent` and Cloud Agents) |
 | `shelltime cursor uninstall` | Remove the ShellTime hooks from the current repository's `.cursor/hooks.json` and `~/.cursor/hooks.json` |
-| `shelltime agy install` | Add the ShellTime hook group to the current repository's `.agents/hooks.json` (Antigravity app, `agy` CLI and the Antigravity agent's Gemini API sandbox); `shelltime antigravity` works too |
+| `shelltime agy install` | Add the ShellTime hook group to the current repository's `.agents/hooks.json` (Antigravity app, `agy` CLI and the Antigravity agent's Gemini API sandbox; remote agents run no hooks, see [Cloud agents](#cloud-agents)); `shelltime antigravity` works too |
 | `shelltime agy uninstall` | Remove the ShellTime hook group from the current repository's `.agents/hooks.json` and `~/.gemini/config/hooks.json` |
 
 ### Environment helpers
@@ -225,6 +225,8 @@ Token usage (used to calculate estimated USD cost on the server) is captured per
 ### Cloud agents
 
 In a Cursor Cloud Agent's environment, install ShellTime, sign it in (`shelltime auth --token …`), set `SHELLTIME_CLOUD=true` in the environment's variables or secrets, and keep `shelltime-daemon` running, started with that variable set: the daemon reads it once, when it starts (or put `aiCloudOnly: true` in its config). The committed hooks do the rest. Cursor marks a cloud run only in `sessionStart` (`is_background_agent`), which the daemon passes on to the session's later events, so the variable is what marks every event. The Antigravity agent's Gemini API sandbox needs the same setup (its environment takes variables too); its hooks are marked as cloud by the sandbox's OS user, `antigravity`, even without the variable. With the variable the machine collects AI coding agent usage only (see `aiCloudOnly` in [CONFIG.md](docs/CONFIG.md)). Claude Code cloud environments (`CLAUDE_CODE_REMOTE=true`) count as cloud too.
+
+Antigravity **remote agents** (`antigravity.google.com/remote`) are different: the agent runs outside its VM and runs no hook there, neither `.agents/hooks.json` nor `~/.gemini/config/hooks.json`. It sends each command into the VM as `bash -l -c <command>` with `JULES_SESSION_ID` set. Add `curl -fsSL https://raw.githubusercontent.com/shelltime/installation/main/cloud.bash | bash` to the environment's setup script, with your token in `SHELLTIME_TOKEN`: it installs ShellTime and a login profile script that reports each command when its shell exits (`shelltime hook-ingest --agent agy --event ShellCommand --session <id> --exit-code <n> [--duration-ms <ms>]`, command on stdin). Each conversation then shows as a cloud Antigravity session of `run_command` calls, failed when the command exited non-zero, in the folder it ended in. Prompts, replies and token usage never reach the VM, so these sessions have none.
 
 ## Projects
 
