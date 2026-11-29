@@ -94,7 +94,20 @@ func TestNormalizeShellCommand_CapsText(t *testing.T) {
 
 	assert.LessOrEqual(t, len(ev.Command), MaxTextBytes)
 	assert.LessOrEqual(t, len(ev.ToolInput), MaxTextBytes)
+	assert.True(t, json.Valid([]byte(ev.ToolInput)), "the input is cut before it is encoded")
 	assert.True(t, strings.HasPrefix(ev.Command, "echo é"))
+
+	// Escaping makes the input up to six times the command
+	escaped := strings.Repeat("\x01\"", MaxTextBytes/2)
+	ev, err = NormalizeShellCommand("agy", ShellCommand{SessionID: "s1", Command: "echo " + escaped, Workspace: "/" + strings.Repeat("w", 10_000)}, testNow, nil)
+	require.NoError(t, err)
+	assert.LessOrEqual(t, len(ev.ToolInput), MaxTextBytes)
+	assert.True(t, json.Valid([]byte(ev.ToolInput)))
+	var args map[string]string
+	require.NoError(t, json.Unmarshal([]byte(ev.ToolInput), &args))
+	assert.True(t, strings.HasPrefix(args["CommandLine"], "echo \x01\""))
+	assert.Len(t, args["Cwd"], maxShellWorkspaceBytes)
+	assert.Equal(t, "echo "+escaped[:MaxTextBytes-len("echo ")], ev.Command, "the command itself keeps its 64 KB")
 }
 
 func TestNormalizeShellCommand_InputIsJSON(t *testing.T) {

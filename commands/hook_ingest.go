@@ -161,6 +161,8 @@ func runShellCommandIngest(ctx context.Context, agent string, cmd agenthook.Shel
 	// The log goes to a file (or stderr), never stdout
 	SetupLogger(os.ExpandEnv("$HOME/" + model.COMMAND_BASE_STORAGE_FOLDER))
 
+	// The profile pipes the command in, so stdin ends at once; the hooks' bound only matters for
+	// a caller that leaves it open, whose shell then waits that long to exit
 	readCtx, cancel := context.WithTimeout(ctx, hookIngestStdinTimeout)
 	stdin, readErr := readWithTimeout(readCtx, hookIngestStdin, hookIngestStdinLimit)
 	cancel()

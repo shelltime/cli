@@ -37,9 +37,13 @@ type ShellCommand struct {
 	// Workspace is the directory the command ended in.
 	Workspace string
 	ExitCode  int
-	// DurationMs is how long the command ran; negative when unknown.
+	// DurationMs is how long the command ran. Zero or less sends none: Event.DurationMs leaves
+	// 0 out, so a command under a millisecond has no duration either.
 	DurationMs int64
 }
+
+// maxShellWorkspaceBytes caps the folder in the tool input: a path is never longer on Linux.
+const maxShellWorkspaceBytes = 4096
 
 // IsShellCommandEvent reports whether an --event value names HookEventShellCommand.
 func IsShellCommandEvent(event string) bool {
@@ -68,19 +72,19 @@ func NormalizeShellCommand(agent string, cmd ShellCommand, now time.Time, getenv
 	if command == "" {
 		return Event{}, ErrEmptyPayload
 	}
-	workspace := workspacePath(cmd.Workspace)
+	workspace := capText(workspacePath(cmd.Workspace), maxShellWorkspaceBytes)
 
-	// The input of Antigravity's own run_command calls
-	args := map[string]string{"CommandLine": command}
-	if workspace != "" {
-		args["Cwd"] = workspace
-	}
-	// Without HTML escaping: the input is shown as the command reads, && and all
-	var input bytes.Buffer
-	enc := json.NewEncoder(&input)
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(args); err != nil {
+	input, err := shellToolInput(command, workspace)
+	if err != nil {
 		return Event{}, err
+	}
+	// capEvent would cut the JSON short: cut the command instead, in proportion, since escaping
+	// can make it up to six times longer
+	for len(input) > MaxTextBytes && command != "" {
+		command = capText(command, max(len(command)*MaxTextBytes/len(input)-1, 0))
+		if input, err = shellToolInput(command, workspace); err != nil {
+			return Event{}, err
+		}
 	}
 
 	ev := Event{
@@ -91,8 +95,8 @@ func NormalizeShellCommand(agent string, cmd ShellCommand, now time.Time, getenv
 		Timestamp:     now.UTC().Format(time.RFC3339Nano),
 		Workspace:     workspace,
 		ToolName:      AntigravityShellTool,
-		Command:       command,
-		ToolInput:     strings.TrimSuffix(input.String(), "\n"),
+		Command:       strings.TrimSpace(cmd.Command),
+		ToolInput:     input,
 	}
 	if cmd.DurationMs > 0 {
 		ev.DurationMs = cmd.DurationMs
@@ -110,4 +114,20 @@ func NormalizeShellCommand(agent string, cmd ShellCommand, now time.Time, getenv
 	ev.Cloud = cloudSignal(canonical, payload{}, getenv)
 	capEvent(&ev)
 	return ev, nil
+}
+
+// shellToolInput is the input of Antigravity's own run_command calls, as JSON without HTML
+// escaping: it is shown as the command reads, && and all.
+func shellToolInput(command, workspace string) (string, error) {
+	args := map[string]string{"CommandLine": command}
+	if workspace != "" {
+		args["Cwd"] = workspace
+	}
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(args); err != nil {
+		return "", err
+	}
+	return strings.TrimSuffix(buf.String(), "\n"), nil
 }
