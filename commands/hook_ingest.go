@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -90,12 +91,13 @@ var HookIngestCommand = &cli.Command{
 // one takes it, else in the pending file the daemon resends from. Nothing else ever reaches
 // stdout, and a panic still answers.
 //
-// project is set when a project's hook file runs it. An older version may have left its hooks
-// in the agent's user-level file, which the agent runs next to the project's, so the event is
-// left to those when they record it too, unless it ran in a cloud VM: Cursor Cloud Agents never
-// run the user's hooks, even where a setup script wrote some. Cursor names a cloud run only in
-// sessionStart, which the daemon remembers for the session's later events, so a daemon makes
-// that call (YieldToUserHooks); without one the event is left to the user's hook.
+// project is set when a project's hook file runs it. The agent runs its user-level (global)
+// hook file next to the project's, so the event is left to the global hooks when they record it
+// too (`install --global`, or what an older version installed there), unless it ran in a cloud
+// VM: Cursor Cloud Agents never run the user's hooks, even where a setup script wrote some.
+// Cursor names a cloud run only in sessionStart, which the daemon remembers for the session's
+// later events, so a daemon makes that call (YieldToUserHooks); without one the event is left
+// to the global hook.
 func runHookIngest(ctx context.Context, agent, event string, project bool) {
 	if ctx == nil {
 		ctx = context.Background()
@@ -266,11 +268,13 @@ func hookIngestFlagsFromArgs(args []string) (agent, event string, project bool) 
 	return agent, event, project
 }
 
-// userHooksRecord reports whether the agent's user-level hook file still holds a ShellTime hook
-// an older version installed for event, with a binary that is still there, so the agent records
-// the event through it. Those name the binary by its absolute path; a project's commands name
-// it by PATH, and one copied into the user file counts as not recording, like anything this
-// can't read, so the project hook records the event instead.
+// userHooksRecord reports whether the agent's user-level hook file holds a ShellTime hook for
+// event that records it, so the project's hook can leave the event to it: the command
+// `install --global` writes, which looks for the same binaries in the same places as the
+// project's (so it records wherever the project's does), or one an older version wrote, which
+// names its binary by an absolute path, while that binary is still there. A project's command
+// copied into the user file counts as not recording, since it would leave the event to itself,
+// and so does anything this can't read: the project hook records the event then.
 func userHooksRecord(agent, event string) bool {
 	var events []string
 	var status model.AgentHooksStatus
@@ -288,10 +292,13 @@ func userHooksRecord(agent, event string) bool {
 	if err != nil || !status.Installed {
 		return false
 	}
-	// The binaries of this event's commands: another event's binary says nothing about it
+	// This event's commands: another event's say nothing about it
 	for _, managed := range events {
 		if !strings.EqualFold(managed, event) {
 			continue
+		}
+		if slices.Contains(status.GlobalEvents, managed) {
+			return true
 		}
 		for _, bin := range status.EventBinaries[managed] {
 			if hookBinaryExists(bin) {
@@ -300,6 +307,19 @@ func userHooksRecord(agent, event string) bool {
 		}
 	}
 	return false
+}
+
+// globalHooksRecord reports whether an agent's user-level hook file, with status, records
+// events: with the command `install --global` writes, or with an older version's whose binary is
+// still there. Like userHooksRecord, but for any event.
+func globalHooksRecord(status model.AgentHooksStatus) bool {
+	if !status.Installed {
+		return false
+	}
+	if len(status.GlobalEvents) > 0 {
+		return true
+	}
+	return slices.ContainsFunc(status.Binaries, hookBinaryExists)
 }
 
 // hookBinaryExists reports whether an older version's hook command runs a binary that is still

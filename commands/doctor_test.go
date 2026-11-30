@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -713,7 +714,7 @@ func TestDoctorCheckCursor(t *testing.T) {
 	require.NoError(t, os.WriteFile(daemonBin, []byte("#!/bin/sh\n"), 0755))
 	results = doctorCheckCursor(env)
 	assert.False(t, hasDoctorResult(results, "cursor.hook_tools"))
-	assert.False(t, hasDoctorResult(results, "cursor.user_hooks"))
+	assert.False(t, hasDoctorResult(results, "cursor.global_hooks"))
 	assert.Len(t, results, 1)
 
 	// An older install of this project's hooks, without some events
@@ -726,37 +727,92 @@ func TestDoctorCheckCursor(t *testing.T) {
 	// What an older version left in ~/.cursor/hooks.json: working, then with its binary gone
 	exe, err := os.Executable()
 	require.NoError(t, err)
-	installUserHooksFor(t, model.NewCursorHooksService().Path(), "cursor", agenthook.CursorEvents, exe)
-	user := findDoctorResult(t, doctorCheckCursor(env), "cursor.user_hooks")
+	userPath := model.NewCursorHooksService().Path()
+	installUserHooksFor(t, userPath, "cursor", agenthook.CursorEvents, exe)
+	user := findDoctorResult(t, doctorCheckCursor(env), "cursor.global_hooks")
 	assert.Equal(t, doctorInfo, user.Status)
 	assert.Contains(t, user.Message, "older version")
+	assert.Contains(t, user.Message, "shelltime cursor install --global")
 	assert.Nil(t, user.AutoFix, "working hooks aren't taken away")
 
-	installUserHooksFor(t, model.NewCursorHooksService().Path(), "cursor", agenthook.CursorEvents, "/gone/shelltime")
-	user = findDoctorResult(t, doctorCheckCursor(env), "cursor.user_hooks")
+	installUserHooksFor(t, userPath, "cursor", agenthook.CursorEvents, "/gone/shelltime")
+	user = findDoctorResult(t, doctorCheckCursor(env), "cursor.global_hooks")
 	assert.Equal(t, doctorFail, user.Status)
 	assert.Contains(t, user.Message, "/gone/shelltime")
 	assert.Contains(t, user.Message, "doesn't exist")
+	assert.Contains(t, user.Fix, "shelltime cursor uninstall --global")
 	require.NotNil(t, user.AutoFix)
-	assert.Equal(t, "cursor.user_hooks", user.AutoFix.Key)
+	assert.Equal(t, "cursor.global_hooks", user.AutoFix.Key)
 	captureColor(t)
 	require.NoError(t, user.AutoFix.Run(nil))
-	assert.False(t, hasDoctorResult(doctorCheckCursor(env), "cursor.user_hooks"), "the fix removed them")
+	user = findDoctorResult(t, doctorCheckCursor(env), "cursor.global_hooks")
+	assert.Equal(t, doctorOK, user.Status, "the fix rewrote them into the global hooks")
+	assert.Contains(t, user.Message, "record Cursor in every folder")
+	globalStatus, err := model.NewCursorHooksService().Status()
+	require.NoError(t, err)
+	assert.Equal(t, agenthook.CursorEvents, globalStatus.GlobalEvents)
 
-	// A project's command copied into the user file isn't an older version's hook
-	userPath := model.NewCursorHooksService().Path()
+	// Global hooks of a version that registered fewer events
+	require.NoError(t, os.WriteFile(userPath, []byte(`{"version":1,"hooks":{"stop":[{"command":`+strconv.Quote(model.CursorGlobalHookCommand("stop"))+`}]}}`), 0644))
+	events = findDoctorResult(t, doctorCheckCursor(env), "cursor.global_hook_events")
+	assert.Equal(t, doctorWarn, events.Status)
+	assert.Contains(t, events.Message, "beforeSubmitPrompt")
+	require.NotNil(t, events.AutoFix)
+	require.NoError(t, events.AutoFix.Run(nil))
+	assert.False(t, hasDoctorResult(doctorCheckCursor(env), "cursor.global_hook_events"))
+
+	// A project's command copied into the global file records next to the project's, so events
+	// in projects with their own hooks count twice
 	copied, err := json.Marshal(map[string]any{"version": 1, "hooks": map[string]any{
 		"stop": []any{map[string]any{"command": model.CursorProjectHookCommand("stop")}},
 	}})
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(userPath, copied, 0644))
-	assert.False(t, hasDoctorResult(doctorCheckCursor(env), "cursor.user_hooks"))
+	user = findDoctorResult(t, doctorCheckCursor(env), "cursor.global_hooks")
+	assert.Equal(t, doctorWarn, user.Status)
+	assert.Contains(t, user.Message, "counted twice")
+	require.NotNil(t, user.AutoFix)
+	require.NoError(t, user.AutoFix.Run(nil))
+	assert.Equal(t, doctorOK, findDoctorResult(t, doctorCheckCursor(env), "cursor.global_hooks").Status)
+
+	// With global hooks, a project without its own is still recorded: a note, and no fix that
+	// writes a hook file into it
+	require.NoError(t, model.NewCursorProjectHooksService(repo).Uninstall())
+	hooks = findDoctorResult(t, doctorCheckCursor(env), "cursor.hooks")
+	assert.Equal(t, doctorInfo, hooks.Status)
+	assert.Contains(t, hooks.Message, "your global hooks record Cursor in it")
+	assert.Contains(t, hooks.Fix, "Cloud Agents")
+	assert.Nil(t, hooks.AutoFix)
+
+	// Global hooks that record nothing don't stand in for the project's
+	installUserHooksFor(t, userPath, "cursor", agenthook.CursorEvents, "/gone/shelltime")
+	results = doctorCheckCursor(env)
+	hooks = findDoctorResult(t, results, "cursor.hooks")
+	assert.Equal(t, doctorWarn, hooks.Status, "the global hooks' binary is gone")
+	assert.NotNil(t, hooks.AutoFix)
+	assert.Equal(t, doctorFail, findDoctorResult(t, results, "cursor.global_hooks").Status)
+	require.NoError(t, model.NewCursorHooksService().Install())
+
+	// Outside a project the global hooks are checked, with what they record with
+	t.Chdir(home)
+	results = doctorCheckCursor(env)
+	assert.False(t, hasDoctorResult(results, "cursor.hooks"), "nothing to say about projects")
+	assert.Equal(t, doctorOK, findDoctorResult(t, results, "cursor.global_hooks").Status)
+	assert.False(t, hasDoctorResult(results, "cursor.hook_tools"))
+	require.NoError(t, os.Remove(daemonBin))
+	tools = findDoctorResult(t, doctorCheckCursor(env), "cursor.hook_tools")
+	assert.Equal(t, doctorWarn, tools.Status)
+	assert.Contains(t, tools.Message, "shelltime-daemon")
+	require.NoError(t, os.WriteFile(daemonBin, []byte("#!/bin/sh\n"), 0755))
+	require.NoError(t, model.NewCursorHooksService().Uninstall())
+	require.NoError(t, model.NewCursorProjectHooksService(repo).Install())
 
 	// Outside a project there is no project file to check
 	t.Chdir(home)
 	hooks = findDoctorResult(t, doctorCheckCursor(env), "cursor.hooks")
 	assert.Equal(t, doctorSkip, hooks.Status)
 	assert.Contains(t, hooks.Message, "run `shelltime doctor` in a project's repository")
+	assert.Contains(t, hooks.Message, "`shelltime cursor install --global`")
 
 	// Nor in a folder outside a repository: doctor never offers to write a hook file there
 	t.Chdir(t.TempDir())
@@ -823,20 +879,27 @@ func TestDoctorCheckAntigravity(t *testing.T) {
 	require.NoError(t, os.MkdirAll(filepath.Join(home, ".gemini", "config"), 0755))
 	userPath := model.NewAntigravityHooksService().Path()
 	require.NoError(t, os.WriteFile(userPath, []byte("{,"), 0644))
-	assert.False(t, hasDoctorResult(doctorCheckAntigravity(env), "antigravity.user_hooks"))
+	assert.False(t, hasDoctorResult(doctorCheckAntigravity(env), "antigravity.global_hooks"))
 
-	// unless an older version's hooks are in it, which can then be neither checked nor removed
+	// unless ShellTime's hooks are in it, which can then be neither checked nor removed
 	require.NoError(t, os.WriteFile(userPath, []byte(`{"shelltime":{"Stop":[{"command":"/a/shelltime hook-ingest --agent agy --event Stop"}]},}`), 0644))
-	user := findDoctorResult(t, doctorCheckAntigravity(env), "antigravity.user_hooks")
+	user := findDoctorResult(t, doctorCheckAntigravity(env), "antigravity.global_hooks")
 	assert.Equal(t, doctorWarn, user.Status)
-	assert.Contains(t, user.Message, "can't check or remove")
+	assert.Contains(t, user.Message, "can't check or update")
 	assert.Contains(t, user.Fix, "delete its ShellTime hooks by hand")
 	assert.Nil(t, user.AutoFix)
 
 	// One that is no JSON problem (a folder in its place) says nothing it can't back up
 	require.NoError(t, os.Remove(userPath))
 	require.NoError(t, os.Mkdir(userPath, 0755))
-	assert.False(t, hasDoctorResult(doctorCheckAntigravity(env), "antigravity.user_hooks"))
+	assert.False(t, hasDoctorResult(doctorCheckAntigravity(env), "antigravity.global_hooks"))
+
+	// Global hooks
+	require.NoError(t, os.Remove(userPath))
+	require.NoError(t, model.NewAntigravityHooksService().Install())
+	global := findDoctorResult(t, doctorCheckAntigravity(env), "antigravity.global_hooks")
+	assert.Equal(t, doctorOK, global.Status)
+	assert.Contains(t, global.Message, "record Antigravity in every folder")
 }
 
 func TestCommandDoctor_FixInstallsAgentHooks(t *testing.T) {

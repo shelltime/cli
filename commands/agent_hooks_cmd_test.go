@@ -33,17 +33,23 @@ func TestCursorInstallAndUninstallCommands(t *testing.T) {
 	path := filepath.Join(repo, ".cursor", "hooks.json")
 	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0755))
 	require.NoError(t, os.WriteFile(path, []byte(`{"version":1,"hooks":{"stop":[{"command":"say done"}]}}`), 0644))
-	// What an older version installed in the user's own file
+	// What an older version installed in the user's own file, first with its binary gone, which
+	// records nothing
 	userPath := filepath.Join(home, ".cursor", "hooks.json")
-	installUserHooksFor(t, userPath, "cursor", []string{"stop"}, "/usr/local/bin/shelltime")
+	installUserHooksFor(t, userPath, "cursor", []string{"stop"}, filepath.Join(home, "gone", "shelltime"))
 	app := &cli.App{Name: "t", Commands: []*cli.Command{CursorCommand}}
 
 	out := captureColor(t)
 	require.NoError(t, app.Run([]string{"t", "cursor", "install"}))
+	assert.NotContains(t, stripANSI(out.String()), "keep recording your other folders")
+
+	installUserHooksFor(t, userPath, "cursor", []string{"stop"}, "")
+	out.Reset()
+	require.NoError(t, app.Run([]string{"t", "cursor", "install"}))
 	text := stripANSI(out.String())
 	assert.Contains(t, text, "Cursor hooks installed in "+path)
-	assert.Contains(t, text, "The ShellTime hooks an older version put in "+userPath+" stay and keep recording your other folders")
-	assert.Contains(t, text, "`shelltime cursor uninstall` removes both.")
+	assert.Contains(t, text, "The ShellTime hooks in "+userPath+" keep recording your other folders")
+	assert.Contains(t, text, "nothing is counted twice. `shelltime cursor uninstall` removes both.")
 	assert.Contains(t, text, "Commit it: Cursor Cloud Agents run only the hooks in the repository.")
 	assert.Contains(t, text, "Restart Cursor")
 	assert.Contains(t, text, "SHELLTIME_CLOUD=true")
@@ -104,8 +110,118 @@ func TestCursorInstallCommand_RefusesTheHomeFolder(t *testing.T) {
 	out := captureColor(t)
 	err := app.Run([]string{"t", "cursor", "install"})
 	assert.ErrorIs(t, err, model.ErrHomeIsNotAProject)
-	assert.Contains(t, stripANSI(out.String()), "Failed to find the project")
-	assert.NoFileExists(t, filepath.Join(home, ".cursor", "hooks.json"), "Cursor's user-level file is never written")
+	text := stripANSI(out.String())
+	assert.Contains(t, text, "Failed to find the project")
+	assert.Contains(t, text, "To track Cursor in every folder on this machine, run `shelltime cursor install --global`.")
+	assert.NoFileExists(t, filepath.Join(home, ".cursor", "hooks.json"), "Cursor's user-level file isn't written without --global")
+}
+
+func TestCursorInstallCommand_Global(t *testing.T) {
+	home, repo := setupAgentHooksCommand(t)
+	t.Chdir(home)
+	userPath := filepath.Join(home, ".cursor", "hooks.json")
+	// What an older version installed there, next to the user's own hook
+	installUserHooksFor(t, userPath, "cursor", []string{"stop"}, "/usr/local/bin/shelltime")
+	var file map[string]any
+	require.NoError(t, json.Unmarshal(mustReadFile(t, userPath), &file))
+	file["hooks"].(map[string]any)["stop"] = append([]any{map[string]any{"command": "say done"}}, file["hooks"].(map[string]any)["stop"].([]any)...)
+	data, err := json.Marshal(file)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(userPath, data, 0644))
+	app := &cli.App{Name: "t", Commands: []*cli.Command{CursorCommand}}
+
+	out := captureColor(t)
+	require.NoError(t, app.Run([]string{"t", "cursor", "install", "--global"}))
+	text := stripANSI(out.String())
+	assert.Contains(t, text, "Cursor hooks installed in "+userPath)
+	assert.Contains(t, text, "They record Cursor in every folder on this machine")
+	assert.Contains(t, text, "Cursor Cloud Agents run only a repository's .cursor/hooks.json")
+	assert.Contains(t, text, "Restart Cursor")
+	assert.Contains(t, text, "Privacy: the Cursor hooks send your prompts")
+	assert.NotContains(t, text, "Commit it", "nothing to commit")
+
+	status, err := model.NewCursorHooksService().Status()
+	require.NoError(t, err)
+	assert.Empty(t, status.MissingEvents)
+	assert.Equal(t, agenthook.CursorEvents, status.GlobalEvents)
+	assert.Equal(t, []string{model.ProjectHookCLI}, status.Binaries, "the older version's absolute path is replaced")
+	require.NoError(t, json.Unmarshal(mustReadFile(t, userPath), &file))
+	stop := file["hooks"].(map[string]any)["stop"].([]any)
+	require.Len(t, stop, 2)
+	assert.Equal(t, "say done", stop[0].(map[string]any)["command"], "the user's own hook stays first")
+	assert.Equal(t, model.CursorGlobalHookCommand("stop"), stop[1].(map[string]any)["command"])
+
+	// Both can be installed; --global uninstall leaves the repository's file
+	t.Chdir(repo)
+	out.Reset()
+	require.NoError(t, app.Run([]string{"t", "cursor", "install"}))
+	assert.Contains(t, stripANSI(out.String()), "The ShellTime hooks in "+userPath+" keep recording your other folders")
+	out.Reset()
+	require.NoError(t, app.Run([]string{"t", "cursor", "uninstall", "-g"}))
+	assert.Contains(t, stripANSI(out.String()), "Cursor hooks removed from "+userPath)
+	status, err = model.NewCursorHooksService().Status()
+	require.NoError(t, err)
+	assert.False(t, status.Present)
+	assert.JSONEq(t, `{"version":1,"hooks":{"stop":[{"command":"say done"}]}}`, string(mustReadFile(t, userPath)))
+	projectStatus, err := model.NewCursorProjectHooksService(repo).Status()
+	require.NoError(t, err)
+	assert.True(t, projectStatus.Installed, "the repository's hooks stay")
+
+	out.Reset()
+	require.NoError(t, app.Run([]string{"t", "cursor", "uninstall", "--global"}))
+	assert.Contains(t, stripANSI(out.String()), "No ShellTime hooks for Cursor to remove in "+userPath)
+}
+
+func TestCursorInstallCommand_GlobalRefusesWindows(t *testing.T) {
+	home, _ := setupAgentHooksCommand(t)
+	orig := agentHooksGOOS
+	agentHooksGOOS = "windows"
+	t.Cleanup(func() { agentHooksGOOS = orig })
+	app := &cli.App{Name: "t", Commands: []*cli.Command{CursorCommand}}
+
+	captureColor(t)
+	assert.ErrorIs(t, app.Run([]string{"t", "cursor", "install", "--global"}), model.ErrProjectHooksUnsupported)
+	assert.NoFileExists(t, filepath.Join(home, ".cursor", "hooks.json"))
+}
+
+func TestCursorUninstallCommand_GlobalInvalidFileIsAnError(t *testing.T) {
+	home, _ := setupAgentHooksCommand(t)
+	userPath := filepath.Join(home, ".cursor", "hooks.json")
+	require.NoError(t, os.MkdirAll(filepath.Dir(userPath), 0755))
+	require.NoError(t, os.WriteFile(userPath, []byte(`{"hooks":`), 0644))
+	app := &cli.App{Name: "t", Commands: []*cli.Command{CursorCommand}}
+
+	out := captureColor(t)
+	assert.ErrorIs(t, app.Run([]string{"t", "cursor", "uninstall", "--global"}), model.ErrHookFileInvalid)
+	assert.Contains(t, stripANSI(out.String()), "Failed to remove the Cursor hooks from "+userPath)
+}
+
+func TestAgyInstallCommand_Global(t *testing.T) {
+	home, _ := setupAgentHooksCommand(t)
+	userPath := filepath.Join(home, ".gemini", "config", "hooks.json")
+	require.NoError(t, os.MkdirAll(filepath.Dir(userPath), 0755))
+	// An older version's group between two of the user's
+	require.NoError(t, os.WriteFile(userPath, []byte(`{"a":{},"shelltime":{"Stop":[{"type":"command","command":"/usr/local/bin/shelltime hook-ingest --agent agy --event Stop","timeout":15}]},"z":{}}`), 0644))
+	app := &cli.App{Name: "t", Commands: []*cli.Command{AgyCommand}}
+
+	out := captureColor(t)
+	require.NoError(t, app.Run([]string{"t", "agy", "install", "--global"}))
+	text := stripANSI(out.String())
+	assert.Contains(t, text, "Antigravity hooks installed in "+userPath)
+	assert.Contains(t, text, "They record Antigravity in every folder on this machine")
+	assert.Contains(t, text, "Gemini API sandbox reads only a repository's .agents/hooks.json")
+	assert.Contains(t, text, "Privacy: the Antigravity hooks send")
+
+	var root map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(mustReadFile(t, userPath), &root))
+	assert.NotContains(t, root, model.AntigravityHookGroup, "the older version's group is replaced")
+	assert.Contains(t, root, model.AntigravityGlobalHookGroup)
+	status, err := model.NewAntigravityHooksService().Status()
+	require.NoError(t, err)
+	assert.Equal(t, agenthook.AntigravityEvents, status.GlobalEvents)
+
+	require.NoError(t, app.Run([]string{"t", "agy", "uninstall", "--global"}))
+	assert.JSONEq(t, `{"a":{},"z":{}}`, string(mustReadFile(t, userPath)))
 }
 
 func TestCursorUninstallCommand_OutsideAProjectCleansTheUserFile(t *testing.T) {

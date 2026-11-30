@@ -117,7 +117,7 @@ func (b *AgentHookBatcher) SetConfigService(cs model.ConfigService) {
 // Add queues an event. An event without a session id gets the last one an event carried for
 // its agent and workspace within agentHookSessionTTL (Cursor sometimes sends tool events with
 // an empty conversation_id), and one of a cloud session is marked as cloud. An event that
-// yields to an older version's user-level hook is dropped unless its session is a cloud run,
+// yields to the agent's user-level (global) hook is dropped unless its session is a cloud run,
 // whose agent runs no user-level hooks. After Shutdown the event is saved for the resync service
 // instead.
 func (b *AgentHookBatcher) Add(ev agenthook.Event) {

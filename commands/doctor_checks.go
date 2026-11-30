@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/url"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -1039,35 +1041,51 @@ func doctorCheckAntigravity(env *doctorEnv) []doctorResult {
 }
 
 // doctorCheckAgentHooks checks an agent's hooks: the git repository doctor runs in has them for
-// every event and this machine has what they record with, and the hooks an older version
-// installed in the agent's user-level file still work, if there are any. Outside a repository
-// there is nothing to check, so doctor never offers to write a hook file into whatever folder it
-// was run from.
+// every event, or the agent's global hook file records it, the global hooks work, and this
+// machine has what they record with. Outside a repository there is no project to check, so
+// doctor never offers to write a hook file into whatever folder it was run from.
 func doctorCheckAgentHooks(a doctorAgentHooks) []doctorResult {
 	if agentHooksGOOS == "windows" {
 		return []doctorResult{{ID: a.id + ".hooks", Status: doctorSkip, Message: fmt.Sprintf("%s's hooks need shelltime-daemon, which runs on macOS and Linux only.", a.name)}}
 	}
+	global := a.hooks.global()
+	globalStatus, globalErr := global.Status()
+	// Global hooks that are broken (an older version's binary gone) record nothing, so they
+	// don't stand in for a project's
+	globalRecords := globalErr == nil && globalHooksRecord(globalStatus)
+
 	var results []doctorResult
+	projectInstalled := false
 	root, err := currentProjectRoot()
 	if err == nil {
 		if _, statErr := os.Stat(filepath.Join(root, ".git")); statErr != nil {
 			err = statErr
 		}
 	}
-	if err != nil {
+	switch {
+	case err == nil:
+		var project []doctorResult
+		project, projectInstalled = doctorCheckProjectHooks(a, a.hooks.project(root), globalRecords)
+		results = append(results, project...)
+	case !globalRecords:
 		results = append(results, doctorResult{
 			ID:      a.id + ".hooks",
 			Status:  doctorSkip,
-			Message: fmt.Sprintf("%s's hooks are installed into each project; run `shelltime doctor` in a project's repository to check them.", a.name),
+			Message: fmt.Sprintf("%s's hooks are installed into each project, or with `%s --global` into every folder on this machine; run `shelltime doctor` in a project's repository to check a project's.", a.name, a.command),
 		})
-	} else {
-		results = append(results, doctorCheckProjectHooks(a, a.hooks.project(root))...)
 	}
-	return append(results, doctorCheckUserHooks(a)...)
+	results = append(results, doctorCheckGlobalHooks(a, global, globalStatus, globalErr)...)
+	if projectInstalled || (globalErr == nil && len(globalStatus.GlobalEvents) > 0) {
+		results = append(results, doctorCheckHookTools(a)...)
+	}
+	return results
 }
 
-// doctorCheckProjectHooks checks the hook file of the project doctor runs in.
-func doctorCheckProjectHooks(a doctorAgentHooks, file agentHooksFile) []doctorResult {
+// doctorCheckProjectHooks checks the hook file of the project doctor runs in, and reports
+// whether it has ShellTime hooks. A project without them is recorded all the same while the
+// agent's global hooks record (globalRecords), so it is only a note then: only the agent's cloud
+// runs need the project's own.
+func doctorCheckProjectHooks(a doctorAgentHooks, file agentHooksFile, globalRecords bool) ([]doctorResult, bool) {
 	fixHint := fmt.Sprintf("Run `%s` in this repository, commit %s, then restart %s.", a.command, file.Path(), a.name)
 	status, err := file.Status()
 	switch {
@@ -1077,17 +1095,24 @@ func doctorCheckProjectHooks(a doctorAgentHooks, file agentHooksFile) []doctorRe
 			Status:  doctorFail,
 			Message: fmt.Sprintf("%s can't be read, so %s activity in this project isn't reported: %v", file.Path(), a.name, err),
 			Fix:     fmt.Sprintf("Fix the JSON in %s (no comments, trailing commas or byte order mark), then run `%s`.", file.Path(), a.command),
-		}}
+		}}, false
 	case err != nil:
-		return []doctorResult{{ID: a.id + ".hooks", Status: doctorSkip, Message: fmt.Sprintf("Couldn't read %s: %v", file.Path(), err)}}
+		return []doctorResult{{ID: a.id + ".hooks", Status: doctorSkip, Message: fmt.Sprintf("Couldn't read %s: %v", file.Path(), err)}}, false
+	case !status.Installed && globalRecords:
+		return []doctorResult{{
+			ID:      a.id + ".hooks",
+			Status:  doctorInfo,
+			Message: fmt.Sprintf("This project has no ShellTime hooks of its own; your global hooks record %s in it.", a.name),
+			Fix:     a.hooks.cloud,
+		}}, false
 	case !status.Installed:
 		return []doctorResult{{
 			ID:      a.id + ".hooks",
 			Status:  doctorWarn,
 			Message: fmt.Sprintf("This project has no ShellTime hooks for %s, so your %s sessions in it won't show up.", a.name, a.name),
-			Fix:     fixHint,
+			Fix:     fmt.Sprintf("%s Or run `%s --global` to record %s in every folder on this machine.", fixHint, a.command, a.name),
 			AutoFix: a.fix,
-		}}
+		}}, false
 	}
 
 	results := []doctorResult{{ID: a.id + ".hooks", Status: doctorOK, Message: fmt.Sprintf("This project's ShellTime hooks for %s are installed (%s).", a.name, file.Path())}}
@@ -1100,21 +1125,27 @@ func doctorCheckProjectHooks(a doctorAgentHooks, file agentHooksFile) []doctorRe
 			AutoFix: a.fix,
 		})
 	}
+	return results, true
+}
+
+// doctorCheckHookTools checks that the hook commands find shelltime and shelltime-daemon, which
+// they record with.
+func doctorCheckHookTools(a doctorAgentHooks) []doctorResult {
 	var missing []string
 	for _, bin := range []string{model.ProjectHookCLI, model.ProjectHookDaemon} {
 		if !projectHookToolFound(bin) {
 			missing = append(missing, bin)
 		}
 	}
-	if len(missing) > 0 {
-		results = append(results, doctorResult{
-			ID:      a.id + ".hook_tools",
-			Status:  doctorWarn,
-			Message: fmt.Sprintf("The %s hooks find %s neither on PATH nor in ~/.shelltime/bin, /opt/homebrew/bin or /usr/local/bin, so they skip every event on this machine.", a.name, joinWithAnd(missing)),
-			Fix:     "Reinstall ShellTime, or add the folder that holds shelltime and shelltime-daemon to PATH.",
-		})
+	if len(missing) == 0 {
+		return nil
 	}
-	return results
+	return []doctorResult{{
+		ID:      a.id + ".hook_tools",
+		Status:  doctorWarn,
+		Message: fmt.Sprintf("The %s hooks find %s neither on PATH nor in ~/.shelltime/bin, /opt/homebrew/bin or /usr/local/bin, so they skip every event on this machine.", a.name, joinWithAnd(missing)),
+		Fix:     "Reinstall ShellTime, or add the folder that holds shelltime and shelltime-daemon to PATH.",
+	}}
 }
 
 // projectHookToolFound reports whether a project hook command finds bin: on PATH, or in one of
@@ -1136,70 +1167,102 @@ func projectHookToolFound(bin string) bool {
 	return false
 }
 
-// doctorCheckUserHooks reports the ShellTime hooks an older version installed in the agent's
-// user-level file, which name their binary by its absolute path. Working ones still record
-// every project's events, and the projects' hooks leave those events to them; ones whose binary
-// is gone fail on every event. A project's command copied into the file isn't one of them.
-func doctorCheckUserHooks(a doctorAgentHooks) []doctorResult {
-	user := a.hooks.user()
-	status, err := user.Status()
+// doctorCheckGlobalHooks checks the ShellTime hooks in the agent's user-level hook file, which
+// the agent runs in every folder (status and err are its Status). `install --global` writes
+// self-contained commands, like a project's; older versions wrote the binary's absolute path,
+// which fails every event once that binary is gone. Any other ShellTime command there (a
+// project's, copied) records too, but next to a project's hooks, which leave events only to the
+// global ones, so those count events twice.
+func doctorCheckGlobalHooks(a doctorAgentHooks, file agentHooksFile, status model.AgentHooksStatus, err error) []doctorResult {
+	id := a.id + ".global_hooks"
 	if err != nil {
-		// A missing file is no error. A file ShellTime can't parse is reported only when an older
-		// version's hooks are in it, which can then be neither checked nor removed; the rest of
+		// A missing file is no error. A file ShellTime can't parse is reported only when
+		// ShellTime hooks are in it, which can then be neither checked nor removed; the rest of
 		// such a file is the user's own business
-		if data, readErr := os.ReadFile(user.Path()); readErr != nil || !errors.Is(err, model.ErrHookFileInvalid) ||
+		if data, readErr := os.ReadFile(file.Path()); readErr != nil || !errors.Is(err, model.ErrHookFileInvalid) ||
 			!strings.Contains(string(data), model.HookIngestSubcommand) {
 			return nil
 		}
 		return []doctorResult{{
-			ID:      a.id + ".user_hooks",
+			ID:      id,
 			Status:  doctorWarn,
-			Message: fmt.Sprintf("ShellTime can't check or remove the hooks an older version left in %s: %v", user.Path(), err),
-			Fix:     fmt.Sprintf("Fix %s as the error says, or delete its ShellTime hooks by hand.", user.Path()),
+			Message: fmt.Sprintf("ShellTime can't check or update its hooks in %s: %v", file.Path(), err),
+			Fix:     fmt.Sprintf("Fix %s as the error says, or delete its ShellTime hooks by hand.", file.Path()),
 		}}
 	}
 	if !status.Installed {
 		return nil
 	}
-	var binaries []string
-	for _, bin := range status.Binaries {
-		if filepath.IsAbs(bin) {
-			binaries = append(binaries, bin)
-		}
+	rewrite := &doctorFix{
+		Key:   id,
+		Label: fmt.Sprintf("Rewrite the ShellTime hooks in %s (%s --global)", file.Path(), a.command),
+		Run:   func(*cli.Context) error { return installAgentHooks(a.hooks, true) },
 	}
-	if len(binaries) == 0 {
-		return nil
-	}
-	remove := &doctorFix{
-		Key:   a.id + ".user_hooks",
-		Label: fmt.Sprintf("Remove the ShellTime hooks an older version put in %s", user.Path()),
-		Run:   func(*cli.Context) error { return removeUserAgentHooks(a.hooks) },
-	}
-	for _, bin := range binaries {
-		var problem string
-		switch info, err := os.Stat(bin); {
-		case err != nil:
-			problem = "doesn't exist"
-		case info.IsDir():
-			problem = "is a folder"
-		case runtime.GOOS != "windows" && info.Mode().Perm()&0o111 == 0:
-			problem = "isn't executable"
-		default:
+	rewriteHint := fmt.Sprintf("Run `%s --global` to rewrite them, or `%s --global` to remove them.", a.command, uninstallCommand(a.hooks))
+
+	legacy, other := false, false
+	for _, event := range slices.Sorted(maps.Keys(status.EventBinaries)) {
+		if slices.Contains(status.GlobalEvents, event) {
 			continue
 		}
+		for _, bin := range status.EventBinaries[event] {
+			if !filepath.IsAbs(bin) {
+				other = true
+				continue
+			}
+			legacy = true
+			var problem string
+			switch info, err := os.Stat(bin); {
+			case err != nil:
+				problem = "doesn't exist"
+			case info.IsDir():
+				problem = "is a folder"
+			case runtime.GOOS != "windows" && info.Mode().Perm()&0o111 == 0:
+				problem = "isn't executable"
+			default:
+				continue
+			}
+			return []doctorResult{{
+				ID:      id,
+				Status:  doctorFail,
+				Message: fmt.Sprintf("The ShellTime hooks an older version put in %s run %s, which %s, so %s reports a failed hook on every event.", file.Path(), bin, problem, a.name),
+				Fix:     rewriteHint,
+				AutoFix: rewrite,
+			}}
+		}
+	}
+	if other {
 		return []doctorResult{{
-			ID:      a.id + ".user_hooks",
-			Status:  doctorFail,
-			Message: fmt.Sprintf("The ShellTime hooks an older version put in %s run %s, which %s, so %s reports a failed hook on every event.", user.Path(), bin, problem, a.name),
-			Fix:     fmt.Sprintf("Remove them: ShellTime's hooks go into each project now (`%s` in its repository).", a.command),
-			AutoFix: remove,
+			ID:      id,
+			Status:  doctorWarn,
+			Message: fmt.Sprintf("%s holds ShellTime hooks `%s --global` didn't write (a project's, copied there?), so %s events in projects with hooks of their own are counted twice.", file.Path(), a.command, a.name),
+			Fix:     rewriteHint,
+			AutoFix: rewrite,
 		}}
 	}
-	return []doctorResult{{
-		ID:      a.id + ".user_hooks",
-		Status:  doctorInfo,
-		Message: fmt.Sprintf("%s still has the ShellTime hooks of an older version; they record %s in every folder, and projects with their own hooks leave events to them. ShellTime installs hooks into each project now (`%s`); `%s uninstall` removes these.", user.Path(), a.name, a.command, strings.TrimSuffix(a.command, " install")),
+	if legacy && len(status.GlobalEvents) == 0 {
+		return []doctorResult{{
+			ID:      id,
+			Status:  doctorInfo,
+			Message: fmt.Sprintf("The ShellTime hooks an older version put in %s record %s in every folder; they fail once that shelltime binary moves. `%s --global` rewrites them to find it wherever it is.", file.Path(), a.name, a.command),
+		}}
+	}
+
+	results := []doctorResult{{
+		ID:      id,
+		Status:  doctorOK,
+		Message: fmt.Sprintf("Your global ShellTime hooks for %s are installed (%s); they record %s in every folder on this machine.", a.name, file.Path(), a.name),
 	}}
+	if len(status.MissingEvents) > 0 {
+		results = append(results, doctorResult{
+			ID:      a.id + ".global_hook_events",
+			Status:  doctorWarn,
+			Message: fmt.Sprintf("Your global ShellTime hooks for %s are out of date (missing %s), so some session details aren't reported.", a.name, strings.Join(status.MissingEvents, ", ")),
+			Fix:     fmt.Sprintf("Run `%s --global`, then restart %s.", a.command, a.name),
+			AutoFix: rewrite,
+		})
+	}
+	return results
 }
 
 // --- AI usage receiver --------------------------------------------------------

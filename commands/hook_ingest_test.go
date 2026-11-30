@@ -475,6 +475,42 @@ func TestHookIngest_UserHookRecordsNextToProjectHook(t *testing.T) {
 	assert.Len(t, pendingHookEvents(t), 1)
 }
 
+func TestHookIngest_ProjectHookLeavesTheEventToGlobalHooks(t *testing.T) {
+	for _, tc := range []struct {
+		agent, event, payload, reply string
+	}{
+		{"cursor", "stop", cursorStopPayload, `{}`},
+		{"agy", "Stop", `{"conversationId":"a1","terminationReason":"completed"}`, `{"decision":"allow"}`},
+	} {
+		t.Run(tc.agent, func(t *testing.T) {
+			h := setupHookIngest(t, strings.NewReader(tc.payload))
+			h.config.On("ReadConfigFile", mock.Anything).Return(model.ShellTimeConfig{}, nil)
+			// The services read HOME, which setupHookIngest set, when they are made
+			if tc.agent == "cursor" {
+				require.NoError(t, model.NewCursorHooksService().Install())
+			} else {
+				require.NoError(t, model.NewAntigravityHooksService().Install())
+			}
+
+			h.run(t, "--agent", tc.agent, "--event", tc.event, "--project")
+
+			h.assertOnlyReply(t, tc.reply)
+			assert.Empty(t, pendingHookEvents(t), "`install --global`'s hook records it")
+		})
+	}
+}
+
+func TestHookIngest_GlobalHookRecordsNextToProjectHook(t *testing.T) {
+	h := setupHookIngest(t, strings.NewReader(cursorStopPayload))
+	h.config.On("ReadConfigFile", mock.Anything).Return(model.ShellTimeConfig{}, nil)
+	require.NoError(t, model.NewCursorHooksService().Install())
+
+	h.run(t, "--agent", "cursor", "--event", "stop")
+
+	h.assertOnlyReply(t, `{}`)
+	assert.Len(t, pendingHookEvents(t), 1)
+}
+
 func TestHookIngest_ProjectHookRecordsWhenUserHooksCantRun(t *testing.T) {
 	t.Run("their binary is gone", func(t *testing.T) {
 		h := setupHookIngest(t, strings.NewReader(cursorStopPayload))
@@ -564,6 +600,24 @@ func TestUserHooksRecord(t *testing.T) {
 	assert.False(t, userHooksRecord(agenthook.AgentAntigravity, "Stop"), "another agent's file")
 }
 
+func TestGlobalHooksRecord(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	status := func() model.AgentHooksStatus {
+		s, err := model.NewCursorHooksService().Status()
+		require.NoError(t, err)
+		return s
+	}
+	assert.False(t, globalHooksRecord(status()), "no hook file")
+
+	installUserCursorHooks(t, "")
+	assert.True(t, globalHooksRecord(status()), "an older version's, whose binary is there")
+	installUserCursorHooks(t, filepath.Join(t.TempDir(), "shelltime"))
+	assert.False(t, globalHooksRecord(status()), "an older version's, whose binary is gone")
+
+	require.NoError(t, model.NewCursorHooksService().Install())
+	assert.True(t, globalHooksRecord(status()))
+}
+
 func TestHookBinaryExists(t *testing.T) {
 	exe, err := os.Executable()
 	require.NoError(t, err)
@@ -593,6 +647,30 @@ func TestUserHooksRecord_ChecksTheEventsOwnBinary(t *testing.T) {
 	assert.True(t, userHooksRecord(agenthook.AgentCursor, "beforeSubmitPrompt"))
 	assert.False(t, userHooksRecord(agenthook.AgentCursor, "stop"), "the stop hook runs a binary that's gone, whatever beforeSubmitPrompt's runs")
 	assert.False(t, userHooksRecord(agenthook.AgentCursor, "postToolUse"), "not registered at all")
+}
+
+func TestUserHooksRecord_GlobalHooks(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	require.NoError(t, model.NewCursorHooksService().Install())
+	for _, event := range agenthook.CursorEvents {
+		assert.True(t, userHooksRecord(agenthook.AgentCursor, event), event)
+	}
+	assert.False(t, userHooksRecord(agenthook.AgentAntigravity, "Stop"), "another agent's file")
+
+	require.NoError(t, model.NewAntigravityHooksService().Install())
+	for _, event := range agenthook.AntigravityEvents {
+		assert.True(t, userHooksRecord(agenthook.AgentAntigravity, event), event)
+	}
+
+	// A disabled group runs nothing
+	path := model.NewAntigravityHooksService().Path()
+	var root map[string]map[string]any
+	require.NoError(t, json.Unmarshal(mustReadFile(t, path), &root))
+	root[model.AntigravityGlobalHookGroup]["enabled"] = false
+	data, err := json.Marshal(root)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(path, data, 0644))
+	assert.False(t, userHooksRecord(agenthook.AgentAntigravity, "Stop"))
 }
 
 func TestUserHooksRecord_ProjectCommandsInTheUserFile(t *testing.T) {

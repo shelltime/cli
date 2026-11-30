@@ -121,7 +121,8 @@ func runInitStep(verbose bool, step func() error) error {
 }
 
 // printProjectAgentHooksHint says how to track the detected agents whose hooks go into each
-// project's repository: Cursor and Antigravity. Not on Windows, where their install refuses.
+// project's repository, or with --global into every folder: Cursor and Antigravity. Not on
+// Windows, where their install refuses.
 func printProjectAgentHooksHint(lookPath func(string) (string, error)) {
 	if agentHooksGOOS == "windows" {
 		return
@@ -138,7 +139,8 @@ func printProjectAgentHooksHint(lookPath func(string) (string, error)) {
 	if len(agents) == 0 {
 		return
 	}
-	color.Yellow.Printf("To track %s, run %s in each project's repository and commit the hook file.\n", joinWithAnd(agents), joinWithAnd(commands))
+	color.Yellow.Printf("To track %s, run %s in each project's repository and commit the hook file,\n", joinWithAnd(agents), joinWithAnd(commands))
+	color.Yellow.Println("or add --global to track every folder on this machine (cloud agents run only a repository's hooks).")
 }
 
 // printAgentTelemetrySummary reports the coding agent steps: a line per failure, and,

@@ -1,9 +1,12 @@
 package model
 
 import (
+	"encoding/json"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -90,6 +93,11 @@ func TestProjectHookCommand(t *testing.T) {
 	assert.True(t, strings.HasSuffix(CursorProjectHookCommand("stop"), `--event stop --project) && printf '%s\n' "$out" || echo '{}'`))
 	assert.True(t, strings.HasSuffix(AntigravityProjectHookCommand("Stop"), `--agent agy --event Stop --project) && printf '%s\n' "$out" || echo '{"decision":"allow"}'`))
 	assert.True(t, strings.HasSuffix(AntigravityProjectHookCommand("PostToolUse"), `--event PostToolUse --project) && printf '%s\n' "$out" || echo '{}'`))
+
+	// The global file's are the same without --project
+	assert.Equal(t, strings.Replace(CursorProjectHookCommand("beforeSubmitPrompt"), " --project)", ")", 1), CursorGlobalHookCommand("beforeSubmitPrompt"))
+	assert.True(t, strings.HasSuffix(AntigravityGlobalHookCommand("Stop"), `--agent agy --event Stop) && printf '%s\n' "$out" || echo '{"decision":"allow"}'`))
+	assert.NotContains(t, CursorGlobalHookCommand("stop"), "--project")
 }
 
 // runProjectHookCommand runs a project hook command in sh the way the agents do, with PATH and
@@ -170,6 +178,10 @@ func TestProjectHookCommand_RunsHookIngestOnlyWithTheCLIAndDaemon(t *testing.T) 
 	fake(shelltimeBin, "shelltime", cli)
 	fake(shelltimeBin, "shelltime-daemon", "")
 	assert.Equal(t, "ran hook-ingest --agent agy --event Stop --project\n", runProjectHookCommand(t, AntigravityProjectHookCommand("Stop"), sysPath, home, "{}"))
+
+	// The global file's command looks in the same places
+	assert.Equal(t, "ran hook-ingest --agent cursor --event stop\n", runProjectHookCommand(t, CursorGlobalHookCommand("stop"), sysPath, home, "{}"))
+	assert.Equal(t, "{\"decision\":\"allow\"}\n", runProjectHookCommand(t, AntigravityGlobalHookCommand("Stop"), sysPath, t.TempDir(), "{}"), "ShellTime moved away: the agent carries on")
 }
 
 func TestCursorProjectHooks(t *testing.T) {
@@ -272,28 +284,107 @@ func TestStatus_EventBinaries(t *testing.T) {
 	assert.Equal(t, map[string][]string{"Stop": {"/c/shelltime"}}, status.EventBinaries)
 }
 
-func TestUserHooksAreOnlyCleaned(t *testing.T) {
+func TestGlobalCursorHooks(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-
 	cursor := NewCursorHooksService()
 	assert.Equal(t, filepath.Join(home, ".cursor", "hooks.json"), cursor.Path())
-	assert.ErrorIs(t, cursor.Install(), ErrUserHooksRetired)
-	assert.NoFileExists(t, cursor.Path())
 
-	agy := NewAntigravityHooksService()
-	assert.Equal(t, filepath.Join(home, ".gemini", "config", "hooks.json"), agy.Path())
-	assert.ErrorIs(t, agy.Install(), ErrUserHooksRetired)
-	assert.NoFileExists(t, agy.Path())
-
-	// What an older version left there is still read and removed
-	writeFile(t, cursor.Path(), `{"version":1,"hooks":{"stop":[{"command":"say done"},{"command":"`+legacyHookCommand("/usr/local/bin/shelltime", "cursor", "stop")+`"}]}}`, 0644)
+	// What an older version left there is replaced in place, next to the user's own hook
+	writeFile(t, cursor.Path(), `{"version":1,"hooks":{"stop":[{"command":"say done"},{"command":"`+legacyHookCommand("/usr/local/bin/shelltime", "cursor", "stop")+`","timeout":5}]}}`, 0644)
 	status, err := cursor.Status()
 	require.NoError(t, err)
 	assert.True(t, status.Installed)
+	assert.Empty(t, status.GlobalEvents, "an older version's command names its binary by path")
 	assert.Equal(t, []string{"/usr/local/bin/shelltime"}, status.Binaries)
+
+	require.NoError(t, cursor.Install())
+	status, err = cursor.Status()
+	require.NoError(t, err)
+	assert.Empty(t, status.MissingEvents)
+	assert.Equal(t, agenthook.CursorEvents, status.GlobalEvents)
+	assert.Equal(t, []string{ProjectHookCLI}, status.Binaries)
+	stop := readCursorHooks(t, cursor.Path()).Hooks["stop"]
+	require.Len(t, stop, 2)
+	assert.Equal(t, "say done", stop[0]["command"])
+	assert.Equal(t, CursorGlobalHookCommand("stop"), stop[1]["command"])
+	assert.EqualValues(t, 5, stop[1]["timeout"], "the entry's other keys stay")
+
+	data := mustRead(t, cursor.Path())
+	require.NoError(t, cursor.Install())
+	assert.Equal(t, string(data), string(mustRead(t, cursor.Path())), "installing again changes nothing")
+
 	require.NoError(t, cursor.Uninstall())
 	assert.JSONEq(t, `{"version":1,"hooks":{"stop":[{"command":"say done"}]}}`, string(mustRead(t, cursor.Path())))
+}
+
+func TestGlobalAntigravityHooks(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	agy := NewAntigravityHooksService()
+	assert.Equal(t, filepath.Join(home, ".gemini", "config", "hooks.json"), agy.Path())
+
+	require.NoError(t, agy.Install())
+	status, err := agy.Status()
+	require.NoError(t, err)
+	assert.Empty(t, status.MissingEvents)
+	assert.Equal(t, agenthook.AntigravityEvents, status.GlobalEvents)
+	var root map[string]map[string][]map[string]any
+	require.NoError(t, json.Unmarshal(mustRead(t, agy.Path()), &root))
+	assert.Equal(t, []string{AntigravityGlobalHookGroup}, slices.Collect(maps.Keys(root)))
+	assert.Equal(t, AntigravityGlobalHookCommand("Stop"), root[AntigravityGlobalHookGroup]["Stop"][0]["command"])
+
+	// The group an older version wrote is replaced where it was
+	writeFile(t, agy.Path(), `{"a":{},"shelltime":{"Stop":[{"type":"command","command":"`+legacyHookCommand("/usr/local/bin/shelltime", "agy", "Stop")+`","timeout":15}]},"z":{}}`, 0644)
+	status, err = agy.Status()
+	require.NoError(t, err)
+	assert.True(t, status.Installed, "the older version's group is read")
+	assert.Equal(t, []string{"/usr/local/bin/shelltime"}, status.Binaries)
+	require.NoError(t, agy.Install())
+	data := string(mustRead(t, agy.Path()))
+	assert.Regexp(t, `(?s)^\{\s*"a".*"shelltime-global".*"z"`, data)
+	assert.NotContains(t, data, `"shelltime":`)
+
+	// Both groups are ShellTime's: Status reads them and Uninstall removes them
+	writeFile(t, agy.Path(), `{"shelltime":{"enabled":false},"shelltime-global":{"enabled":false},"mine":{}}`, 0644)
+	status, err = agy.Status()
+	require.NoError(t, err)
+	assert.True(t, status.Present)
+	assert.False(t, status.Installed, "disabled groups run nothing")
+	require.NoError(t, agy.Uninstall())
+	assert.JSONEq(t, `{"mine":{}}`, string(mustRead(t, agy.Path())))
+
+	// A project's file has only its own group
+	repo := t.TempDir()
+	project := NewAntigravityProjectHooksService(repo)
+	globalGroup, err := json.Marshal(map[string]any{AntigravityGlobalHookGroup: map[string]any{
+		"Stop": []any{map[string]any{"type": "command", "command": AntigravityGlobalHookCommand("Stop")}},
+	}})
+	require.NoError(t, err)
+	writeFile(t, project.Path(), string(globalGroup), 0644)
+	status, err = project.Status()
+	require.NoError(t, err)
+	assert.False(t, status.Present)
+}
+
+func TestIsGlobalHookCommand(t *testing.T) {
+	assert.True(t, isGlobalHookCommand(CursorGlobalHookCommand("stop")))
+	assert.True(t, isGlobalHookCommand(AntigravityGlobalHookCommand("Stop")))
+	assert.False(t, isGlobalHookCommand(CursorProjectHookCommand("stop")), "a project's command leaves events to the global hooks")
+	assert.False(t, isGlobalHookCommand(legacyHookCommand("/usr/local/bin/shelltime", "cursor", "stop")), "an older version's names its binary by path")
+	assert.False(t, isGlobalHookCommand("shelltime hook-ingest --agent cursor --event stop"), "without the search, it may not find what a project's command finds")
+	assert.False(t, isGlobalHookCommand("say done"))
+
+	// Only hook-ingest's own arguments say whether it is a project's
+	assert.True(t, isGlobalHookCommand(CursorGlobalHookCommand("stop")+"; echo ' --project'"), "the flag outside the invocation")
+	assert.False(t, isGlobalHookCommand(strings.Replace(CursorGlobalHookCommand("stop"), "--event stop)", "--event stop --project=true)", 1)))
+}
+
+func TestHookIngestArgs(t *testing.T) {
+	assert.Equal(t, []string{"--agent", "cursor", "--event", "stop", "--project"}, hookIngestArgs(CursorProjectHookCommand("stop")))
+	assert.Equal(t, []string{"--agent", "agy", "--event", "Stop"}, hookIngestArgs(AntigravityGlobalHookCommand("Stop")))
+	assert.Equal(t, []string{"--agent", "cursor", "--event", "stop"}, hookIngestArgs(legacyHookCommand("/usr/local/bin/shelltime", "cursor", "stop")))
+	assert.Nil(t, hookIngestArgs("say done"))
 }
 
 func TestAntigravityProjectHooks(t *testing.T) {
