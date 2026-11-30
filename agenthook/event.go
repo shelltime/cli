@@ -88,7 +88,7 @@ type Event struct {
 	Metadata map[string]any `json:"metadata,omitempty"`
 
 	// YieldToUserHooks travels from hook-ingest to the daemon only, never to the server: the
-	// event came from a project's hook while an older version's user-level hook records it too,
+	// event came from a project's hook while the agent's user-level (global) hook records it too,
 	// so the daemon drops it unless the session is a cloud run (whose agent runs no user-level
 	// hooks), which only the daemon remembers across events.
 	YieldToUserHooks bool `json:"yield_to_user_hooks,omitempty"`

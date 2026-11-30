@@ -8,6 +8,7 @@ import (
 
 	"github.com/gookit/color"
 	"github.com/malamtime/cli/model"
+	"github.com/urfave/cli/v2"
 )
 
 // agentHooksFile is an agent's hook file ShellTime registers in or removes itself from.
@@ -24,13 +25,16 @@ var agentHooksGOOS = runtime.GOOS
 // agentHooks describes one agent for `<agent> install` and `<agent> uninstall`.
 type agentHooks struct {
 	name string // the agent, as messages name it
-	// project is the hook file of the project at root, the one ShellTime installs into
+	// project is the hook file of the project at root, the one ShellTime installs into by default
 	project func(root string) agentHooksFile
-	// user is the agent's user-level hook file, where older versions installed the hooks; read
-	// when called, since it lives under $HOME
-	user func() agentHooksFile
+	// global is the agent's user-level hook file, which it runs in every folder on the machine
+	// (`install --global`; older versions installed there too); read when called, since it lives
+	// under $HOME
+	global func() agentHooksFile
 	// commit says why the project file is committed
 	commit string
+	// cloud says what the global file doesn't reach and what to run for it
+	cloud string
 	// restart says what to restart for the hooks to apply
 	restart string
 	// command is the install command
@@ -40,8 +44,9 @@ type agentHooks struct {
 var cursorHooks = agentHooks{
 	name:    "Cursor",
 	project: func(root string) agentHooksFile { return model.NewCursorProjectHooksService(root) },
-	user:    func() agentHooksFile { return model.NewCursorHooksService() },
+	global:  func() agentHooksFile { return model.NewCursorHooksService() },
 	commit:  "Commit it: Cursor Cloud Agents run only the hooks in the repository.",
+	cloud:   "Cursor Cloud Agents run only a repository's .cursor/hooks.json: run `shelltime cursor install` in the repository for those.",
 	restart: "Restart Cursor (the IDE and any running cursor-agent sessions) to apply them.",
 	command: "shelltime cursor install",
 }
@@ -49,27 +54,40 @@ var cursorHooks = agentHooks{
 var antigravityHooks = agentHooks{
 	name:    "Antigravity",
 	project: func(root string) agentHooksFile { return model.NewAntigravityProjectHooksService(root) },
-	user:    func() agentHooksFile { return model.NewAntigravityHooksService() },
+	global:  func() agentHooksFile { return model.NewAntigravityHooksService() },
 	commit:  "Commit it: the Antigravity agent reads .agents/hooks.json from the repository its Gemini API sandbox mounts.",
+	cloud:   "The Antigravity agent's Gemini API sandbox reads only a repository's .agents/hooks.json: run `shelltime agy install` in the repository for it.",
 	restart: "Restart Antigravity (the app and any running agy sessions) to apply them.",
 	command: "shelltime agy install",
 }
 
+// globalFlag reports whether the command was run with --global. doctor runs the install
+// actions with its own context, which has no such flag.
+func globalFlag(c *cli.Context) bool {
+	return c != nil && c.Bool("global")
+}
+
 // installAgentHooks registers ShellTime in the hook file of the project the working directory
-// is in. Hooks an older version installed in the agent's user-level file are left in place: they
-// still record every other folder on this machine, and the project's hooks leave events to them,
-// so nothing is counted twice. Windows is refused: the hook command is POSIX sh, and the daemon
-// it records through doesn't run there.
-func installAgentHooks(a agentHooks) error {
+// is in, or with global in the agent's user-level file, which it runs in every folder on this
+// machine. Both can be installed: a project's hooks leave events to the global ones, so nothing
+// is counted twice. Windows is refused: the hook command is POSIX sh, and the daemon it records
+// through doesn't run there.
+func installAgentHooks(a agentHooks, global bool) error {
 	color.Yellow.Printf("Installing %s hooks...\n", a.name)
 
 	if agentHooksGOOS == "windows" {
 		color.Red.Printf("Failed to install the %s hooks: %v\n", a.name, model.ErrProjectHooksUnsupported)
 		return model.ErrProjectHooksUnsupported
 	}
+	if global {
+		return installGlobalAgentHooks(a)
+	}
 	root, err := currentProjectRoot()
 	if err != nil {
 		color.Red.Printf("Failed to find the project: %v\n", err)
+		if errors.Is(err, model.ErrHomeIsNotAProject) {
+			color.Yellow.Printf("To track %s in every folder on this machine, run `%s --global`.\n", a.name, a.command)
+		}
 		return err
 	}
 	svc := a.project(root)
@@ -78,9 +96,9 @@ func installAgentHooks(a agentHooks) error {
 		return err
 	}
 	color.Green.Printf("%s hooks installed in %s\n", a.name, svc.Path())
-	if status, err := a.user().Status(); err == nil && status.Installed {
-		color.Gray.Printf("The ShellTime hooks an older version put in %s stay and keep recording your other folders;\n", a.user().Path())
-		color.Gray.Printf("this project's hooks leave events to them. `%s uninstall` removes both.\n", strings.TrimSuffix(a.command, " install"))
+	if status, err := a.global().Status(); err == nil && status.Installed {
+		color.Gray.Printf("The ShellTime hooks in %s keep recording your other folders; this project's hooks\n", a.global().Path())
+		color.Gray.Printf("leave events to them, so nothing is counted twice. `%s` removes both.\n", uninstallCommand(a))
 	}
 
 	color.Yellow.Println(a.commit)
@@ -89,32 +107,37 @@ func installAgentHooks(a agentHooks) error {
 	return nil
 }
 
-// removeUserAgentHooks removes the ShellTime hooks an older version installed in the agent's
-// user-level file (doctor's fix for ones whose binary is gone). A file it can't read is reported
-// and left alone.
-func removeUserAgentHooks(a agentHooks) error {
-	user := a.user()
-	status, err := user.Status()
-	if err == nil && !status.Present {
-		return nil
-	}
-	if err == nil {
-		err = user.Uninstall()
-	}
-	if err != nil {
-		color.Yellow.Printf("Couldn't remove the ShellTime hooks an older version put in %s: %v\n", user.Path(), err)
+// installGlobalAgentHooks registers ShellTime in the agent's user-level hook file, replacing in
+// place what an older version wrote there.
+func installGlobalAgentHooks(a agentHooks) error {
+	svc := a.global()
+	if err := svc.Install(); err != nil {
+		color.Red.Printf("Failed to install the %s hooks: %v\n", a.name, err)
 		return err
 	}
-	color.Green.Printf("Removed the ShellTime hooks an older version put in %s\n", user.Path())
+	color.Green.Printf("%s hooks installed in %s\n", a.name, svc.Path())
+	color.Gray.Printf("They record %s in every folder on this machine; projects with ShellTime hooks of their own\n", a.name)
+	color.Gray.Println("leave events to them, so nothing is counted twice.")
+	color.Yellow.Println(a.cloud)
+	color.Yellow.Println(a.restart)
 	return nil
 }
 
+// uninstallCommand is the agent's uninstall command.
+func uninstallCommand(a agentHooks) string {
+	return strings.TrimSuffix(a.command, " install") + " uninstall"
+}
+
 // uninstallAgentHooks removes ShellTime from the hook file of the project the working directory
-// is in, and from the agent's user-level file. Outside a project only the user-level file is
-// cleaned. A user-level file it can't read is reported and left alone, as install does: the
-// project's file is what this command is for.
-func uninstallAgentHooks(a agentHooks) error {
+// is in, and from the agent's user-level file, or with global from the user-level file only.
+// Outside a project only the user-level file is cleaned. Without global, a user-level file it
+// can't read is reported and left alone, as install does: the project's file is what this
+// command is for.
+func uninstallAgentHooks(a agentHooks, global bool) error {
 	color.Yellow.Printf("Removing %s hooks...\n", a.name)
+	if global {
+		return uninstallGlobalAgentHooks(a)
+	}
 
 	// A project file that can't be cleaned is reported last: the user-level file is cleaned
 	// whatever happens to it
@@ -143,7 +166,7 @@ func uninstallAgentHooks(a agentHooks) error {
 		projectErr = err
 	}
 
-	user := a.user()
+	user := a.global()
 	status, err := user.Status()
 	switch {
 	case err != nil:
@@ -158,6 +181,26 @@ func uninstallAgentHooks(a agentHooks) error {
 		color.Yellow.Printf("No ShellTime hooks for %s to remove here or in %s.\n", a.name, user.Path())
 	}
 	return projectErr
+}
+
+// uninstallGlobalAgentHooks removes ShellTime from the agent's user-level hook file only, which
+// is what `uninstall --global` is for, so a file it can't read is an error.
+func uninstallGlobalAgentHooks(a agentHooks) error {
+	svc := a.global()
+	status, err := svc.Status()
+	if err == nil && !status.Present {
+		color.Yellow.Printf("No ShellTime hooks for %s to remove in %s.\n", a.name, svc.Path())
+		return nil
+	}
+	if err == nil {
+		err = svc.Uninstall()
+	}
+	if err != nil {
+		color.Red.Printf("Failed to remove the %s hooks from %s: %v\n", a.name, svc.Path(), err)
+		return err
+	}
+	color.Green.Printf("%s hooks removed from %s\n", a.name, svc.Path())
+	return nil
 }
 
 // currentProjectRoot is the root of the project the working directory is in, where agents look

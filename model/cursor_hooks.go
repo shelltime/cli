@@ -23,23 +23,20 @@ var utf8BOM = []byte("\xEF\xBB\xBF")
 // form a version wrote.
 const cursorHookMarker = HookIngestSubcommand + " --agent cursor"
 
-// ErrUserHooksRetired is returned for installing into an agent's user-level hook file: ShellTime
-// installs its hooks into projects only, and only removes the ones older versions left there.
-var ErrUserHooksRetired = errors.New("ShellTime hooks are installed into projects, not the user's hook file")
-
-// CursorHooksService registers `shelltime hook-ingest` for Cursor's hook events in a project's
-// .cursor/hooks.json, which Cursor runs in that project and Cloud Agents run as the only one:
+// CursorHooksService registers `shelltime hook-ingest` for Cursor's hook events in a hook file:
+// a project's .cursor/hooks.json, which Cursor runs in that project and Cloud Agents run as the
+// only one, or the user's global ~/.cursor/hooks.json, which Cursor runs in every folder on the
+// machine (never in a Cloud Agent):
 //
 //	{"version": 1, "hooks": {"<event>": [{"command": "…"}]}}
 //
-// Every other hook and key stays as the user wrote it, in its order. The user's own
-// ~/.cursor/hooks.json, where older versions installed the hooks, is only read and cleaned.
+// Every other hook and key stays as the user wrote it, in its order.
 type CursorHooksService struct {
 	path    string
 	project bool
 }
 
-// NewCursorHooksService manages the user's ~/.cursor/hooks.json: Status and Uninstall only.
+// NewCursorHooksService manages the user's global ~/.cursor/hooks.json.
 func NewCursorHooksService() *CursorHooksService {
 	return &CursorHooksService{path: os.ExpandEnv("$HOME/.cursor/hooks.json")}
 }
@@ -55,18 +52,31 @@ func (s *CursorHooksService) Path() string {
 }
 
 // CursorProjectHookCommand is the command a project's hook file runs for a Cursor hook event
-// (see projectHookCommand).
+// (see hookCommand).
 func CursorProjectHookCommand(event string) string {
-	return projectHookCommand(agenthook.AgentCursor, event)
+	return hookCommand(agenthook.AgentCursor, event, true)
 }
 
-// Install registers CursorProjectHookCommand for every managed event of a project's file. It
-// creates the file when missing, sets "version": 1 only when absent, and replaces a ShellTime
-// command already there in place (an older form), so running it again changes nothing else.
-func (s *CursorHooksService) Install() error {
-	if !s.project {
-		return ErrUserHooksRetired
+// CursorGlobalHookCommand is the command the global hook file runs for a Cursor hook event (see
+// hookCommand).
+func CursorGlobalHookCommand(event string) string {
+	return hookCommand(agenthook.AgentCursor, event, false)
+}
+
+// command is the command this file runs for event.
+func (s *CursorHooksService) command(event string) string {
+	if s.project {
+		return CursorProjectHookCommand(event)
 	}
+	return CursorGlobalHookCommand(event)
+}
+
+// Install registers ShellTime's command (CursorProjectHookCommand in a project's file,
+// CursorGlobalHookCommand in the global one) for every managed event. It creates the file when
+// missing, sets "version": 1 only when absent, and replaces a ShellTime command already there
+// in place (an older form, such as the absolute path older versions wrote into the global
+// file), so running it again changes nothing else.
+func (s *CursorHooksService) Install() error {
 	data, mode, err := readJSONFileWithMode(s.path)
 	if err != nil {
 		return err
@@ -113,7 +123,7 @@ func (s *CursorHooksService) Install() error {
 				return fmt.Errorf("%w: hooks.%s in %s isn't an array", ErrHookFileInvalid, event, s.path)
 			}
 		}
-		entries, err = upsertCursorHookEntry(entries, CursorProjectHookCommand(event))
+		entries, err = upsertCursorHookEntry(entries, s.command(event))
 		if err != nil {
 			return err
 		}
@@ -181,7 +191,7 @@ func (s *CursorHooksService) Status() (AgentHooksStatus, error) {
 			for _, entry := range entries {
 				if _, command, ok := commandField(entry); ok && strings.Contains(command, cursorHookMarker) {
 					found = true
-					status.addBinary(event, hookCommandBinary(command))
+					status.addCommand(event, command)
 				}
 			}
 		}
