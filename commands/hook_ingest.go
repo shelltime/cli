@@ -309,6 +309,19 @@ func userHooksRecord(agent, event string) bool {
 	return false
 }
 
+// globalHooksRecord reports whether an agent's user-level hook file, with status, records
+// events: with the command `install --global` writes, or with an older version's whose binary is
+// still there. Like userHooksRecord, but for any event.
+func globalHooksRecord(status model.AgentHooksStatus) bool {
+	if !status.Installed {
+		return false
+	}
+	if len(status.GlobalEvents) > 0 {
+		return true
+	}
+	return slices.ContainsFunc(status.Binaries, hookBinaryExists)
+}
+
 // hookBinaryExists reports whether an older version's hook command runs a binary that is still
 // there: an absolute path to a file the agent can execute.
 func hookBinaryExists(bin string) bool {

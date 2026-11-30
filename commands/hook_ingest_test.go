@@ -600,6 +600,24 @@ func TestUserHooksRecord(t *testing.T) {
 	assert.False(t, userHooksRecord(agenthook.AgentAntigravity, "Stop"), "another agent's file")
 }
 
+func TestGlobalHooksRecord(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	status := func() model.AgentHooksStatus {
+		s, err := model.NewCursorHooksService().Status()
+		require.NoError(t, err)
+		return s
+	}
+	assert.False(t, globalHooksRecord(status()), "no hook file")
+
+	installUserCursorHooks(t, "")
+	assert.True(t, globalHooksRecord(status()), "an older version's, whose binary is there")
+	installUserCursorHooks(t, filepath.Join(t.TempDir(), "shelltime"))
+	assert.False(t, globalHooksRecord(status()), "an older version's, whose binary is gone")
+
+	require.NoError(t, model.NewCursorHooksService().Install())
+	assert.True(t, globalHooksRecord(status()))
+}
+
 func TestHookBinaryExists(t *testing.T) {
 	exe, err := os.Executable()
 	require.NoError(t, err)

@@ -374,6 +374,17 @@ func TestIsGlobalHookCommand(t *testing.T) {
 	assert.False(t, isGlobalHookCommand(legacyHookCommand("/usr/local/bin/shelltime", "cursor", "stop")), "an older version's names its binary by path")
 	assert.False(t, isGlobalHookCommand("shelltime hook-ingest --agent cursor --event stop"), "without the search, it may not find what a project's command finds")
 	assert.False(t, isGlobalHookCommand("say done"))
+
+	// Only hook-ingest's own arguments say whether it is a project's
+	assert.True(t, isGlobalHookCommand(CursorGlobalHookCommand("stop")+"; echo ' --project'"), "the flag outside the invocation")
+	assert.False(t, isGlobalHookCommand(strings.Replace(CursorGlobalHookCommand("stop"), "--event stop)", "--event stop --project=true)", 1)))
+}
+
+func TestHookIngestArgs(t *testing.T) {
+	assert.Equal(t, []string{"--agent", "cursor", "--event", "stop", "--project"}, hookIngestArgs(CursorProjectHookCommand("stop")))
+	assert.Equal(t, []string{"--agent", "agy", "--event", "Stop"}, hookIngestArgs(AntigravityGlobalHookCommand("Stop")))
+	assert.Equal(t, []string{"--agent", "cursor", "--event", "stop"}, hookIngestArgs(legacyHookCommand("/usr/local/bin/shelltime", "cursor", "stop")))
+	assert.Nil(t, hookIngestArgs("say done"))
 }
 
 func TestAntigravityProjectHooks(t *testing.T) {

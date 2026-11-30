@@ -1050,7 +1050,9 @@ func doctorCheckAgentHooks(a doctorAgentHooks) []doctorResult {
 	}
 	global := a.hooks.global()
 	globalStatus, globalErr := global.Status()
-	globalInstalled := globalErr == nil && globalStatus.Installed
+	// Global hooks that are broken (an older version's binary gone) record nothing, so they
+	// don't stand in for a project's
+	globalRecords := globalErr == nil && globalHooksRecord(globalStatus)
 
 	var results []doctorResult
 	projectInstalled := false
@@ -1063,9 +1065,9 @@ func doctorCheckAgentHooks(a doctorAgentHooks) []doctorResult {
 	switch {
 	case err == nil:
 		var project []doctorResult
-		project, projectInstalled = doctorCheckProjectHooks(a, a.hooks.project(root), globalInstalled)
+		project, projectInstalled = doctorCheckProjectHooks(a, a.hooks.project(root), globalRecords)
 		results = append(results, project...)
-	case !globalInstalled:
+	case !globalRecords:
 		results = append(results, doctorResult{
 			ID:      a.id + ".hooks",
 			Status:  doctorSkip,
@@ -1081,9 +1083,9 @@ func doctorCheckAgentHooks(a doctorAgentHooks) []doctorResult {
 
 // doctorCheckProjectHooks checks the hook file of the project doctor runs in, and reports
 // whether it has ShellTime hooks. A project without them is recorded all the same while the
-// agent's global hooks are installed, so it is only a note then: only the agent's cloud runs
-// need the project's own.
-func doctorCheckProjectHooks(a doctorAgentHooks, file agentHooksFile, globalInstalled bool) ([]doctorResult, bool) {
+// agent's global hooks record (globalRecords), so it is only a note then: only the agent's cloud
+// runs need the project's own.
+func doctorCheckProjectHooks(a doctorAgentHooks, file agentHooksFile, globalRecords bool) ([]doctorResult, bool) {
 	fixHint := fmt.Sprintf("Run `%s` in this repository, commit %s, then restart %s.", a.command, file.Path(), a.name)
 	status, err := file.Status()
 	switch {
@@ -1096,7 +1098,7 @@ func doctorCheckProjectHooks(a doctorAgentHooks, file agentHooksFile, globalInst
 		}}, false
 	case err != nil:
 		return []doctorResult{{ID: a.id + ".hooks", Status: doctorSkip, Message: fmt.Sprintf("Couldn't read %s: %v", file.Path(), err)}}, false
-	case !status.Installed && globalInstalled:
+	case !status.Installed && globalRecords:
 		return []doctorResult{{
 			ID:      a.id + ".hooks",
 			Status:  doctorInfo,

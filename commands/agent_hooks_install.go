@@ -96,7 +96,7 @@ func installAgentHooks(a agentHooks, global bool) error {
 		return err
 	}
 	color.Green.Printf("%s hooks installed in %s\n", a.name, svc.Path())
-	if status, err := a.global().Status(); err == nil && status.Installed {
+	if status, err := a.global().Status(); err == nil && globalHooksRecord(status) {
 		color.Gray.Printf("The ShellTime hooks in %s keep recording your other folders; this project's hooks\n", a.global().Path())
 		color.Gray.Printf("leave events to them, so nothing is counted twice. `%s` removes both.\n", uninstallCommand(a))
 	}

@@ -784,6 +784,15 @@ func TestDoctorCheckCursor(t *testing.T) {
 	assert.Contains(t, hooks.Fix, "Cloud Agents")
 	assert.Nil(t, hooks.AutoFix)
 
+	// Global hooks that record nothing don't stand in for the project's
+	installUserHooksFor(t, userPath, "cursor", agenthook.CursorEvents, "/gone/shelltime")
+	results = doctorCheckCursor(env)
+	hooks = findDoctorResult(t, results, "cursor.hooks")
+	assert.Equal(t, doctorWarn, hooks.Status, "the global hooks' binary is gone")
+	assert.NotNil(t, hooks.AutoFix)
+	assert.Equal(t, doctorFail, findDoctorResult(t, results, "cursor.global_hooks").Status)
+	require.NoError(t, model.NewCursorHooksService().Install())
+
 	// Outside a project the global hooks are checked, with what they record with
 	t.Chdir(home)
 	results = doctorCheckCursor(env)

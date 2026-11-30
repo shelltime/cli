@@ -33,12 +33,18 @@ func TestCursorInstallAndUninstallCommands(t *testing.T) {
 	path := filepath.Join(repo, ".cursor", "hooks.json")
 	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0755))
 	require.NoError(t, os.WriteFile(path, []byte(`{"version":1,"hooks":{"stop":[{"command":"say done"}]}}`), 0644))
-	// What an older version installed in the user's own file
+	// What an older version installed in the user's own file, first with its binary gone, which
+	// records nothing
 	userPath := filepath.Join(home, ".cursor", "hooks.json")
-	installUserHooksFor(t, userPath, "cursor", []string{"stop"}, "/usr/local/bin/shelltime")
+	installUserHooksFor(t, userPath, "cursor", []string{"stop"}, filepath.Join(home, "gone", "shelltime"))
 	app := &cli.App{Name: "t", Commands: []*cli.Command{CursorCommand}}
 
 	out := captureColor(t)
+	require.NoError(t, app.Run([]string{"t", "cursor", "install"}))
+	assert.NotContains(t, stripANSI(out.String()), "keep recording your other folders")
+
+	installUserHooksFor(t, userPath, "cursor", []string{"stop"}, "")
+	out.Reset()
 	require.NoError(t, app.Run([]string{"t", "cursor", "install"}))
 	text := stripANSI(out.String())
 	assert.Contains(t, text, "Cursor hooks installed in "+path)

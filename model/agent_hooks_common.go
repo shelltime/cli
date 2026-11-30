@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/malamtime/cli/agenthook"
@@ -70,9 +71,26 @@ func hookCommand(agent, event string, project bool) string {
 // self-contained command (hookCommand) without ProjectHookFlag. It records an event wherever a
 // project's command for it does, since both look for the same binaries in the same places.
 func isGlobalHookCommand(command string) bool {
-	return strings.Contains(command, "command -v "+ProjectHookDaemon+" ") &&
-		hookCommandBinary(command) == ProjectHookCLI &&
-		!strings.Contains(command, " "+ProjectHookFlag)
+	if !strings.Contains(command, "command -v "+ProjectHookDaemon+" ") || hookCommandBinary(command) != ProjectHookCLI {
+		return false
+	}
+	return !slices.ContainsFunc(hookIngestArgs(command), func(arg string) bool {
+		return arg == ProjectHookFlag || strings.HasPrefix(arg, ProjectHookFlag+"=")
+	})
+}
+
+// hookIngestArgs returns the arguments a hook command passes to hook-ingest: the words after
+// " hook-ingest" up to the end of that invocation (the ")" closing hookCommand's "$(", or a
+// shell operator), so text elsewhere in a hand-edited command doesn't count.
+func hookIngestArgs(command string) []string {
+	_, rest, ok := strings.Cut(command, " "+HookIngestSubcommand)
+	if !ok {
+		return nil
+	}
+	if i := strings.IndexAny(rest, ");|&"); i >= 0 {
+		rest = rest[:i]
+	}
+	return strings.Fields(rest)
 }
 
 // ProjectHooksRoot returns the root of the project dir is in, where its agents look for project
