@@ -1,11 +1,13 @@
 package daemon
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"testing"
 
 	"github.com/malamtime/cli/agenthook"
+	"github.com/malamtime/cli/model"
 )
 
 // TestMain clears the cloud environment variables, so the suite gives the same results inside a
@@ -22,6 +24,10 @@ func TestMain(m *testing.M) {
 	os.Unsetenv("SHELLTIME_CLOUD")
 	// An Antigravity sandbox runs as the OS user antigravity, which counts as a cloud VM
 	agenthook.OSUserLookup = func() (string, error) { return "shelltime-test", nil }
+	// Never run the machine's agy: tests that read Antigravity's quota stub it themselves
+	fetchAntigravityQuotaFunc = func(context.Context) ([]model.AntigravityQuotaWindow, error) {
+		return nil, model.ErrAgyNotInstalled
+	}
 	os.Exit(runInTempHome(m))
 }
 

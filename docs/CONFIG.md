@@ -356,17 +356,17 @@ agentHooks:
 
 ### Cursor and Antigravity Usage Collection
 
-In addition to hooks, `shelltime-daemon` collects token usage (and Cursor subscription quota) every 10 minutes while the agent is running when enabled (follows `aiCodeOtel.enabled` by default, or `cursor.enabled` / `antigravity.enabled` explicitly; skipped in `aiCloudOnly` mode). `shelltime cursor backfill` and `shelltime agy backfill` upload historical usage on demand:
+In addition to hooks, `shelltime-daemon` collects token usage and the agent's quota every 10 minutes while the agent is running when enabled (follows `aiCodeOtel.enabled` by default, or `cursor.enabled` / `antigravity.enabled` explicitly; skipped in `aiCloudOnly` mode). `shelltime cursor backfill` and `shelltime agy backfill` upload historical usage on demand:
 
 - **Cursor**: Reads `CURSOR_AUTH_TOKEN`, `CURSOR_API_KEY`, `cursor.apiKey` in config, `~/.cursor/auth.json`, or Cursor IDE's local `state.vscdb` (read-only). Credentials stay on your machine; only quota windows (`/api/v1/cursor-usage`) and token/cost events (`/api/v1/cc/backfill`) are sent to ShellTime.
-- **Antigravity (`agy`)**: Reads local SQLite conversation databases under `~/.gemini/antigravity*` and `~/.config/antigravity` (or `ANTIGRAVITY_DATA_DIR`).
+- **Antigravity (`agy`)**: Reads its quota (a 5-hour and a weekly window for each model group, such as Gemini Models and Claude and GPT models) by running `agy usage --json`, the [Antigravity CLI](https://antigravity.google/docs/cli/install), found on `PATH` or in `~/.local/bin`, where its installer puts it; without `agy` the quota is skipped. Only the windows' used share, reset time and group names are sent (`/api/v1/antigravity-usage`). Token usage, which `agy usage` doesn't report, still comes from the local SQLite conversation databases under `~/.gemini/antigravity*` and `~/.config/antigravity` (or `ANTIGRAVITY_DATA_DIR`).
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
 | `cursor.enabled` | boolean | follows `aiCodeOtel.enabled` (or `true` if `cursor.apiKey` is set) | Enable or disable periodic Cursor quota & token usage sync in the daemon |
 | `cursor.apiKey` | string | `""` | Optional Cursor API key for usage & quota sync (exchanged locally for a bearer token) |
 | `cursor.apiEndpoint` | string | `"https://api2.cursor.sh"` | Optional custom Cursor API endpoint (also configurable via `CURSOR_API_ENDPOINT`) |
-| `antigravity.enabled` | boolean | follows `aiCodeOtel.enabled` | Enable or disable periodic Antigravity usage sync in the daemon |
+| `antigravity.enabled` | boolean | follows `aiCodeOtel.enabled` | Enable or disable periodic Antigravity quota (`agy usage --json`) & token usage sync in the daemon |
 
 ```yaml
 cursor:

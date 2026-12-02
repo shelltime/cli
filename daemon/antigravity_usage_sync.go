@@ -16,10 +16,12 @@ var (
 	collectAntigravityDBFilesFunc = model.CollectAntigravityDBFiles
 	parseAntigravityDBFilesFunc   = model.ParseAntigravityDBFiles
 	antigravityDBFingerprintFunc  = model.AntigravityDBFingerprint
+	fetchAntigravityQuotaFunc     = model.FetchAntigravityQuota
 )
 
-// AntigravityUsageSyncService periodically scans local Antigravity SQLite conversation DBs
-// and syncs newly updated token usage to the ShellTime server while Antigravity is running.
+// AntigravityUsageSyncService syncs Antigravity usage to the ShellTime server while Antigravity
+// is running: its quota, read from `agy usage --json` (the Antigravity CLI), and the token usage
+// of its local SQLite conversation DBs, which agy doesn't report.
 type AntigravityUsageSyncService struct {
 	config       model.ShellTimeConfig
 	interval     time.Duration
@@ -82,11 +84,12 @@ func (s *AntigravityUsageSyncService) sync(parentCtx context.Context) {
 		return
 	}
 
+	running := isAntigravityRunning()
 	s.mu.Lock()
 	pending := s.hasPending
 	s.mu.Unlock()
 
-	if !isAntigravityRunning() && !pending {
+	if !running && !pending {
 		slog.Debug("Skipping antigravity usage sync", slog.String("reason", "antigravity_not_running"))
 		return
 	}
@@ -94,12 +97,88 @@ func (s *AntigravityUsageSyncService) sync(parentCtx context.Context) {
 	if parentCtx == nil {
 		parentCtx = context.Background()
 	}
+
+	if running {
+		if err := syncAntigravityQuota(parentCtx, s.config); err != nil {
+			if reason, ok := model.AntigravityQuotaSkipReason(err); ok {
+				slog.Debug("Skipping antigravity quota sync", slog.String("reason", reason), slog.Any("err", err))
+			} else {
+				slog.Warn("Failed to sync antigravity quota", slog.Any("err", err))
+			}
+		}
+	}
+
 	ctx, cancel := context.WithTimeout(parentCtx, 30*time.Second)
 	defer cancel()
 
 	if err := s.syncOnce(ctx); err != nil {
 		slog.Warn("Failed to sync antigravity usage", slog.Any("err", err))
 	}
+}
+
+// syncAntigravityQuota reads Antigravity's quota with `agy usage --json` and sends it to the
+// server, which shows it on the agent pages and notifies when a window resets.
+func syncAntigravityQuota(ctx context.Context, config model.ShellTimeConfig) error {
+	if config.Token == "" {
+		return nil
+	}
+	windows, err := fetchAntigravityQuotaFunc(ctx)
+	if err != nil {
+		return err
+	}
+	if len(windows) == 0 {
+		return nil
+	}
+	return sendAntigravityUsageToServer(ctx, config, windows)
+}
+
+func sendAntigravityUsageToServer(ctx context.Context, config model.ShellTimeConfig, windows []model.AntigravityQuotaWindow) error {
+	if config.Token == "" || len(windows) == 0 {
+		return nil
+	}
+
+	type usageWindow struct {
+		LimitID               string  `json:"limit_id"`
+		LimitName             string  `json:"limit_name"`
+		GroupName             string  `json:"group_name"`
+		GroupDescription      string  `json:"group_description"`
+		UsagePercentage       float64 `json:"usage_percentage"`
+		ResetsAt              string  `json:"resets_at"` // empty while the window has not started
+		WindowDurationMinutes int     `json:"window_duration_minutes"`
+	}
+	type usagePayload struct {
+		SchemaVersion int           `json:"schema_version"`
+		Windows       []usageWindow `json:"windows"`
+	}
+
+	payload := usagePayload{SchemaVersion: 1, Windows: make([]usageWindow, len(windows))}
+	for i, w := range windows {
+		resetsAt := ""
+		if !w.ResetAt.IsZero() {
+			resetsAt = w.ResetAt.UTC().Format(time.RFC3339)
+		}
+		payload.Windows[i] = usageWindow{
+			LimitID:               w.LimitID,
+			LimitName:             w.LimitName,
+			GroupName:             w.GroupName,
+			GroupDescription:      w.GroupDescription,
+			UsagePercentage:       w.UsagePercentage(),
+			ResetsAt:              resetsAt,
+			WindowDurationMinutes: w.WindowDurationMinutes,
+		}
+	}
+
+	return model.SendHTTPRequestJSON(model.HTTPRequestOptions[usagePayload, any]{
+		Context: ctx,
+		Endpoint: model.Endpoint{
+			Token:       config.Token,
+			APIEndpoint: config.APIEndpoint,
+		},
+		Method:  "POST",
+		Path:    "/api/v1/antigravity-usage",
+		Payload: payload,
+		Timeout: 5 * time.Second,
+	})
 }
 
 func (s *AntigravityUsageSyncService) syncOnce(ctx context.Context) error {
