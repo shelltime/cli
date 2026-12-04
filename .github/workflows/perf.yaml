@@ -40,7 +40,7 @@ jobs:
   track-perf:
     name: shelltime track latency
     # runs-on: blacksmith-2vcpu-ubuntu-2404
-    runs-on: checklane-2vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
       contents: read

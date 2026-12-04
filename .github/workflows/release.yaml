@@ -12,7 +12,7 @@ permissions:
 jobs:
   goreleaser:
     # runs-on: blacksmith-2vcpu-ubuntu-2404
-    runs-on: checklane-2vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     environment: CI
     steps:
       - uses: googleapis/release-please-action@v4
