@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.1.101](https://github.com/shelltime/cli/compare/v0.1.100...v0.1.101) (2026-12-04)
+
+
+### Features
+
+* **cli:** install Cursor and Antigravity hooks globally with --global ([#367](https://github.com/shelltime/cli/issues/367)) ([f0ce50e](https://github.com/shelltime/cli/commit/f0ce50e26669371314c5c06c11fb6fd317195cd6))
+* **daemon:** read Antigravity quota with `agy usage --json` ([#369](https://github.com/shelltime/cli/issues/369)) ([3b512d5](https://github.com/shelltime/cli/commit/3b512d5d65dabd4beb81b8b42fa72786158d84ba))
+
+
+### Continuous Integration
+
+* move to free GitHub-hosted runners ([#371](https://github.com/shelltime/cli/issues/371)) ([1b28799](https://github.com/shelltime/cli/commit/1b287999dc7e82fa5c0ff8e6acecc8d6deb2e528))
+
 ## [0.1.100](https://github.com/shelltime/cli/compare/v0.1.99...v0.1.100) (2026-11-29)
 
 
