@@ -18,12 +18,17 @@ concurrency:
 
 jobs:
   claude-review:
-    # Drafts are reviewed once they are marked ready. Bot PRs (release-please)
-    # need no review and only queue up as action_required.
-    if: github.event.pull_request.draft == false && github.event.pull_request.user.type != 'Bot'
+    # Drafts are reviewed once they are marked ready. Release-please PRs and
+    # github-actions[bot] need no review and only queue up as action_required.
+    # user.type is not always Bot for those, so the actor and branch are checked too.
+    if: >-
+      github.event.pull_request.draft == false &&
+      github.event.pull_request.user.type != 'Bot' &&
+      github.actor != 'github-actions[bot]' &&
+      !startsWith(github.head_ref, 'release-please')
 
     # runs-on: blacksmith-2vcpu-ubuntu-2404
-    runs-on: checklane-2vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
       pull-requests: write
