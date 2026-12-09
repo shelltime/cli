@@ -137,6 +137,18 @@ shelltime agy install      # in each repository you use Google Antigravity in
 
 Supported apps: `nvim`, `fish`, `git`, `zsh`, `bash`, `ghostty`, `claude`, `starship`, `npm`, `ssh`, `kitty` and `kubernetes`. Both commands take `--apps` (`-a`) to limit them to some apps; without it they cover all of them.
 
+### Vault
+
+Keep secrets (API keys, tokens) in your ShellTime vault, encrypted on the server and found by name: upper case letters, digits and underscores, starting with a letter (`OPENAI_API_KEY`). Delete items on the web or in the apps.
+
+| Command | Description |
+|---------|-------------|
+| `shelltime vault ls [search]` | List items (alias `list`), masked. `--tags tagA,tagB` keeps items with every tag; `--format json` |
+| `shelltime vault set --name=NAME [--value=…] [--description=…] [--tags=a,b]` | Create an item, or update the one with that name. Leave out `--value` to type it hidden, or pipe it in (`pbpaste \| shelltime vault set --name=NAME`); on an update, leave out `--description`/`--tags` to keep them |
+| `shelltime vault get NAME [--full]` | Show an item, masked unless `--full`. Piped, it prints the value alone: `export OPENAI_API_KEY=$(shelltime vault get OPENAI_API_KEY --full)` |
+
+ShellTime never records the value of a `vault set --value=…` line it tracks, but your shell's own history still does. Scripts can read a value from the API too: `curl -H "Authorization: CLI <token>" "https://api.shelltime.xyz/api/v1/vault/NAME?full=true"`.
+
 ## Configuration
 
 ShellTime stores data under `~/.shelltime/`.
@@ -289,6 +301,7 @@ For Codex, Claude Code sessions without the mod, and Cursor or Antigravity calls
 
 - **Data masking** (`dataMasking`, on by default) redacts sensitive command content before it leaves your machine.
 - **Exclusion patterns** skip matching commands entirely, so they are never recorded.
+- **Vault values** given with `shelltime vault set --value=…` are replaced by `'***'` before the command is stored or uploaded.
 - **Encryption** (`encrypted: true`, set in the config `shelltime auth` creates) makes the daemon encrypt command uploads with your token's public key (RSA + AES-GCM). It only applies in daemon mode. If the key can't be fetched, is empty, or encryption fails, the upload fails instead of going out unencrypted or with a key the server cannot unwrap.
 - **`shelltime auth`** writes `~/.shelltime` as mode `0700` and `config.yaml` as mode `0600`.
 - **AI coding telemetry** includes prompts and tool details unless you turn them off (see [Claude Code and Codex Telemetry](#claude-code-and-codex-telemetry) and [Cursor and Antigravity Hooks](#cursor-and-antigravity-hooks)). `--no-prompts` keeps prompt text out of a backfill.

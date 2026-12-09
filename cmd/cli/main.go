@@ -120,16 +120,19 @@ func run() int {
 		commands.ConfigCommand,
 		commands.IosCommand,
 		commands.UpdateCommand,
+		commands.VaultCommand,
 	}
 	err = app.Run(os.Args)
 	// doctor already reported its problems; it only needs a non-zero exit code.
 	doctorFailed := errors.Is(err, commands.ErrDoctorFoundProblems)
-	if err != nil && !doctorFailed {
+	if err != nil && !doctorFailed && !errors.Is(err, commands.ErrVaultFailed) {
 		slog.Error("CLI error", slog.Any("err", err))
 	}
 	commands.CloseLogger()
 	// A sign-in through the iOS app that didn't complete already printed why.
-	if doctorFailed || errors.Is(err, commands.ErrAuthNotApproved) {
+	// A vault command that failed already printed why; a script reading its
+	// output needs the exit code.
+	if doctorFailed || errors.Is(err, commands.ErrAuthNotApproved) || errors.Is(err, commands.ErrVaultFailed) {
 		return 1
 	}
 	return 0
