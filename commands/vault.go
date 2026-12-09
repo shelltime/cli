@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -75,6 +76,8 @@ Values are masked unless you ask for the full one. Delete items on the web or in
 			Description: `Leave out --value to type it hidden, or pipe it in:
   shelltime vault set --name=OPENAI_API_KEY --tags=ai,prod
   pbpaste | shelltime vault set --name=OPENAI_API_KEY
+Keep a file (at most 256 KiB) with --file:
+  shelltime vault set --name=APNS_KEY --file=AuthKey_ABC123.p8 --tags=ios
 A value given with --value stays in your shell's history (ShellTime itself never records it).
 On an update, --description and --tags replace what the item has; leave them out to keep it.`,
 			Flags: []cli.Flag{
@@ -97,6 +100,14 @@ On an update, --description and --tags replace what the item has; leave them out
 					Aliases: []string{"t"},
 					Usage:   "comma separated tags (aaa,bbb,ccc)",
 				},
+				&cli.StringFlag{
+					Name:  "file",
+					Usage: "keep this file instead of a value (an APNs .p8 key, a .p12), at most 256 KiB",
+				},
+				&cli.StringFlag{
+					Name:  "content-type",
+					Usage: "the file's media type; guessed from its name when left out",
+				},
 			},
 			Action:       commandVaultSet,
 			OnUsageError: vaultUsageError,
@@ -106,15 +117,57 @@ On an update, --description and --tags replace what the item has; leave them out
 			Usage:     "show a vault item; its value is masked unless --full",
 			ArgsUsage: "NAME",
 			Description: `In a terminal it shows the item; piped, it prints the value alone:
-  export OPENAI_API_KEY=$(shelltime vault get OPENAI_API_KEY --full)`,
+  export OPENAI_API_KEY=$(shelltime vault get OPENAI_API_KEY --full)
+A file is saved with -o (a folder keeps its name), or piped with --full:
+  shelltime vault get APNS_KEY -o ./keys/
+Every get is recorded in the vault's access log: shelltime vault logs`,
 			Flags: []cli.Flag{
 				&cli.BoolFlag{
 					Name:  "full",
 					Usage: "show the real value instead of the masked one",
 				},
+				&cli.StringFlag{
+					Name:    "output",
+					Aliases: []string{"o"},
+					Usage:   "save the value or the file here (a folder keeps the file's name), readable by you only",
+				},
+				&cli.BoolFlag{
+					Name:  "force",
+					Usage: "with --output, replace a file that is there",
+				},
 				vaultFormatFlag(),
 			},
 			Action:       commandVaultGet,
+			OnUsageError: vaultUsageError,
+		},
+		{
+			Name:      "logs",
+			Aliases:   []string{"log", "access"},
+			Usage:     "show who read and changed your vault items: where, with what, under which agent",
+			ArgsUsage: "[NAME]",
+			Flags: []cli.Flag{
+				&cli.IntFlag{
+					Name:    "limit",
+					Aliases: []string{"n"},
+					Value:   20,
+					Usage:   "how many entries (at most 200)",
+				},
+				&cli.IntFlag{
+					Name:  "before",
+					Usage: "entries older than this id, for the next page",
+				},
+				&cli.StringFlag{
+					Name:  "actions",
+					Usage: "comma separated actions to show: read, reveal, download, create, update, delete",
+				},
+				&cli.BoolFlag{
+					Name:    "details",
+					Aliases: []string{"l"},
+					Usage:   "every field of each entry",
+				},
+				vaultFormatFlag(),
+			},
+			Action:       commandVaultLogs,
 			OnUsageError: vaultUsageError,
 		},
 	},
@@ -286,11 +339,17 @@ func commandVaultList(c *cli.Context) error {
 	}
 
 	w := tablewriter.NewWriter(vaultStdout)
-	w.Header([]string{"NAME", "VALUE", "TAGS", "DESCRIPTION", "UPDATED"})
+	w.Header([]string{"NAME", "TYPE", "VALUE", "TAGS", "DESCRIPTION", "UPDATED"})
 	for _, it := range items {
+		kind, value := "text", it.MaskedValue
+		if it.IsFile() {
+			kind = "file"
+			value = fmt.Sprintf("%s (%s)", vaultTruncate(it.FileName, 32), vaultSize(it.Size))
+		}
 		w.Append([]string{
 			it.Name,
-			it.MaskedValue,
+			kind,
+			value,
 			strings.Join(it.Tags, ", "),
 			vaultTruncate(it.Description, 40),
 			vaultTime(it.UpdatedAt),
@@ -298,6 +357,28 @@ func commandVaultList(c *cli.Context) error {
 	}
 	w.Render()
 	return nil
+}
+
+// vaultSize is a size for people: 257 B, 3.1 KiB.
+func vaultSize(n int) string {
+	if n < 1024 {
+		return fmt.Sprintf("%d B", n)
+	}
+	return fmt.Sprintf("%.1f KiB", float64(n)/1024)
+}
+
+// vaultIsText reports whether b reads as text: UTF-8 without control
+// characters but tabs and line breaks, like a .p8 key.
+func vaultIsText(b []byte) bool {
+	if !utf8.Valid(b) {
+		return false
+	}
+	for _, r := range string(b) {
+		if r < 0x20 && r != '\n' && r != '\r' && r != '\t' || r == 0x7f {
+			return false
+		}
+	}
+	return true
 }
 
 func commandVaultGet(c *cli.Context) error {
@@ -325,12 +406,39 @@ func commandVaultGet(c *cli.Context) error {
 		return vaultFail(err)
 	}
 
-	item, err := model.GetVaultItem(ctx, endpoint, name, c.Bool("full"))
+	output := c.String("output")
+	full := c.Bool("full") || output != ""
+	if c.Bool("force") && output == "" {
+		return vaultFail(errors.New("--force goes with --output"))
+	}
+	item, err := model.GetVaultItem(ctx, endpoint, name, full)
 	if err != nil {
 		return vaultFail(err)
 	}
+	if output != "" {
+		return vaultSaveOutput(item, output, c.Bool("force"))
+	}
 	if format == "json" {
 		return vaultPrintJSON(item)
+	}
+	if item.IsFile() && full {
+		content, err := item.Content()
+		if err != nil {
+			return vaultFail(err)
+		}
+		// Piped: the bytes as they are. In a terminal: text only.
+		if !vaultStdoutIsTerminal() {
+			_, err := vaultStdout.Write(content)
+			return err
+		}
+		if !vaultIsText(content) {
+			return vaultFail(fmt.Errorf("%s is a binary file (%s, %s): save it with -o PATH", item.Name, item.FileName, vaultSize(item.Size)))
+		}
+		fmt.Fprint(vaultStdout, string(content))
+		if !strings.HasSuffix(string(content), "\n") {
+			fmt.Fprintln(vaultStdout)
+		}
+		return nil
 	}
 	// Piped or captured: the value alone, for scripts
 	if !vaultStdoutIsTerminal() {
@@ -339,7 +447,13 @@ func commandVaultGet(c *cli.Context) error {
 	}
 
 	color.Fprintf(vaultStdout, "<bold>%s</>\n", item.Name)
-	fmt.Fprintf(vaultStdout, "  Value:        %s\n", item.Value)
+	if item.IsFile() {
+		fmt.Fprintf(vaultStdout, "  File:         %s\n", item.FileName)
+		fmt.Fprintf(vaultStdout, "  Type:         %s\n", item.ContentType)
+		fmt.Fprintf(vaultStdout, "  Size:         %s\n", vaultSize(item.Size))
+	} else {
+		fmt.Fprintf(vaultStdout, "  Value:        %s\n", item.Value)
+	}
 	if item.Description != "" {
 		fmt.Fprintf(vaultStdout, "  Description:  %s\n", item.Description)
 	}
@@ -347,9 +461,53 @@ func commandVaultGet(c *cli.Context) error {
 		fmt.Fprintf(vaultStdout, "  Tags:         %s\n", strings.Join(item.Tags, ", "))
 	}
 	fmt.Fprintf(vaultStdout, "  Updated:      %s\n", vaultTime(item.UpdatedAt))
-	if item.Masked {
+	switch {
+	case item.IsFile():
+		color.Fprintf(vaultStdout, "<gray>Save it with: shelltime vault get %s -o PATH</>\n", item.Name)
+	case item.Masked:
 		color.Fprintln(vaultStdout, "<gray>Add --full to show the value.</>")
 	}
+	return nil
+}
+
+// vaultSaveOutput writes the item's value or file to path (a folder takes
+// the file's name, or the item's name for a value), readable by its owner
+// only. "-" writes it to stdout as it is.
+func vaultSaveOutput(item *model.VaultItemWithValue, path string, force bool) error {
+	content, err := item.Content()
+	if err != nil {
+		return vaultFail(err)
+	}
+	if path == "-" {
+		_, err := vaultStdout.Write(content)
+		return err
+	}
+	if st, err := os.Stat(path); err == nil && st.IsDir() {
+		base := item.Name
+		if item.IsFile() && item.FileName != "" {
+			base = filepath.Base(item.FileName)
+		}
+		path = filepath.Join(path, base)
+	}
+	flags := os.O_WRONLY | os.O_CREATE | os.O_EXCL
+	if force {
+		flags = os.O_WRONLY | os.O_CREATE | os.O_TRUNC
+	}
+	f, err := os.OpenFile(path, flags, 0o600)
+	if errors.Is(err, os.ErrExist) {
+		return vaultFail(fmt.Errorf("%s is already there: add --force to replace it", path))
+	}
+	if err != nil {
+		return vaultFail(err)
+	}
+	if _, err := f.Write(content); err != nil {
+		f.Close()
+		return vaultFail(err)
+	}
+	if err := f.Close(); err != nil {
+		return vaultFail(err)
+	}
+	color.Fprintf(vaultStderr, "<green>✓</> Saved %s to %s (%s)\n", item.Name, path, vaultSize(len(content)))
 	return nil
 }
 
@@ -375,6 +533,32 @@ func vaultPromptValue(name string) (string, error) {
 	return string(b), nil
 }
 
+// vaultReadFile reads a file to keep, refusing what the server would.
+func vaultReadFile(path, contentType string) (*model.VaultFileUpload, error) {
+	path = strings.TrimSpace(path)
+	if path == "" {
+		return nil, errors.New("--file needs a path")
+	}
+	st, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	if st.IsDir() {
+		return nil, fmt.Errorf("%s is a folder: give a file", path)
+	}
+	if st.Size() == 0 {
+		return nil, fmt.Errorf("%s is empty", path)
+	}
+	if st.Size() > model.VaultFileMaxBytes {
+		return nil, fmt.Errorf("%s is %s: vault files are at most %s", path, vaultSize(int(st.Size())), vaultSize(model.VaultFileMaxBytes))
+	}
+	content, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	return model.NewVaultFileUpload(filepath.Base(path), strings.TrimSpace(contentType), content), nil
+}
+
 func commandVaultSet(c *cli.Context) error {
 	ctx, span := commandTracer.Start(c.Context, "vault-set", trace.WithSpanKind(trace.SpanKindClient))
 	defer span.End()
@@ -394,6 +578,12 @@ func commandVaultSet(c *cli.Context) error {
 	if err := vaultCheckName(name); err != nil {
 		if name == "" {
 			err = errors.New("a name is required: shelltime vault set --name=API_KEY")
+			if f := c.String("file"); f != "" {
+				stem := strings.TrimSuffix(filepath.Base(f), filepath.Ext(f))
+				if s := model.SuggestVaultName(stem); s != "" {
+					err = fmt.Errorf("a name is required: shelltime vault set --name=%s --file=%s", s, f)
+				}
+			}
 		}
 		return vaultFail(err)
 	}
@@ -409,7 +599,19 @@ func commandVaultSet(c *cli.Context) error {
 	}
 
 	valueFromFlag := false
+	if c.IsSet("content-type") && !c.IsSet("file") {
+		return vaultFail(errors.New("--content-type goes with --file"))
+	}
 	switch {
+	case c.IsSet("file"):
+		if c.IsSet("value") {
+			return vaultFail(errors.New("--value and --file are one or the other"))
+		}
+		file, err := vaultReadFile(c.String("file"), c.String("content-type"))
+		if err != nil {
+			return vaultFail(err)
+		}
+		req.File = file
 	case c.IsSet("value") && c.String("value") != "-":
 		v := c.String("value")
 		if v == "" {
@@ -451,7 +653,11 @@ func commandVaultSet(c *cli.Context) error {
 	if res.Created {
 		verb = "Created"
 	}
-	color.Fprintf(vaultStdout, "<green>✓</> %s %s  %s\n", verb, res.Item.Name, res.Item.MaskedValue)
+	shown := res.Item.MaskedValue
+	if res.Item.IsFile() {
+		shown = fmt.Sprintf("file %s (%s, %s)", res.Item.FileName, res.Item.ContentType, vaultSize(res.Item.Size))
+	}
+	color.Fprintf(vaultStdout, "<green>✓</> %s %s  %s\n", verb, res.Item.Name, shown)
 	if valueFromFlag && vaultStdinIsTerminal() {
 		color.Fprintln(vaultStderr, "<gray>Tip: the value is in your shell history now. Leave out --value to type it hidden, or pipe it in.</>")
 	}
