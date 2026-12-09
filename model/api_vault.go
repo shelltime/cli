@@ -2,13 +2,13 @@ package model
 
 import (
 	"context"
-	"encoding/base64"
-	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 // The vault's REST API on the server (`/api/v1/vault`, docs/vault-api-spec.md
@@ -44,46 +44,40 @@ func (i VaultItem) IsFile() bool {
 	return i.Kind == VaultKindFile
 }
 
-// VaultItemWithValue is a read item: Value is the full value when Masked is
-// false, else the masked one. A file's bytes come in ContentBase64 instead.
+// VaultItemWithValue is a read item: Value is the full value, or a file's
+// contents, when Masked is false, else the masked one.
 type VaultItemWithValue struct {
 	VaultItem
-	Value         string `json:"value"`
-	Masked        bool   `json:"masked"`
-	ContentBase64 string `json:"contentBase64,omitempty"`
-}
-
-// Content is the file's bytes, or a text item's value.
-func (i VaultItemWithValue) Content() ([]byte, error) {
-	if i.ContentBase64 == "" {
-		return []byte(i.Value), nil
-	}
-	b, err := base64.StdEncoding.DecodeString(i.ContentBase64)
-	if err != nil {
-		return nil, fmt.Errorf("the server sent a file that doesn't decode: %w", err)
-	}
-	return b, nil
+	Value  string `json:"value"`
+	Masked bool   `json:"masked"`
 }
 
 type vaultListResponse struct {
 	Items []VaultItem `json:"items"`
 }
 
-// VaultFileUpload is a file to keep: its name, its bytes in base64, and its
-// media type (the server guesses it from the name when empty).
+// VaultFileUpload is a text file to keep: its name, its contents (text, see
+// IsVaultText) and its media type (the server guesses it from the name when
+// empty).
 type VaultFileUpload struct {
-	Name          string `json:"name"`
-	ContentType   string `json:"contentType,omitempty"`
-	ContentBase64 string `json:"contentBase64"`
+	Name        string `json:"name"`
+	ContentType string `json:"contentType,omitempty"`
+	Content     string `json:"content"`
 }
 
-// NewVaultFileUpload wraps a file's bytes for VaultSetRequest.File.
-func NewVaultFileUpload(name, contentType string, content []byte) *VaultFileUpload {
-	return &VaultFileUpload{
-		Name:          name,
-		ContentType:   contentType,
-		ContentBase64: base64.StdEncoding.EncodeToString(content),
+// IsVaultText reports whether a file's contents are what the vault keeps:
+// UTF-8 text without control characters other than tabs and line breaks,
+// like a .p8 key, a .pem or a .env. The server refuses anything else.
+func IsVaultText(b []byte) bool {
+	if !utf8.Valid(b) {
+		return false
 	}
+	for _, r := range string(b) {
+		if unicode.IsControl(r) && r != '\n' && r != '\r' && r != '\t' {
+			return false
+		}
+	}
+	return true
 }
 
 // VaultSetRequest saves an item: a nil field keeps what the item has. Value

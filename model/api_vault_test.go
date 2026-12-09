@@ -30,7 +30,7 @@ func TestVaultAPI(t *testing.T) {
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/vault-access":
 			_, _ = io.WriteString(w, `{"items":[{"id":9,"itemName":"API_KEY","action":"reveal","outcome":"ok","channel":"cli","agent":"codex","extra":{"terminal":"tmux"},"createdAt":"2026-12-09T10:00:00Z"}],"hasMore":true,"nextBefore":9}`)
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/vault/APNS_KEY":
-			_, _ = io.WriteString(w, `{"name":"APNS_KEY","kind":"file","fileName":"AuthKey.p8","contentType":"application/pkcs8","size":5,"value":"","masked":false,"contentBase64":"aGVsbG8="}`)
+			_, _ = io.WriteString(w, `{"name":"APNS_KEY","kind":"file","fileName":"AuthKey.p8","contentType":"application/pkcs8","size":5,"value":"hello","masked":false}`)
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/vault/MISSING":
 			w.WriteHeader(http.StatusNotFound)
 			_, _ = io.WriteString(w, `{"code":404,"error":"No vault item has that name"}`)
@@ -80,21 +80,14 @@ func TestVaultAPI(t *testing.T) {
 	assert.Equal(t, map[string]any{"value": "secret", "tags": []any{}}, gotBody, "an empty tags list clears them; a missing description keeps it")
 	assert.True(t, res.Created)
 
-	res, err = SetVaultItem(ctx, ep, "APNS_KEY", VaultSetRequest{File: NewVaultFileUpload("AuthKey.p8", "", []byte("hello"))})
+	res, err = SetVaultItem(ctx, ep, "APNS_KEY", VaultSetRequest{File: &VaultFileUpload{Name: "AuthKey.p8", Content: "hello"}})
 	require.NoError(t, err)
-	assert.Equal(t, map[string]any{"file": map[string]any{"name": "AuthKey.p8", "contentBase64": "aGVsbG8="}}, gotBody, "no content type: the server guesses it")
+	assert.Equal(t, map[string]any{"file": map[string]any{"name": "AuthKey.p8", "content": "hello"}}, gotBody, "the contents as text; no content type: the server guesses it")
 
 	file, err := GetVaultItem(ctx, ep, "APNS_KEY", true)
 	require.NoError(t, err)
 	assert.True(t, file.IsFile())
-	content, err := file.Content()
-	require.NoError(t, err)
-	assert.Equal(t, "hello", string(content))
-	text, err := (VaultItemWithValue{Value: "v"}).Content()
-	require.NoError(t, err)
-	assert.Equal(t, "v", string(text), "a value's content is the value")
-	_, err = (VaultItemWithValue{ContentBase64: "%%"}).Content()
-	assert.Error(t, err)
+	assert.Equal(t, "hello", file.Value, "a file's contents come in value")
 
 	page, err := ListVaultAccess(ctx, ep, VaultAccessQuery{Name: "API_KEY", Actions: []string{"reveal", "download"}, Limit: 5, Before: 99})
 	require.NoError(t, err)
@@ -109,4 +102,24 @@ func TestVaultAPI(t *testing.T) {
 	_, err = ListVaultAccess(ctx, ep, VaultAccessQuery{})
 	require.NoError(t, err)
 	assert.Empty(t, gotQuery)
+}
+
+func TestIsVaultText(t *testing.T) {
+	for name, content := range map[string]string{
+		"a .p8 key":     "-----BEGIN PRIVATE KEY-----\nMIGT\n-----END PRIVATE KEY-----\n",
+		"tabs and CRLF": "A=1\tx\r\nB=2\r\n",
+		"any script":    "\ufeffキー=値 🔑",
+	} {
+		assert.True(t, IsVaultText([]byte(content)), name)
+	}
+	for name, content := range map[string][]byte{
+		"a .p12":        {0x30, 0x82, 0x0a, 0x00, 0xff},
+		"invalid UTF-8": []byte("key\xff"),
+		"a NUL":         []byte("a\x00b"),
+		"an escape":     []byte("\x1b[31m"),
+		"DEL":           []byte("a\x7f"),
+		"a C1 control":  []byte("a\u0085b"),
+	} {
+		assert.False(t, IsVaultText(content), name)
+	}
 }

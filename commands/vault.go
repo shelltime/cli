@@ -102,7 +102,7 @@ On an update, --description and --tags replace what the item has; leave them out
 				},
 				&cli.StringFlag{
 					Name:  "file",
-					Usage: "keep this file instead of a value (an APNs .p8 key, a .p12), at most 256 KiB",
+					Usage: "keep this text file instead of a value (an APNs .p8 key, a .pem, a .env), at most 256 KiB; binary files aren't kept",
 				},
 				&cli.StringFlag{
 					Name:  "content-type",
@@ -367,20 +367,6 @@ func vaultSize(n int) string {
 	return fmt.Sprintf("%.1f KiB", float64(n)/1024)
 }
 
-// vaultIsText reports whether b reads as text: UTF-8 without control
-// characters but tabs and line breaks, like a .p8 key.
-func vaultIsText(b []byte) bool {
-	if !utf8.Valid(b) {
-		return false
-	}
-	for _, r := range string(b) {
-		if r < 0x20 && r != '\n' && r != '\r' && r != '\t' || r == 0x7f {
-			return false
-		}
-	}
-	return true
-}
-
 func commandVaultGet(c *cli.Context) error {
 	ctx, span := commandTracer.Start(c.Context, "vault-get", trace.WithSpanKind(trace.SpanKindClient))
 	defer span.End()
@@ -422,20 +408,13 @@ func commandVaultGet(c *cli.Context) error {
 		return vaultPrintJSON(item)
 	}
 	if item.IsFile() && full {
-		content, err := item.Content()
-		if err != nil {
-			return vaultFail(err)
-		}
-		// Piped: the bytes as they are. In a terminal: text only.
+		// Piped: the contents as they are, so `> AuthKey.p8` keeps the file
 		if !vaultStdoutIsTerminal() {
-			_, err := vaultStdout.Write(content)
+			_, err := io.WriteString(vaultStdout, item.Value)
 			return err
 		}
-		if !vaultIsText(content) {
-			return vaultFail(fmt.Errorf("%s is a binary file (%s, %s): save it with -o PATH", item.Name, item.FileName, vaultSize(item.Size)))
-		}
-		fmt.Fprint(vaultStdout, string(content))
-		if !strings.HasSuffix(string(content), "\n") {
+		fmt.Fprint(vaultStdout, item.Value)
+		if !strings.HasSuffix(item.Value, "\n") {
 			fmt.Fprintln(vaultStdout)
 		}
 		return nil
@@ -463,7 +442,7 @@ func commandVaultGet(c *cli.Context) error {
 	fmt.Fprintf(vaultStdout, "  Updated:      %s\n", vaultTime(item.UpdatedAt))
 	switch {
 	case item.IsFile():
-		color.Fprintf(vaultStdout, "<gray>Save it with: shelltime vault get %s -o PATH</>\n", item.Name)
+		color.Fprintf(vaultStdout, "<gray>Add --full to show it, or save it with: shelltime vault get %s -o PATH</>\n", item.Name)
 	case item.Masked:
 		color.Fprintln(vaultStdout, "<gray>Add --full to show the value.</>")
 	}
@@ -474,10 +453,7 @@ func commandVaultGet(c *cli.Context) error {
 // the file's name, or the item's name for a value), readable by its owner
 // only. "-" writes it to stdout as it is.
 func vaultSaveOutput(item *model.VaultItemWithValue, path string, force bool) error {
-	content, err := item.Content()
-	if err != nil {
-		return vaultFail(err)
-	}
+	content := []byte(item.Value)
 	if path == "-" {
 		_, err := vaultStdout.Write(content)
 		return err
@@ -533,7 +509,8 @@ func vaultPromptValue(name string) (string, error) {
 	return string(b), nil
 }
 
-// vaultReadFile reads a file to keep, refusing what the server would.
+// vaultReadFile reads a text file to keep, refusing what the server would: a
+// vault keeps no binary file.
 func vaultReadFile(path, contentType string) (*model.VaultFileUpload, error) {
 	path = strings.TrimSpace(path)
 	if path == "" {
@@ -556,7 +533,14 @@ func vaultReadFile(path, contentType string) (*model.VaultFileUpload, error) {
 	if err != nil {
 		return nil, err
 	}
-	return model.NewVaultFileUpload(filepath.Base(path), strings.TrimSpace(contentType), content), nil
+	if !model.IsVaultText(content) {
+		return nil, fmt.Errorf("%s isn't a text file: the vault keeps text (UTF-8) only, like a .p8 key, a .pem or a .env", path)
+	}
+	return &model.VaultFileUpload{
+		Name:        filepath.Base(path),
+		ContentType: strings.TrimSpace(contentType),
+		Content:     string(content),
+	}, nil
 }
 
 func commandVaultSet(c *cli.Context) error {

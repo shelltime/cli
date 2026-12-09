@@ -74,11 +74,11 @@ func setupVaultTest(t *testing.T, stdin string, stdinTTY, stdoutTTY bool) *vault
 		case r.Method == http.MethodPut && r.URL.Path == "/api/v1/vault/APNS_KEY":
 			_, _ = io.WriteString(w, `{"item":{"name":"APNS_KEY","kind":"file","fileName":"AuthKey_ABC123.p8","contentType":"application/pkcs8","size":12,"maskedValue":"********"},"created":true}`)
 		case r.URL.Path == "/api/v1/vault/APNS_KEY" && r.URL.Query().Get("full") == "true":
-			_, _ = io.WriteString(w, `{"name":"APNS_KEY","kind":"file","fileName":"AuthKey_ABC123.p8","contentType":"application/pkcs8","size":12,"masked":false,"maskedValue":"********","contentBase64":"LS0tLS1CRUdJTgo="}`)
+			_, _ = io.WriteString(w, `{"name":"APNS_KEY","kind":"file","fileName":"AuthKey_ABC123.p8","contentType":"application/pkcs8","size":11,"masked":false,"maskedValue":"********","value":"-----BEGIN\n"}`)
 		case r.URL.Path == "/api/v1/vault/APNS_KEY":
 			_, _ = io.WriteString(w, `{"name":"APNS_KEY","kind":"file","fileName":"AuthKey_ABC123.p8","contentType":"application/pkcs8","size":12,"value":"********","masked":true,"maskedValue":"********"}`)
-		case r.URL.Path == "/api/v1/vault/DIST_CERT":
-			_, _ = io.WriteString(w, `{"name":"DIST_CERT","kind":"file","fileName":"dist.p12","contentType":"application/x-pkcs12","size":4,"masked":false,"maskedValue":"********","contentBase64":"MIIA/w=="}`)
+		case r.URL.Path == "/api/v1/vault/APP_ENV":
+			_, _ = io.WriteString(w, `{"name":"APP_ENV","kind":"file","fileName":"app.env","contentType":"text/plain","size":3,"masked":false,"maskedValue":"********","value":"A=1"}`)
 		case r.URL.Path == "/api/v1/vault/MISSING":
 			w.WriteHeader(http.StatusNotFound)
 			_, _ = io.WriteString(w, `{"code":404,"error":"No vault item has that name"}`)
@@ -265,9 +265,9 @@ func TestVaultSet_File(t *testing.T) {
 	req := env.last()
 	assert.Equal(t, "/api/v1/vault/APNS_KEY", req.Path)
 	assert.Equal(t, map[string]any{
-		"file": map[string]any{"name": "AuthKey_ABC123.p8", "contentBase64": "LS0tLS1CRUdJTgo="},
+		"file": map[string]any{"name": "AuthKey_ABC123.p8", "content": "-----BEGIN\n"},
 		"tags": []any{"ios"},
-	}, req.Body, "the base name only, and no content type: the server guesses it")
+	}, req.Body, "the base name only, the contents as text, and no content type: the server guesses it")
 	assert.Contains(t, env.stdout.String(), "Created APNS_KEY  file AuthKey_ABC123.p8 (application/pkcs8, 12 B)")
 
 	require.NoError(t, runVault("set", "APNS_KEY", "--file", path, "--content-type", "application/x-pem-file"))
@@ -285,8 +285,10 @@ func TestVaultSet_FileFailures(t *testing.T) {
 	require.NoError(t, os.WriteFile(key, []byte("k"), 0o600))
 	empty := filepath.Join(dir, "empty.p8")
 	require.NoError(t, os.WriteFile(empty, nil, 0o600))
-	big := filepath.Join(dir, "big.bin")
-	require.NoError(t, os.WriteFile(big, make([]byte, model.VaultFileMaxBytes+1), 0o600))
+	big := filepath.Join(dir, "big.txt")
+	require.NoError(t, os.WriteFile(big, []byte(strings.Repeat("a", model.VaultFileMaxBytes+1)), 0o600))
+	cert := filepath.Join(dir, "dist.p12")
+	require.NoError(t, os.WriteFile(cert, []byte{0x30, 0x82, 0x0a, 0x00, 0xff}, 0o600))
 
 	assert.ErrorIs(t, runVault("set", "--name=K", "--file", key, "--value=v"), ErrVaultFailed)
 	assert.Contains(t, env.stderr.String(), "one or the other")
@@ -296,6 +298,8 @@ func TestVaultSet_FileFailures(t *testing.T) {
 	assert.Contains(t, env.stderr.String(), "is empty")
 	assert.ErrorIs(t, runVault("set", "--name=K", "--file", big), ErrVaultFailed)
 	assert.Contains(t, env.stderr.String(), "vault files are at most 256.0 KiB")
+	assert.ErrorIs(t, runVault("set", "--name=K", "--file", cert), ErrVaultFailed)
+	assert.Contains(t, env.stderr.String(), "dist.p12 isn't a text file: the vault keeps text (UTF-8) only")
 	assert.ErrorIs(t, runVault("set", "--name=K", "--file", dir), ErrVaultFailed)
 	assert.Contains(t, env.stderr.String(), "is a folder")
 	assert.ErrorIs(t, runVault("set", "--name=K", "--file", filepath.Join(dir, "nope")), ErrVaultFailed)
@@ -336,16 +340,16 @@ func TestVaultGet_FileToAFolder(t *testing.T) {
 
 func TestVaultGet_FileFull(t *testing.T) {
 	env := setupVaultTest(t, "", true, false)
-	require.NoError(t, runVault("get", "DIST_CERT", "--full"))
-	assert.Equal(t, []byte{0x30, 0x82, 0x00, 0xff}, env.stdout.Bytes(), "piped: the bytes as they are")
+	require.NoError(t, runVault("get", "APP_ENV", "--full"))
+	assert.Equal(t, "A=1", env.stdout.String(), "piped: the contents as they are")
 
 	env = setupVaultTest(t, "", true, true)
-	assert.ErrorIs(t, runVault("get", "DIST_CERT", "--full"), ErrVaultFailed)
-	assert.Contains(t, env.stderr.String(), "binary file (dist.p12, 4 B): save it with -o PATH")
-	assert.Empty(t, env.stdout.String(), "never into the terminal")
+	require.NoError(t, runVault("get", "APP_ENV", "--full"))
+	assert.Equal(t, "A=1\n", env.stdout.String(), "in a terminal, ending its line")
 
+	env.stdout.Reset()
 	require.NoError(t, runVault("get", "APNS_KEY", "--full"))
-	assert.Equal(t, "-----BEGIN\n", env.stdout.String(), "a text file shows in the terminal")
+	assert.Equal(t, "-----BEGIN\n", env.stdout.String(), "a file shows in the terminal")
 
 	env.stdout.Reset()
 	require.NoError(t, runVault("get", "APNS_KEY"))
@@ -353,6 +357,7 @@ func TestVaultGet_FileFull(t *testing.T) {
 	assert.Contains(t, out, "AuthKey_ABC123.p8")
 	assert.Contains(t, out, "application/pkcs8")
 	assert.Contains(t, out, "12 B")
+	assert.Contains(t, out, "Add --full to show it")
 	assert.Contains(t, out, "-o PATH")
 }
 
