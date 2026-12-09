@@ -123,3 +123,28 @@ func TestIsVaultText(t *testing.T) {
 		assert.False(t, IsVaultText(content), name)
 	}
 }
+
+func TestVaultFileIsBinary(t *testing.T) {
+	for _, name := range []string{"dist.p12", "Dist.P12", "/certs/sign.pfx", "a.b.PFX"} {
+		assert.True(t, VaultFileIsBinary(name), name)
+	}
+	for _, name := range []string{"AuthKey.p8", "p12", "cert.pem", "release.jks", "dist.p12.txt", ""} {
+		assert.False(t, VaultFileIsBinary(name), name)
+	}
+}
+
+func TestVaultItemBytes(t *testing.T) {
+	p12 := VaultItemWithValue{VaultItem: VaultItem{Name: "C", Kind: VaultKindFile, Encoding: VaultEncodingBase64}, Value: "MIIKAP/+"}
+	b, err := p12.Bytes()
+	assert.NoError(t, err)
+	assert.Equal(t, []byte{0x30, 0x82, 0x0a, 0x00, 0xff, 0xfe}, b)
+
+	text := VaultItemWithValue{VaultItem: VaultItem{Name: "K", Kind: VaultKindFile, Encoding: "text"}, Value: "MIIKAP/+"}
+	b, err = text.Bytes()
+	assert.NoError(t, err)
+	assert.Equal(t, []byte("MIIKAP/+"), b, "a text file as it is")
+
+	broken := VaultItemWithValue{VaultItem: VaultItem{Name: "C", Kind: VaultKindFile, Encoding: VaultEncodingBase64}, Value: "not base64!"}
+	_, err = broken.Bytes()
+	assert.Error(t, err)
+}

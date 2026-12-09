@@ -77,6 +77,12 @@ func setupVaultTest(t *testing.T, stdin string, stdinTTY, stdoutTTY bool) *vault
 			_, _ = io.WriteString(w, `{"name":"APNS_KEY","kind":"file","fileName":"AuthKey_ABC123.p8","contentType":"application/pkcs8","size":11,"masked":false,"maskedValue":"********","value":"-----BEGIN\n"}`)
 		case r.URL.Path == "/api/v1/vault/APNS_KEY":
 			_, _ = io.WriteString(w, `{"name":"APNS_KEY","kind":"file","fileName":"AuthKey_ABC123.p8","contentType":"application/pkcs8","size":12,"value":"********","masked":true,"maskedValue":"********"}`)
+		case r.Method == http.MethodPut && r.URL.Path == "/api/v1/vault/DIST_CERT":
+			_, _ = io.WriteString(w, `{"item":{"name":"DIST_CERT","kind":"file","fileName":"dist.p12","contentType":"application/x-pkcs12","encoding":"base64","size":6,"maskedValue":"********"},"created":true}`)
+		case r.URL.Path == "/api/v1/vault/DIST_CERT" && r.URL.Query().Get("full") == "true":
+			_, _ = io.WriteString(w, `{"name":"DIST_CERT","kind":"file","fileName":"dist.p12","contentType":"application/x-pkcs12","encoding":"base64","size":6,"masked":false,"maskedValue":"********","value":"MIIKAP/+"}`)
+		case r.URL.Path == "/api/v1/vault/DIST_CERT":
+			_, _ = io.WriteString(w, `{"name":"DIST_CERT","kind":"file","fileName":"dist.p12","contentType":"application/x-pkcs12","encoding":"base64","size":6,"value":"********","masked":true,"maskedValue":"********"}`)
 		case r.URL.Path == "/api/v1/vault/APP_ENV":
 			_, _ = io.WriteString(w, `{"name":"APP_ENV","kind":"file","fileName":"app.env","contentType":"text/plain","size":3,"masked":false,"maskedValue":"********","value":"A=1"}`)
 		case r.URL.Path == "/api/v1/vault/MISSING":
@@ -287,8 +293,10 @@ func TestVaultSet_FileFailures(t *testing.T) {
 	require.NoError(t, os.WriteFile(empty, nil, 0o600))
 	big := filepath.Join(dir, "big.txt")
 	require.NoError(t, os.WriteFile(big, []byte(strings.Repeat("a", model.VaultFileMaxBytes+1)), 0o600))
-	cert := filepath.Join(dir, "dist.p12")
-	require.NoError(t, os.WriteFile(cert, []byte{0x30, 0x82, 0x0a, 0x00, 0xff}, 0o600))
+	keystore := filepath.Join(dir, "release.jks")
+	require.NoError(t, os.WriteFile(keystore, []byte{0xfe, 0xed, 0xfe, 0xed, 0x00}, 0o600))
+	pem := filepath.Join(dir, "cert.p12")
+	require.NoError(t, os.WriteFile(pem, []byte("-----BEGIN CERTIFICATE-----\n"), 0o600))
 
 	assert.ErrorIs(t, runVault("set", "--name=K", "--file", key, "--value=v"), ErrVaultFailed)
 	assert.Contains(t, env.stderr.String(), "one or the other")
@@ -298,8 +306,10 @@ func TestVaultSet_FileFailures(t *testing.T) {
 	assert.Contains(t, env.stderr.String(), "is empty")
 	assert.ErrorIs(t, runVault("set", "--name=K", "--file", big), ErrVaultFailed)
 	assert.Contains(t, env.stderr.String(), "vault files are at most 256.0 KiB")
-	assert.ErrorIs(t, runVault("set", "--name=K", "--file", cert), ErrVaultFailed)
-	assert.Contains(t, env.stderr.String(), "dist.p12 isn't a text file: the vault keeps text (UTF-8) only")
+	assert.ErrorIs(t, runVault("set", "--name=K", "--file", keystore), ErrVaultFailed)
+	assert.Contains(t, env.stderr.String(), "release.jks isn't a text file: the vault keeps text (UTF-8), like a .p8 key, a .pem or a .env, and .p12 or .pfx certificates")
+	assert.ErrorIs(t, runVault("set", "--name=K", "--file", pem), ErrVaultFailed)
+	assert.Contains(t, env.stderr.String(), "cert.p12 isn't a PKCS#12 certificate")
 	assert.ErrorIs(t, runVault("set", "--name=K", "--file", dir), ErrVaultFailed)
 	assert.Contains(t, env.stderr.String(), "is a folder")
 	assert.ErrorIs(t, runVault("set", "--name=K", "--file", filepath.Join(dir, "nope")), ErrVaultFailed)
@@ -396,4 +406,40 @@ func TestVaultLogs(t *testing.T) {
 	assert.ErrorIs(t, runVault("logs", "--actions", "peek"), ErrVaultFailed)
 	assert.ErrorIs(t, runVault("logs", "-n", "500"), ErrVaultFailed)
 	assert.ErrorIs(t, runVault("logs", "bad name"), ErrVaultFailed)
+}
+
+// A .p12 or .pfx is the one binary file: sent as base64, saved as its bytes
+func TestVaultP12(t *testing.T) {
+	env := setupVaultTest(t, "", true, true)
+	dir := t.TempDir()
+	p12 := []byte{0x30, 0x82, 0x0a, 0x00, 0xff, 0xfe}
+	path := filepath.Join(dir, "dist.p12")
+	require.NoError(t, os.WriteFile(path, p12, 0o600))
+
+	require.NoError(t, runVault("set", "--name=DIST_CERT", "--file", path))
+	assert.Equal(t, map[string]any{
+		"file": map[string]any{"name": "dist.p12", "content": "MIIKAP/+"},
+	}, env.last().Body, "its bytes in base64")
+	assert.Contains(t, env.stdout.String(), "Created DIST_CERT  file dist.p12 (application/x-pkcs12, 6 B)")
+
+	out := filepath.Join(dir, "out")
+	require.NoError(t, os.Mkdir(out, 0o700))
+	require.NoError(t, runVault("get", "DIST_CERT", "-o", out))
+	got, err := os.ReadFile(filepath.Join(out, "dist.p12"))
+	require.NoError(t, err)
+	assert.Equal(t, p12, got, "-o saves the certificate itself")
+	assert.Contains(t, env.stderr.String(), "(6 B)")
+
+	env.stdout.Reset()
+	require.NoError(t, runVault("get", "DIST_CERT"))
+	assert.Contains(t, env.stdout.String(), "Add --full to show its base64, or save the file with: shelltime vault get DIST_CERT -o PATH")
+	env.stdout.Reset()
+	require.NoError(t, runVault("get", "DIST_CERT", "--full"))
+	assert.Equal(t, "MIIKAP/+\n", env.stdout.String(), "--full shows its base64")
+
+	piped := setupVaultTest(t, "", true, false)
+	require.NoError(t, runVault("get", "DIST_CERT", "--full"))
+	assert.Equal(t, "MIIKAP/+", piped.stdout.String(), "piped: the base64 as it is, for base64 -d")
+	require.NoError(t, runVault("get", "DIST_CERT", "-o", "-"))
+	assert.Equal(t, append([]byte("MIIKAP/+"), p12...), piped.stdout.Bytes(), "-o - writes the bytes")
 }

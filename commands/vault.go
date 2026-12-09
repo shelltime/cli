@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -102,7 +103,7 @@ On an update, --description and --tags replace what the item has; leave them out
 				},
 				&cli.StringFlag{
 					Name:  "file",
-					Usage: "keep this text file instead of a value (an APNs .p8 key, a .pem, a .env), at most 256 KiB; binary files aren't kept",
+					Usage: "keep this file instead of a value, at most 256 KiB: a text file (an APNs .p8 key, a .pem, a .env) or a .p12/.pfx certificate; other binary files aren't kept",
 				},
 				&cli.StringFlag{
 					Name:  "content-type",
@@ -118,7 +119,8 @@ On an update, --description and --tags replace what the item has; leave them out
 			ArgsUsage: "NAME",
 			Description: `In a terminal it shows the item; piped, it prints the value alone:
   export OPENAI_API_KEY=$(shelltime vault get OPENAI_API_KEY --full)
-A file is saved with -o (a folder keeps its name), or piped with --full:
+A file is saved with -o (a folder keeps its name), or piped with --full
+(a .p12 or .pfx prints as its base64; -o saves the certificate itself):
   shelltime vault get APNS_KEY -o ./keys/
 Every get is recorded in the vault's access log: shelltime vault logs`,
 			Flags: []cli.Flag{
@@ -408,7 +410,8 @@ func commandVaultGet(c *cli.Context) error {
 		return vaultPrintJSON(item)
 	}
 	if item.IsFile() && full {
-		// Piped: the contents as they are, so `> AuthKey.p8` keeps the file
+		// Piped: the contents as they are, so `> AuthKey.p8` keeps the file (a
+		// .p12 comes as its base64; -o saves its bytes)
 		if !vaultStdoutIsTerminal() {
 			_, err := io.WriteString(vaultStdout, item.Value)
 			return err
@@ -441,6 +444,8 @@ func commandVaultGet(c *cli.Context) error {
 	}
 	fmt.Fprintf(vaultStdout, "  Updated:      %s\n", vaultTime(item.UpdatedAt))
 	switch {
+	case item.IsBinary():
+		color.Fprintf(vaultStdout, "<gray>Add --full to show its base64, or save the file with: shelltime vault get %s -o PATH</>\n", item.Name)
 	case item.IsFile():
 		color.Fprintf(vaultStdout, "<gray>Add --full to show it, or save it with: shelltime vault get %s -o PATH</>\n", item.Name)
 	case item.Masked:
@@ -451,9 +456,12 @@ func commandVaultGet(c *cli.Context) error {
 
 // vaultSaveOutput writes the item's value or file to path (a folder takes
 // the file's name, or the item's name for a value), readable by its owner
-// only. "-" writes it to stdout as it is.
+// only: a .p12 or .pfx as its bytes. "-" writes it to stdout as it is.
 func vaultSaveOutput(item *model.VaultItemWithValue, path string, force bool) error {
-	content := []byte(item.Value)
+	content, err := item.Bytes()
+	if err != nil {
+		return vaultFail(err)
+	}
 	if path == "-" {
 		_, err := vaultStdout.Write(content)
 		return err
@@ -509,8 +517,8 @@ func vaultPromptValue(name string) (string, error) {
 	return string(b), nil
 }
 
-// vaultReadFile reads a text file to keep, refusing what the server would: a
-// vault keeps no binary file.
+// vaultReadFile reads a file to keep, refusing what the server would: a
+// .p12 or .pfx goes as its base64, and any other file must be text.
 func vaultReadFile(path, contentType string) (*model.VaultFileUpload, error) {
 	path = strings.TrimSpace(path)
 	if path == "" {
@@ -533,14 +541,23 @@ func vaultReadFile(path, contentType string) (*model.VaultFileUpload, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !model.IsVaultText(content) {
-		return nil, fmt.Errorf("%s isn't a text file: the vault keeps text (UTF-8) only, like a .p8 key, a .pem or a .env", path)
-	}
-	return &model.VaultFileUpload{
+	upload := &model.VaultFileUpload{
 		Name:        filepath.Base(path),
 		ContentType: strings.TrimSpace(contentType),
-		Content:     string(content),
-	}, nil
+	}
+	// A .p12 or .pfx is the one binary file kept: it travels as base64
+	if model.VaultFileIsBinary(path) {
+		if content[0] != 0x30 {
+			return nil, fmt.Errorf("%s isn't a PKCS#12 certificate (.p12, .pfx)", path)
+		}
+		upload.Content = base64.StdEncoding.EncodeToString(content)
+		return upload, nil
+	}
+	if !model.IsVaultText(content) {
+		return nil, fmt.Errorf("%s isn't a text file: the vault keeps text (UTF-8), like a .p8 key, a .pem or a .env, and .p12 or .pfx certificates", path)
+	}
+	upload.Content = string(content)
+	return upload, nil
 }
 
 func commandVaultSet(c *cli.Context) error {

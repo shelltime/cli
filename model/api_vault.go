@@ -2,8 +2,11 @@ package model
 
 import (
 	"context"
+	"encoding/base64"
+	"fmt"
 	"net/http"
 	"net/url"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -20,6 +23,9 @@ import (
 const (
 	VaultKindText = "text"
 	VaultKindFile = "file"
+	// VaultEncodingBase64 marks a binary file (.p12, .pfx), whose contents
+	// travel as base64
+	VaultEncodingBase64 = "base64"
 
 	// VaultFileMaxBytes is the largest file the server keeps.
 	VaultFileMaxBytes = 256 * 1024
@@ -31,6 +37,7 @@ type VaultItem struct {
 	Kind        string    `json:"kind"`
 	FileName    string    `json:"fileName,omitempty"`
 	ContentType string    `json:"contentType,omitempty"`
+	Encoding    string    `json:"encoding,omitempty"`
 	Size        int       `json:"size"`
 	Description string    `json:"description"`
 	Tags        []string  `json:"tags"`
@@ -44,12 +51,42 @@ func (i VaultItem) IsFile() bool {
 	return i.Kind == VaultKindFile
 }
 
+// IsBinary reports whether the item is a binary file (a .p12 or .pfx), whose
+// contents travel as base64.
+func (i VaultItem) IsBinary() bool {
+	return i.IsFile() && i.Encoding == VaultEncodingBase64
+}
+
 // VaultItemWithValue is a read item: Value is the full value, or a file's
-// contents, when Masked is false, else the masked one.
+// contents (a binary file's base64), when Masked is false, else the masked
+// one.
 type VaultItemWithValue struct {
 	VaultItem
 	Value  string `json:"value"`
 	Masked bool   `json:"masked"`
+}
+
+// Bytes is the item as a file: the text, or a binary file's decoded bytes.
+func (i VaultItemWithValue) Bytes() ([]byte, error) {
+	if i.IsBinary() {
+		b, err := base64.StdEncoding.DecodeString(i.Value)
+		if err != nil {
+			return nil, fmt.Errorf("the server sent %s's contents in a form this CLI can't read: %w", i.Name, err)
+		}
+		return b, nil
+	}
+	return []byte(i.Value), nil
+}
+
+// VaultFileIsBinary reports whether a file of that name is kept as binary: a
+// .p12 or a .pfx (PKCS#12), in any case. Its contents travel as base64; every
+// other file is text.
+func VaultFileIsBinary(name string) bool {
+	switch strings.ToLower(filepath.Ext(name)) {
+	case ".p12", ".pfx":
+		return true
+	}
+	return false
 }
 
 type vaultListResponse struct {
@@ -65,9 +102,10 @@ type VaultFileUpload struct {
 	Content     string `json:"content"`
 }
 
-// IsVaultText reports whether a file's contents are what the vault keeps:
-// UTF-8 text without control characters other than tabs and line breaks,
-// like a .p8 key, a .pem or a .env. The server refuses anything else.
+// IsVaultText reports whether a file's contents are text the vault keeps:
+// UTF-8 without control characters other than tabs and line breaks, like a
+// .p8 key, a .pem or a .env. The server refuses any other file but a .p12 or
+// .pfx (VaultFileIsBinary).
 func IsVaultText(b []byte) bool {
 	if !utf8.Valid(b) {
 		return false

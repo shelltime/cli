@@ -139,14 +139,14 @@ Supported apps: `nvim`, `fish`, `git`, `zsh`, `bash`, `ghostty`, `claude`, `star
 
 ### Vault
 
-Keep secrets in your ShellTime vault, encrypted on the server and found by name: upper case letters, digits and underscores, starting with a letter (`OPENAI_API_KEY`). An item holds a value (API keys, tokens) or a text file of up to 256 KiB (an APNs `.p8` key, a `.pem`, a `.env`, a service account's `.json`). Files are kept as text (UTF-8): binary files such as a `.p12` aren't kept. Edit a file's contents and delete items on the web or in the apps.
+Keep secrets in your ShellTime vault, encrypted on the server and found by name: upper case letters, digits and underscores, starting with a letter (`OPENAI_API_KEY`). An item holds a value (API keys, tokens) or a file of up to 256 KiB: a text file (an APNs `.p8` key, a `.pem`, a `.env`, a service account's `.json`) or a `.p12` / `.pfx` certificate. Text files are kept as UTF-8 text; a `.p12` or `.pfx` is kept as its base64, the only binary file a vault takes. Edit a file's contents and delete items on the web or in the apps.
 
 | Command | |
 |---|---|
 | `shelltime vault ls [search]` | List items (alias `list`), masked; files show their name and size. `--tags tagA,tagB` keeps items with every tag; `--format json` |
 | `shelltime vault set --name=NAME [--value=…] [--description=…] [--tags=a,b]` | Create an item, or update the one with that name. Leave out `--value` to type it hidden, or pipe it in (`pbpaste \| shelltime vault set --name=NAME`); on an update, leave out `--description`/`--tags` to keep them |
-| `shelltime vault set --name=NAME --file=PATH [--content-type=…]` | Keep a text file instead of a value (setting it again replaces its contents); its type is guessed from its name when left out |
-| `shelltime vault get NAME [--full] [-o PATH]` | Show an item, masked unless `--full`. Piped, it prints the value (or a file's contents) alone: `export OPENAI_API_KEY=$(shelltime vault get OPENAI_API_KEY --full)`. `-o PATH` saves it, readable by you only (a folder keeps the file's name; `--force` replaces a file that is there) |
+| `shelltime vault set --name=NAME --file=PATH [--content-type=…]` | Keep a text file or a `.p12` / `.pfx` certificate instead of a value (setting it again replaces its contents); its type is guessed from its name when left out |
+| `shelltime vault get NAME [--full] [-o PATH]` | Show an item, masked unless `--full`. Piped, it prints the value (or a file's contents; a `.p12`'s base64) alone: `export OPENAI_API_KEY=$(shelltime vault get OPENAI_API_KEY --full)`. `-o PATH` saves it, a `.p12` as the certificate itself, readable by you only (a folder keeps the file's name; `--force` replaces a file that is there) |
 | `shelltime vault logs [NAME]` | Who read and changed your items, newest first: when, the action, the channel (CLI, API, web, apps), the client, the AI agent the CLI ran under, the machine, and the address and place. `--details` adds the process chain, folder, repository, CI run and token; `--limit`, `--before ID`, `--actions read,reveal`, `--format json` |
 
 The server records every read and change of an item. With each vault request the CLI tells it where it runs: the machine's name, OS and architecture, your OS user, the AI coding agent it runs under (Claude Code, Codex, Cursor, Gemini CLI, Antigravity, …) and its session, the processes above it, the folder and its git repository, the CI run, and the terminal. Only you can read the log.
