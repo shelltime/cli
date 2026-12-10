@@ -60,9 +60,13 @@ func vaultFormatFlag() *cli.StringFlag {
 var VaultCommand *cli.Command = &cli.Command{
 	Name:  "vault",
 	Usage: "keep secrets (API keys, tokens) in your ShellTime vault",
-	Description: `Secrets are stored encrypted on shelltime.xyz and found by name: upper case
-letters, digits and underscores, starting with a letter (API_KEY).
-Values are masked unless you ask for the full one. Delete items on the web or in the apps.`,
+	Description: `Secrets are stored encrypted on shelltime.xyz and found by name: letters,
+digits and underscores, starting with a letter. Names are kept upper case and
+match in any case (api_key is API_KEY). Values are masked unless you ask for
+the full one, and every read and change is in the access log (vault logs).
+Run a command with secrets as environment variables:
+  shelltime vault run --tags prod -- npm start
+A change or delete keeps what the item held for 90 days: vault history, vault restore.`,
 	Subcommands: []*cli.Command{
 		{
 			Name:      "ls",
@@ -98,7 +102,7 @@ Given alone, they change only that and stdin isn't read; --value - reads a value
 				&cli.StringFlag{
 					Name:    "name",
 					Aliases: []string{"n"},
-					Usage:   "the item's name: upper case letters, digits and _ (API_KEY)",
+					Usage:   "the item's name: letters, digits and _, kept upper case (API_KEY)",
 				},
 				&cli.StringFlag{
 					Name:  "value",
@@ -116,7 +120,7 @@ Given alone, they change only that and stdin isn't read; --value - reads a value
 				},
 				&cli.StringFlag{
 					Name:  "file",
-					Usage: "keep this file instead of a value, at most 256 KiB: a text file (an APNs .p8 key, a .pem, a .env) or a .p12/.pfx certificate; other binary files aren't kept",
+					Usage: "keep this file instead of a value, at most 256 KiB: a text file (an APNs .p8 key, a .pem, a .env) is kept as text, any other file as its bytes",
 				},
 				&cli.StringFlag{
 					Name:  "content-type",
@@ -134,7 +138,7 @@ Given alone, they change only that and stdin isn't read; --value - reads a value
 unless --full (it says so on stderr):
   export OPENAI_API_KEY=$(shelltime vault get OPENAI_API_KEY --full)
 A file is saved with -o (a folder keeps its name), or piped with --full
-(a .p12 or .pfx prints as its base64; -o saves the certificate itself):
+(a binary file, like a .p12, prints as its base64; -o saves its bytes):
   shelltime vault get APNS_KEY -o ./keys/
 Every get is recorded in the vault's access log: shelltime vault logs`,
 			Flags: []cli.Flag{
@@ -174,7 +178,7 @@ Every get is recorded in the vault's access log: shelltime vault logs`,
 				},
 				&cli.StringFlag{
 					Name:  "actions",
-					Usage: "comma separated actions to show: read, reveal, download, create, update, delete",
+					Usage: "comma separated actions to show: read, reveal, download, create, update, delete, restore",
 				},
 				&cli.BoolFlag{
 					Name:    "details",
@@ -186,6 +190,12 @@ Every get is recorded in the vault's access log: shelltime vault logs`,
 			Action:       commandVaultLogs,
 			OnUsageError: vaultUsageError,
 		},
+		vaultRunCommand,
+		vaultExportCommand,
+		vaultRmCommand,
+		vaultHistoryCommand,
+		vaultRestoreCommand,
+		vaultDeletedCommand,
 	},
 }
 
@@ -320,20 +330,23 @@ func vaultCheckFormat(c *cli.Context) (string, error) {
 	return format, nil
 }
 
-// vaultCheckName explains a name the server would refuse, with the name it
-// probably meant.
-func vaultCheckName(name string) error {
-	if name == "" {
-		return errors.New("a name is required")
+// vaultName is raw as the server keeps names (trimmed, upper case: api_key
+// is API_KEY), or why the server would refuse it, with the name it probably
+// meant.
+func vaultName(raw string) (string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "", errors.New("a name is required")
 	}
+	name := model.NormalizeVaultName(raw)
 	if model.ValidVaultName(name) {
-		return nil
+		return name, nil
 	}
-	msg := fmt.Sprintf("%q isn't a vault name: use upper case letters, digits and underscores, starting with a letter, no spaces", name)
-	if s := model.SuggestVaultName(name); s != "" {
+	msg := fmt.Sprintf("%q isn't a vault name: use letters, digits and underscores, starting with a letter, no spaces", raw)
+	if s := model.SuggestVaultName(raw); s != "" {
 		msg += fmt.Sprintf(" (did you mean %s?)", s)
 	}
-	return errors.New(msg)
+	return "", errors.New(msg)
 }
 
 func vaultPrintJSON(v any) error {
@@ -412,15 +425,10 @@ func commandVaultList(c *cli.Context) error {
 	w := tablewriter.NewWriter(vaultStdout)
 	w.Header([]string{"NAME", "TYPE", "VALUE", "TAGS", "DESCRIPTION", "UPDATED"})
 	for _, it := range items {
-		kind, value := "text", it.MaskedValue
-		if it.IsFile() {
-			kind = "file"
-			value = fmt.Sprintf("%s (%s)", vaultTruncate(it.FileName, 32), vaultSize(it.Size))
-		}
 		w.Append([]string{
 			it.Name,
-			kind,
-			value,
+			vaultKind(it),
+			vaultShownValue(it),
 			strings.Join(it.Tags, ", "),
 			vaultTruncate(it.Description, 40),
 			vaultTime(it.UpdatedAt),
@@ -454,8 +462,8 @@ func commandVaultGet(c *cli.Context) error {
 	if len(rest) != 1 {
 		return vaultFail(errors.New("usage: shelltime vault get NAME [--full]"))
 	}
-	name := strings.TrimSpace(rest[0])
-	if err := vaultCheckName(name); err != nil {
+	name, err := vaultName(rest[0])
+	if err != nil {
 		return vaultFail(err)
 	}
 	endpoint, err := vaultEndpoint(c)
@@ -682,7 +690,8 @@ func vaultPromptValue(name string) (string, error) {
 }
 
 // vaultReadFile reads a file to keep, refusing what the server would: a
-// .p12 or .pfx goes as its base64, and any other file must be text.
+// text file goes as it is, any other file as its bytes in base64, and a .p12
+// or .pfx must be a certificate.
 func vaultReadFile(path, contentType string) (*model.VaultFileUpload, error) {
 	path = strings.TrimSpace(path)
 	if path == "" {
@@ -724,17 +733,17 @@ func vaultReadFile(path, contentType string) (*model.VaultFileUpload, error) {
 		Name:        filepath.Base(path),
 		ContentType: strings.TrimSpace(contentType),
 	}
-	// A .p12 or .pfx is the one binary file kept: it travels as base64
-	if model.VaultFileIsBinary(path) {
-		if content[0] != 0x30 {
-			return nil, fmt.Errorf("%s isn't a PKCS#12 certificate (.p12, .pfx)", path)
-		}
+	// A .p12 or .pfx must be a certificate (DER starts with a SEQUENCE)
+	if model.VaultFileIsBinary(path) && content[0] != 0x30 {
+		return nil, fmt.Errorf("%s isn't a PKCS#12 certificate (.p12, .pfx)", path)
+	}
+	// Text travels as it is; any other file as its bytes in base64
+	if model.VaultFileIsBinary(path) || !model.IsVaultText(content) {
+		upload.Encoding = model.VaultEncodingBase64
 		upload.Content = base64.StdEncoding.EncodeToString(content)
 		return upload, nil
 	}
-	if !model.IsVaultText(content) {
-		return nil, fmt.Errorf("%s isn't a text file: the vault keeps text (UTF-8), like a .p8 key, a .pem or a .env, and .p12 or .pfx certificates", path)
-	}
+	upload.Encoding = model.VaultEncodingText
 	upload.Content = string(content)
 	return upload, nil
 }
@@ -749,15 +758,16 @@ func commandVaultSet(c *cli.Context) error {
 		return vaultFail(err)
 	}
 	rest := parsed.rest
-	name := strings.TrimSpace(c.String("name"))
-	if name == "" && len(rest) > 0 {
-		name, rest = strings.TrimSpace(rest[0]), rest[1:]
+	rawName := strings.TrimSpace(c.String("name"))
+	if rawName == "" && len(rest) > 0 {
+		rawName, rest = strings.TrimSpace(rest[0]), rest[1:]
 	}
 	if len(rest) > 0 {
 		return vaultFail(fmt.Errorf("unexpected arguments: %s (quote a value or tags that hold spaces)", strings.Join(rest, " ")))
 	}
-	if err := vaultCheckName(name); err != nil {
-		if name == "" {
+	name, err := vaultName(rawName)
+	if err != nil {
+		if rawName == "" {
 			err = errors.New("a name is required: shelltime vault set --name=API_KEY")
 			if f := c.String("file"); f != "" {
 				stem := strings.TrimSuffix(filepath.Base(f), filepath.Ext(f))

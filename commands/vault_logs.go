@@ -23,7 +23,7 @@ import (
 const vaultLogsDefaultLimit = 20
 
 var vaultLogActions = map[string]bool{
-	"read": true, "reveal": true, "download": true, "create": true, "update": true, "delete": true,
+	"read": true, "reveal": true, "download": true, "create": true, "update": true, "delete": true, "restore": true,
 }
 
 func commandVaultLogs(c *cli.Context) error {
@@ -44,10 +44,11 @@ func commandVaultLogs(c *cli.Context) error {
 	}
 	query := model.VaultAccessQuery{Limit: c.Int("limit"), Before: c.Int("before")}
 	if len(rest) == 1 {
-		query.Name = strings.TrimSpace(rest[0])
-		if err := vaultCheckName(query.Name); err != nil {
+		name, err := vaultName(rest[0])
+		if err != nil {
 			return vaultFail(err)
 		}
+		query.Name = name
 	}
 	if query.Limit < 1 || query.Limit > 200 {
 		return vaultFail(errors.New("--limit is 1 to 200"))
@@ -55,7 +56,7 @@ func commandVaultLogs(c *cli.Context) error {
 	for _, a := range model.ParseVaultTags(c.String("actions")) {
 		a = strings.ToLower(a)
 		if !vaultLogActions[a] {
-			return vaultFail(fmt.Errorf("unknown action %q: use read, reveal, download, create, update or delete", a))
+			return vaultFail(fmt.Errorf("unknown action %q: use read, reveal, download, create, update, delete or restore", a))
 		}
 		query.Actions = append(query.Actions, a)
 	}

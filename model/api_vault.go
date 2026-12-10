@@ -15,17 +15,20 @@ import (
 )
 
 // The vault's REST API on the server (`/api/v1/vault`, docs/vault-api-spec.md
-// in the server repository): list, read and save secrets by name, and read
-// the access log. There is no delete: the web and the apps delete. Every
-// request carries the vault's client headers (VaultRequestHeaders), which the
-// server records with each read and change.
+// in the server repository): list, read, save and delete secrets by name,
+// read many values at once, list and restore what an item held before, and
+// read the access log. Names match in any case. Every request carries the
+// vault's client headers (VaultRequestHeaders), which the server records with
+// each read and change.
 
 const (
 	VaultKindText = "text"
 	VaultKindFile = "file"
-	// VaultEncodingBase64 marks a binary file (.p12, .pfx), whose contents
-	// travel as base64
+	// VaultEncodingBase64 marks a binary file (a .p12, .pfx, or any file that
+	// isn't text), whose contents travel as base64
 	VaultEncodingBase64 = "base64"
+	// VaultEncodingText marks a text file, whose contents travel as they are
+	VaultEncodingText = "text"
 
 	// VaultValueMaxBytes is the longest text value the server keeps.
 	VaultValueMaxBytes = 32 * 1024
@@ -53,8 +56,8 @@ func (i VaultItem) IsFile() bool {
 	return i.Kind == VaultKindFile
 }
 
-// IsBinary reports whether the item is a binary file (a .p12 or .pfx), whose
-// contents travel as base64.
+// IsBinary reports whether the item is a binary file, whose contents travel
+// as base64.
 func (i VaultItem) IsBinary() bool {
 	return i.IsFile() && i.Encoding == VaultEncodingBase64
 }
@@ -80,9 +83,10 @@ func (i VaultItemWithValue) Bytes() ([]byte, error) {
 	return []byte(i.Value), nil
 }
 
-// VaultFileIsBinary reports whether a file of that name is kept as binary: a
-// .p12 or a .pfx (PKCS#12), in any case. Its contents travel as base64; every
-// other file is text.
+// VaultFileIsBinary reports whether a file of that name is always kept as
+// binary: a .p12 or a .pfx (PKCS#12), in any case, which must be a DER
+// certificate. Its contents travel as base64. Any other file is kept as text
+// when it is text (IsVaultText), else as binary too.
 func VaultFileIsBinary(name string) bool {
 	switch strings.ToLower(filepath.Ext(name)) {
 	case ".p12", ".pfx":
@@ -95,19 +99,19 @@ type vaultListResponse struct {
 	Items []VaultItem `json:"items"`
 }
 
-// VaultFileUpload is a text file to keep: its name, its contents (text, see
-// IsVaultText) and its media type (the server guesses it from the name when
-// empty).
+// VaultFileUpload is a file to keep: its name, its contents (text, or with
+// Encoding base64 its bytes in base64) and its media type (the server guesses
+// it from the name when empty).
 type VaultFileUpload struct {
 	Name        string `json:"name"`
 	ContentType string `json:"contentType,omitempty"`
+	Encoding    string `json:"encoding,omitempty"`
 	Content     string `json:"content"`
 }
 
-// IsVaultText reports whether a file's contents are text the vault keeps:
-// UTF-8 without control characters other than tabs and line breaks, like a
-// .p8 key, a .pem or a .env. The server refuses any other file but a .p12 or
-// .pfx (VaultFileIsBinary).
+// IsVaultText reports whether a file's contents are text the vault keeps as
+// it is: UTF-8 without control characters other than tabs and line breaks,
+// like a .p8 key, a .pem or a .env. Any other file goes as base64.
 func IsVaultText(b []byte) bool {
 	if !utf8.Valid(b) {
 		return false
@@ -242,6 +246,122 @@ func SetVaultItem(ctx context.Context, endpoint Endpoint, name string, req Vault
 	var resp VaultSetResult
 	if err := vaultRequest(ctx, endpoint, http.MethodPut, "/api/v1/vault/"+url.PathEscape(name), req, &resp); err != nil {
 		return nil, err
+	}
+	return &resp, nil
+}
+
+// DeleteVaultItem deletes the user's item called name. The server keeps what
+// it held as a version, which RestoreVaultVersion brings back.
+func DeleteVaultItem(ctx context.Context, endpoint Endpoint, name string) error {
+	var resp struct {
+		Deleted bool `json:"deleted"`
+	}
+	return vaultRequest[any](ctx, endpoint, http.MethodDelete, "/api/v1/vault/"+url.PathEscape(name), nil, &resp)
+}
+
+// VaultVersion is what an item held before it was updated, deleted or
+// restored over, masked: Reason says which, ReplacedAt when.
+type VaultVersion struct {
+	ID int `json:"id"`
+	VaultItem
+	Reason     string    `json:"reason"`
+	ReplacedAt time.Time `json:"replacedAt"`
+}
+
+// ListVaultVersions lists what the item called name (or a deleted item of
+// that name) held before, newest first. The server records no access.
+func ListVaultVersions(ctx context.Context, endpoint Endpoint, name string) ([]VaultVersion, error) {
+	var resp struct {
+		Items []VaultVersion `json:"items"`
+	}
+	if err := vaultRequest[any](ctx, endpoint, http.MethodGet, "/api/v1/vault/"+url.PathEscape(name)+"/versions", nil, &resp); err != nil {
+		return nil, err
+	}
+	if resp.Items == nil {
+		resp.Items = []VaultVersion{}
+	}
+	return resp.Items, nil
+}
+
+// RestoreVaultVersion makes a version what the item called name holds again,
+// making the item again when it was deleted (Created). What it held until
+// then is kept as a version too.
+func RestoreVaultVersion(ctx context.Context, endpoint Endpoint, name string, versionID int) (*VaultSetResult, error) {
+	var resp VaultSetResult
+	path := "/api/v1/vault/" + url.PathEscape(name) + "/versions/" + strconv.Itoa(versionID) + "/restore"
+	if err := vaultRequest[any](ctx, endpoint, http.MethodPost, path, nil, &resp); err != nil {
+		return nil, err
+	}
+	return &resp, nil
+}
+
+// VaultDeletedItem is a deleted item that can be restored: what it held last
+// (Latest), how many versions are kept, and whether an item of that name was
+// made again since.
+type VaultDeletedItem struct {
+	Name      string       `json:"name"`
+	DeletedAt time.Time    `json:"deletedAt"`
+	Versions  int          `json:"versions"`
+	Recreated bool         `json:"recreated"`
+	Latest    VaultVersion `json:"latest"`
+}
+
+// ListDeletedVaultItems lists the deleted items that can be restored, the
+// most recently deleted first.
+func ListDeletedVaultItems(ctx context.Context, endpoint Endpoint) ([]VaultDeletedItem, error) {
+	var resp struct {
+		Items []VaultDeletedItem `json:"items"`
+	}
+	if err := vaultRequest[any](ctx, endpoint, http.MethodGet, "/api/v1/vault-deleted", nil, &resp); err != nil {
+		return nil, err
+	}
+	if resp.Items == nil {
+		resp.Items = []VaultDeletedItem{}
+	}
+	return resp.Items, nil
+}
+
+// VaultSelection picks the items RevealVaultValues returns: every field
+// given narrows the pick (names, every one of the tags, a name prefix), and
+// none picks every item.
+type VaultSelection struct {
+	Names  []string `json:"names,omitempty"`
+	Tags   []string `json:"tags,omitempty"`
+	Prefix string   `json:"prefix,omitempty"`
+}
+
+// VaultValue is an item with its value, or a file's contents (a binary
+// file's base64). Broken is a value the server couldn't open.
+type VaultValue struct {
+	VaultItem
+	Value  string `json:"value"`
+	Broken bool   `json:"broken,omitempty"`
+}
+
+// Bytes is the item as a file: the text, or a binary file's decoded bytes.
+func (v VaultValue) Bytes() ([]byte, error) {
+	return VaultItemWithValue{VaultItem: v.VaultItem, Value: v.Value}.Bytes()
+}
+
+// VaultValues is what RevealVaultValues read, by name, and the names asked
+// for that no item has.
+type VaultValues struct {
+	Items   []VaultValue `json:"items"`
+	Missing []string     `json:"missing"`
+}
+
+// RevealVaultValues reads the values of the items sel picks in one request
+// (`shelltime vault run` and `export`). The server records each as a reveal.
+func RevealVaultValues(ctx context.Context, endpoint Endpoint, sel VaultSelection) (*VaultValues, error) {
+	var resp VaultValues
+	if err := vaultRequest(ctx, endpoint, http.MethodPost, "/api/v1/vault-values", sel, &resp); err != nil {
+		return nil, err
+	}
+	if resp.Items == nil {
+		resp.Items = []VaultValue{}
+	}
+	if resp.Missing == nil {
+		resp.Missing = []string{}
 	}
 	return &resp, nil
 }

@@ -64,6 +64,46 @@ func setupVaultTest(t *testing.T, stdin string, stdinTTY, stdoutTTY bool) *vault
 		env.mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
 		switch {
+		case r.Method == http.MethodDelete && r.URL.Path == "/api/v1/vault/API_KEY":
+			_, _ = io.WriteString(w, `{"deleted":true}`)
+		case r.Method == http.MethodDelete:
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = io.WriteString(w, `{"code":404,"error":"No vault item has that name"}`)
+		case r.URL.Path == "/api/v1/vault/API_KEY/versions":
+			_, _ = io.WriteString(w, `{"items":[`+
+				`{"id":9,"name":"API_KEY","kind":"text","maskedValue":"sk-o********1111","tags":[],"reason":"update","updatedAt":"2026-12-08T10:00:00Z","replacedAt":"2026-12-09T10:00:00Z"},`+
+				`{"id":7,"name":"API_KEY","kind":"text","maskedValue":"********","tags":[],"reason":"update","updatedAt":"2026-12-01T10:00:00Z","replacedAt":"2026-12-08T10:00:00Z"}]}`)
+		case strings.HasSuffix(r.URL.Path, "/versions"):
+			_, _ = io.WriteString(w, `{"items":[]}`)
+		case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/v1/vault/API_KEY/versions/"):
+			_, _ = io.WriteString(w, `{"item":{"name":"API_KEY","kind":"text","maskedValue":"sk-o********1111","tags":[]},"created":false}`)
+		case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/v1/vault/OLD_KEY/versions/"):
+			_, _ = io.WriteString(w, `{"item":{"name":"OLD_KEY","kind":"text","maskedValue":"********","tags":[]},"created":true}`)
+		case r.URL.Path == "/api/v1/vault-deleted":
+			_, _ = io.WriteString(w, `{"items":[{"name":"OLD_KEY","deletedAt":"2026-12-09T10:00:00Z","versions":2,"recreated":false,`+
+				`"latest":{"id":4,"name":"OLD_KEY","kind":"text","maskedValue":"********","tags":[],"reason":"delete"}}]}`)
+		case r.URL.Path == "/api/v1/vault-values":
+			names, _ := req.Body["names"].([]any)
+			for _, n := range names {
+				switch n {
+				case "MISSING":
+					_, _ = io.WriteString(w, `{"items":[],"missing":["MISSING"]}`)
+					return
+				case "BROKEN":
+					_, _ = io.WriteString(w, `{"items":[{"name":"BROKEN","kind":"text","value":"","broken":true}],"missing":[]}`)
+					return
+				}
+			}
+			if tags, _ := req.Body["tags"].([]any); len(tags) == 1 && tags[0] == "none" {
+				_, _ = io.WriteString(w, `{"items":[],"missing":[]}`)
+				return
+			}
+			_, _ = io.WriteString(w, `{"items":[`+
+				`{"name":"API_KEY","kind":"text","value":"sk-123"},`+
+				`{"name":"APNS_KEY","kind":"file","fileName":"AuthKey_ABC123.p8","encoding":"text","value":"-----BEGIN\nkey\n"},`+
+				`{"name":"DB_URL","kind":"text","value":"postgres://u:p@h/db?x=1 2"},`+
+				`{"name":"DIST_CERT","kind":"file","fileName":"dist.p12","encoding":"base64","value":"MIIKAP/+"},`+
+				`{"name":"QUOTED","kind":"text","value":"it's \"$HOME\"\nnext"}],"missing":[]}`)
 		case r.URL.Path == "/api/v1/vault":
 			_, _ = io.WriteString(w, `{"items":[{"name":"API_KEY","kind":"text","tags":["ai","prod"],"maskedValue":"sk-1********cdef","description":"The key","updatedAt":"2026-12-09T10:00:00Z"},`+
 				`{"name":"APNS_KEY","kind":"file","fileName":"AuthKey_ABC123.p8","contentType":"application/pkcs8","size":257,"maskedValue":"********","tags":[]}]}`)
@@ -154,7 +194,7 @@ func TestVaultGet_Failures(t *testing.T) {
 	assert.Contains(t, env.stderr.String(), "No vault item has that name")
 
 	env.stderr.Reset()
-	err = runVault("get", "api_key")
+	err = runVault("get", "api-key")
 	assert.ErrorIs(t, err, ErrVaultFailed)
 	assert.Contains(t, env.stderr.String(), "did you mean API_KEY?")
 
@@ -274,7 +314,7 @@ func TestVaultSet_File(t *testing.T) {
 	req := env.last()
 	assert.Equal(t, "/api/v1/vault/APNS_KEY", req.Path)
 	assert.Equal(t, map[string]any{
-		"file": map[string]any{"name": "AuthKey_ABC123.p8", "content": "-----BEGIN\n"},
+		"file": map[string]any{"name": "AuthKey_ABC123.p8", "encoding": "text", "content": "-----BEGIN\n"},
 		"tags": []any{"ios"},
 	}, req.Body, "the base name only, the contents as text, and no content type: the server guesses it")
 	assert.Contains(t, env.stdout.String(), "Created APNS_KEY  file AuthKey_ABC123.p8 (application/pkcs8, 12 B)")
@@ -296,8 +336,6 @@ func TestVaultSet_FileFailures(t *testing.T) {
 	require.NoError(t, os.WriteFile(empty, nil, 0o600))
 	big := filepath.Join(dir, "big.txt")
 	require.NoError(t, os.WriteFile(big, []byte(strings.Repeat("a", model.VaultFileMaxBytes+1)), 0o600))
-	keystore := filepath.Join(dir, "release.jks")
-	require.NoError(t, os.WriteFile(keystore, []byte{0xfe, 0xed, 0xfe, 0xed, 0x00}, 0o600))
 	pem := filepath.Join(dir, "cert.p12")
 	require.NoError(t, os.WriteFile(pem, []byte("-----BEGIN CERTIFICATE-----\n"), 0o600))
 
@@ -309,8 +347,6 @@ func TestVaultSet_FileFailures(t *testing.T) {
 	assert.Contains(t, env.stderr.String(), "is empty")
 	assert.ErrorIs(t, runVault("set", "--name=K", "--file", big), ErrVaultFailed)
 	assert.Contains(t, env.stderr.String(), "vault files are at most 256.0 KiB")
-	assert.ErrorIs(t, runVault("set", "--name=K", "--file", keystore), ErrVaultFailed)
-	assert.Contains(t, env.stderr.String(), "release.jks isn't a text file: the vault keeps text (UTF-8), like a .p8 key, a .pem or a .env, and .p12 or .pfx certificates")
 	assert.ErrorIs(t, runVault("set", "--name=K", "--file", pem), ErrVaultFailed)
 	assert.Contains(t, env.stderr.String(), "cert.p12 isn't a PKCS#12 certificate")
 	assert.ErrorIs(t, runVault("set", "--name=K", "--file", dir), ErrVaultFailed)
@@ -421,7 +457,7 @@ func TestVaultP12(t *testing.T) {
 
 	require.NoError(t, runVault("set", "--name=DIST_CERT", "--file", path))
 	assert.Equal(t, map[string]any{
-		"file": map[string]any{"name": "dist.p12", "content": "MIIKAP/+"},
+		"file": map[string]any{"name": "dist.p12", "encoding": "base64", "content": "MIIKAP/+"},
 	}, env.last().Body, "its bytes in base64")
 	assert.Contains(t, env.stdout.String(), "Created DIST_CERT  file dist.p12 (application/x-pkcs12, 6 B)")
 
