@@ -93,6 +93,31 @@ func (s *trackTestSuite) TestMultipTrackWithPre() {
 	assert.Equal(s.T(), times, lines)
 }
 
+// A `vault set --value=…` line is stored with its value hidden: the
+// secret never reaches the command files, so it is never uploaded either.
+func (s *trackTestSuite) TestTrackRedactsVaultValue() {
+	cs := model.NewMockConfigService(s.T())
+	mockedConfig := model.ShellTimeConfig{}
+	cs.On("ReadConfigFile", mock.Anything).Return(mockedConfig, nil)
+	model.UserShellTimeConfig = mockedConfig
+	configService = cs
+
+	model.InitFolder(s.baseTimeFolder + "-vault")
+	s.Require().NoError(os.MkdirAll(os.ExpandEnv("$HOME/"+model.COMMAND_STORAGE_FOLDER), os.ModePerm))
+
+	err := commandTrack(trackActionContext([]string{
+		"mtt", "track", "-s=zsh", "-id=42",
+		"-cmd=shelltime vault set --name=API_KEY --value=sk-very-secret",
+		"-p=pre",
+	}))
+	s.Require().NoError(err)
+
+	content, err := os.ReadFile(os.ExpandEnv("$HOME/" + model.COMMAND_PRE_STORAGE_FILE))
+	s.Require().NoError(err)
+	s.NotContains(string(content), "sk-very-secret")
+	s.Contains(string(content), "--value='***'")
+}
+
 func (s *trackTestSuite) TestTrackWithSendData() {
 	reqCursor := make([]int64, 0)
 	var cursorMu sync.Mutex

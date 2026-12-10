@@ -37,6 +37,9 @@ func SendAICodeBackfill(ctx context.Context, endpoint Endpoint, req AICodeBackfi
 	ctx, span := modelTracer.Start(ctx, "aicode_backfill.send")
 	defer span.End()
 
+	// A `shelltime vault set --value=…` an agent ran never leaves the machine as written
+	RedactAICodeBackfillVaultValues(&req)
+
 	var resp AICodeBackfillResponse
 	err := SendHTTPRequestJSON(HTTPRequestOptions[AICodeBackfillRequest, AICodeBackfillResponse]{
 		Context:  ctx,

@@ -534,6 +534,8 @@ func unixNano(ts uint64) int64 {
 // send forwards a request to the backend, split so that each body stays within maxRequestBytes.
 // Passthrough mode: failures are logged, not retried.
 func (p *AICodeOtelProcessor) send(ctx context.Context, req *model.AICodeOtelRequest) {
+	// A `shelltime vault set --value=…` the agent ran never leaves the machine as written
+	model.RedactAICodeOtelVaultValues(req)
 	maxBytes := p.maxRequestBytes
 	if maxBytes <= 0 {
 		maxBytes = model.AICodeOtelMaxRequestBytes

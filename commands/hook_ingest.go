@@ -188,6 +188,8 @@ func runShellCommandIngest(ctx context.Context, agent string, cmd agenthook.Shel
 // daemon resends from.
 func recordHookEvent(ctx context.Context, ev agenthook.Event) {
 	ev.Hostname, _ = os.Hostname()
+	// A `shelltime vault set --value=…` the agent ran never reaches the daemon as written
+	model.RedactAgentHookVaultValues(&ev)
 
 	// Fast path, before any config is read: the daemon applies the privacy settings, adds the
 	// repository and sends in batches.

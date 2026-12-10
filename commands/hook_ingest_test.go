@@ -735,6 +735,39 @@ func TestHookIngest_ShellCommandSendsToDaemon(t *testing.T) {
 	assert.Empty(t, pendingHookEvents(t))
 }
 
+// A `shelltime vault set --value=…` an agent ran reaches neither the daemon nor the pending
+// file as written
+func TestHookIngest_HidesVaultValues(t *testing.T) {
+	const cmd = "shelltime vault set --name=X --value=sk-S3CR3T"
+	h := setupHookIngest(t, strings.NewReader(cmd))
+	socketPath, got := fakeHookDaemon(t, `{"status":"ok"}`)
+	trackSocketPath = socketPath
+	h.run(t, "--agent", "agy", "--event", "ShellCommand", "--session", "s1")
+	select {
+	case msg := <-got:
+		raw, err := json.Marshal(msg.Payload)
+		require.NoError(t, err)
+		assert.NotContains(t, string(raw), "S3CR3T")
+		var ev agenthook.Event
+		require.NoError(t, json.Unmarshal(raw, &ev))
+		assert.Equal(t, "shelltime vault set --name=X --value='***'", ev.Command)
+	case <-time.After(2 * time.Second):
+		t.Fatal("the daemon got nothing")
+	}
+
+	// Without a daemon: the event saved for it, its tool input included
+	h = setupHookIngest(t, strings.NewReader(`{"conversation_id":"c1","hook_event_name":"postToolUse","tool_name":"Shell","tool_input":{"command":"`+cmd+`"},"workspace_roots":["/tmp/x"]}`))
+	h.config.On("ReadConfigFile", mock.Anything).Return(model.ShellTimeConfig{}, nil)
+	h.run(t, "--agent", "cursor", "--event", "postToolUse")
+	events := pendingHookEvents(t)
+	require.Len(t, events, 1)
+	assert.Equal(t, "shelltime vault set --name=X --value='***'", events[0].Command)
+	assert.NotEmpty(t, events[0].ToolInput)
+	data, err := os.ReadFile(model.GetAgentHooksPendingFilePath())
+	require.NoError(t, err)
+	assert.NotContains(t, string(data), "S3CR3T")
+}
+
 func TestHookIngest_ShellCommandRecordsNothingWithoutASession(t *testing.T) {
 	h := setupHookIngest(t, strings.NewReader("ls"))
 

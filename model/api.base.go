@@ -19,8 +19,9 @@ type HTTPRequestOptions[T any, R any] struct {
 	Path        string
 	Payload     T
 	Response    *R
-	ContentType string        // Optional, defaults to "application/json"
-	Timeout     time.Duration // Optional, defaults to 10 seconds
+	ContentType string            // Optional, defaults to "application/json"
+	Timeout     time.Duration     // Optional, defaults to 10 seconds
+	Headers     map[string]string // Optional, sent with the request
 }
 
 // HTTPStatusError is returned by SendHTTPRequestJSON for non-2xx responses,
@@ -65,6 +66,9 @@ func SendHTTPRequestJSON[T any, R any](opts HTTPRequestOptions[T, R]) error {
 
 	req.Header.Set("Content-Type", contentType)
 	req.Header.Set("User-Agent", fmt.Sprintf("shelltimeCLI@%s", commitID))
+	for k, v := range opts.Headers {
+		req.Header.Set(k, v)
+	}
 	setCLIAuthorization(req, opts.Endpoint.Token)
 
 	slog.Debug("http request", slog.String("url", req.URL.String()))

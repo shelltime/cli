@@ -142,6 +142,8 @@ func BuildTrackingData(ctx context.Context, store CommandStore, config ShellTime
 			ViaSSH:        postCommand.ViaSSH,
 		}
 
+		// track hides it already; this keeps a line stored before that out of the upload too
+		td.Command = RedactVaultValue(td.Command)
 		if config.DataMasking != nil && *config.DataMasking {
 			td.Command = MaskSensitiveTokens(td.Command)
 		}

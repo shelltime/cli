@@ -78,7 +78,9 @@ func commandTrack(c *cli.Context) error {
 
 	shell := c.String("shell")
 	sessionId := c.Int64("sessionId")
-	cmdCommand := c.String("command")
+	// A `vault set --value=…` line carries a secret: it is never stored or
+	// uploaded as written
+	cmdCommand := model.RedactVaultValue(c.String("command"))
 	cmdPhase := c.String("phase")
 	result := c.Int("result")
 	ppid := c.Int("ppid")
