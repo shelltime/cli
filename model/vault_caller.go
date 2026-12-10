@@ -358,15 +358,22 @@ const vaultCallerHeaderMax = 8 << 10
 // long: the long ones that say the least.
 var vaultCallerDropOrder = []string{"kernel", "aiAgent", "ciRef", "process", "cwd", "repository"}
 
+// vaultCallerCoreKeys go last: the machine, the user and the agent.
+var vaultCallerCoreKeys = map[string]bool{
+	"os": true, "osVersion": true, "arch": true, "hostname": true, "osUser": true, "agent": true, "agentSession": true,
+}
+
 // EncodeVaultCaller is the X-ShellTime-Caller header's value: the fields as a
 // JSON object in unpadded base64url, keeping under the server's 8 KiB by
-// dropping the least useful keys first.
+// dropping the least useful keys first (vaultCallerDropOrder), then the
+// longest of the others, the core keys last.
 func EncodeVaultCaller(fields map[string]string) string {
 	if len(fields) == 0 {
 		return ""
 	}
 	fields = maps.Clone(fields)
-	for i := 0; ; i++ {
+	dropped := 0
+	for len(fields) > 0 {
 		b, err := json.Marshal(fields)
 		if err != nil {
 			return ""
@@ -374,11 +381,40 @@ func EncodeVaultCaller(fields map[string]string) string {
 		if enc := base64.RawURLEncoding.EncodeToString(b); len(enc) <= vaultCallerHeaderMax {
 			return enc
 		}
-		if i >= len(vaultCallerDropOrder) {
-			return ""
+		if dropped < len(vaultCallerDropOrder) {
+			delete(fields, vaultCallerDropOrder[dropped])
+			dropped++
+			continue
 		}
-		delete(fields, vaultCallerDropOrder[i])
+		delete(fields, vaultCallerNextDrop(fields))
 	}
+	return ""
+}
+
+// vaultCallerNextDrop is the key to drop once vaultCallerDropOrder is gone:
+// the longest that isn't a core key, else the longest; the first by name on
+// a tie, so a header is the same every time.
+func vaultCallerNextDrop(fields map[string]string) string {
+	best := ""
+	better := func(k string) bool {
+		if best == "" {
+			return true
+		}
+		if vaultCallerCoreKeys[k] != vaultCallerCoreKeys[best] {
+			return !vaultCallerCoreKeys[k]
+		}
+		lk, lb := len(k)+len(fields[k]), len(best)+len(fields[best])
+		if lk != lb {
+			return lk > lb
+		}
+		return k < best
+	}
+	for k := range fields {
+		if better(k) {
+			best = k
+		}
+	}
+	return best
 }
 
 // VaultRequestHeaders are the headers every vault request carries.

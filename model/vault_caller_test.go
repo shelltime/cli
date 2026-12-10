@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -165,6 +166,24 @@ func TestEncodeVaultCaller(t *testing.T) {
 	assert.Equal(t, "codex", got["agent"], "the agent stays")
 	assert.NotContains(t, got, "process", "long keys go first")
 	assert.Len(t, big["process"], 1024, "the caller's map is left as it was")
+
+	// Still too long once the listed keys are gone: the longest others go, the core keys stay
+	crowded := map[string]string{"agent": "codex", "hostname": "ci-runner", "os": "linux", "osUser": "runner"}
+	for i := 0; i < 40; i++ {
+		crowded[fmt.Sprintf("ci%02d", i)] = strings.Repeat("v", 250)
+	}
+	enc = EncodeVaultCaller(crowded)
+	require.NotEmpty(t, enc, "a partial header rather than none")
+	assert.LessOrEqual(t, len(enc), vaultCallerHeaderMax)
+	raw, err = base64.RawURLEncoding.DecodeString(enc)
+	require.NoError(t, err)
+	got = nil
+	require.NoError(t, json.Unmarshal(raw, &got))
+	for _, k := range []string{"agent", "hostname", "os", "osUser"} {
+		assert.Equal(t, crowded[k], got[k], k)
+	}
+	assert.Less(t, len(got), len(crowded))
+	assert.Equal(t, enc, EncodeVaultCaller(crowded), "the same header every time")
 }
 
 func TestClipCallerValue(t *testing.T) {
