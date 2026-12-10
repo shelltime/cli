@@ -51,20 +51,3 @@ func ParseVaultTags(values ...string) []string {
 	}
 	return tags
 }
-
-// vaultValueArg is a `--value` flag's argument as a shell line writes it:
-// quoted, unquoted with escapes, or a mix.
-const vaultValueArg = `(?:'[^']*'|"(?:[^"\\]|\\.)*"|\\.|[^\s'"\;&|])+`
-
-var vaultValueFlagPattern = regexp.MustCompile(`(--value)(=|[ \t]+)` + vaultValueArg)
-
-// RedactVaultValue hides the value of `shelltime vault set --value=…` in a
-// command line, so the secret is never stored in the local command files or
-// uploaded with the command history. It only touches lines that mention the
-// vault, and is cheap for every other command: `track` runs it on each one.
-func RedactVaultValue(command string) string {
-	if !strings.Contains(command, "vault") || !strings.Contains(command, "--value") {
-		return command
-	}
-	return vaultValueFlagPattern.ReplaceAllString(command, "$1$2'***'")
-}

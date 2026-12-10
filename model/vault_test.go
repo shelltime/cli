@@ -28,27 +28,3 @@ func TestParseVaultTags(t *testing.T) {
 	assert.Equal(t, []string{"a", "b"}, ParseVaultTags("a,", "b"))
 	assert.Equal(t, []string{}, ParseVaultTags(""))
 }
-
-func TestRedactVaultValue(t *testing.T) {
-	cases := map[string]string{
-		`shelltime vault set --name=API_KEY --value=sk-123`:                       `shelltime vault set --name=API_KEY --value='***'`,
-		`shelltime vault set --name API_KEY --value sk-123 --tags=a`:              `shelltime vault set --name API_KEY --value '***' --tags=a`,
-		`shelltime vault set --value='a b c' --name=X`:                            `shelltime vault set --value='***' --name=X`,
-		`shelltime vault set --value="a \"b\" c" --name=X`:                        `shelltime vault set --value='***' --name=X`,
-		`shelltime vault set --value=abc\ def --name=X`:                           `shelltime vault set --value='***' --name=X`,
-		`st vault set --value=x1 && echo done`:                                    `st vault set --value='***' && echo done`,
-		`shelltime vault set --value=abc;ls`:                                      `shelltime vault set --value='***';ls`,
-		`/usr/local/bin/shelltime vault set --name=A --value=$(pbpaste) --desc=x`: `/usr/local/bin/shelltime vault set --name=A --value='***' --desc=x`,
-	}
-	for in, want := range cases {
-		assert.Equal(t, want, RedactVaultValue(in), in)
-	}
-	for _, untouched := range []string{
-		`shelltime vault get API_KEY --full`,
-		`shelltime vault set --name=API_KEY`,
-		`mytool --value=42`,
-		`git commit -m "vault work"`,
-	} {
-		assert.Equal(t, untouched, RedactVaultValue(untouched))
-	}
-}

@@ -3,6 +3,7 @@ package model
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -68,6 +69,32 @@ func TestSendAICodeBackfill(t *testing.T) {
 	assert.NotContains(t, event, "inputTokens")
 	assert.Equal(t, []any{"s1"}, body["completedSessionIds"])
 	assert.NotContains(t, body, "aiSummary")
+}
+
+// A `shelltime vault set --value=…` found in a transcript is sent with the value hidden
+func TestSendAICodeBackfill_HidesVaultValues(t *testing.T) {
+	var raw []byte
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ = io.ReadAll(r.Body)
+		_, _ = w.Write([]byte(`{"success":true,"accepted":1}`))
+	}))
+	defer server.Close()
+
+	cmd := "shelltime vault set --name=X --value=sk-S3CR3T"
+	_, err := SendAICodeBackfill(context.Background(), Endpoint{APIEndpoint: server.URL}, AICodeBackfillRequest{
+		ClientType: AICodeClientCodex,
+		Events: []AICodeBackfillEvent{{
+			EventID:       "bf1:abc",
+			EventType:     AICodeEventToolResult,
+			SessionID:     "s1",
+			ToolArguments: map[string]any{"command": []any{"bash", "-lc", cmd}},
+			Prompt:        cmd,
+		}},
+	})
+	require.NoError(t, err)
+	require.NotEmpty(t, raw)
+	assert.NotContains(t, string(raw), "S3CR3T")
+	assert.Contains(t, string(raw), "--value='***'")
 }
 
 func TestCompleteAICodeBackfill(t *testing.T) {

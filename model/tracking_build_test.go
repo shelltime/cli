@@ -48,6 +48,27 @@ func TestBuildTrackingData(t *testing.T) {
 	require.Equal(t, StorageEngineBolt, withOS.CliEngine)
 }
 
+// A line stored before track hid vault values is uploaded with them hidden
+func TestBuildTrackingData_HidesVaultValues(t *testing.T) {
+	store, err := newBoltStore(filepath.Join(t.TempDir(), "commands.db"))
+	require.NoError(t, err)
+	defer store.Close()
+
+	ctx := context.Background()
+	start := time.Now()
+	cmd := Command{Shell: "zsh", SessionID: 1, Command: "shelltime vault set --name=X -value sk-S3CR3T", Username: "u", Hostname: "h", Time: start}
+	require.NoError(t, store.SavePre(ctx, cmd, start))
+	post := cmd
+	post.Time = start.Add(time.Second)
+	require.NoError(t, store.SavePost(ctx, post, 0, post.Time))
+
+	off := false
+	res, err := BuildTrackingData(ctx, store, ShellTimeConfig{DataMasking: &off})
+	require.NoError(t, err)
+	require.Len(t, res.Data, 1)
+	require.Equal(t, "shelltime vault set --name=X -value '***'", res.Data[0].Command)
+}
+
 func TestBuildTrackingDataViaSSH(t *testing.T) {
 	yes, no := true, false
 	tests := []struct {
