@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 
@@ -200,7 +201,7 @@ func commandVaultRun(c *cli.Context) error {
 		return vaultFail(err)
 	}
 
-	env := os.Environ()
+	env := vaultRunEnv(os.Environ(), values)
 	var dir string
 	defer func() {
 		if dir != "" {
@@ -269,6 +270,33 @@ func commandVaultRun(c *cli.Context) error {
 	return &VaultRunExitError{Code: code}
 }
 
+// vaultRunEnv is the command's environment: the shell's, without the names
+// the vault sets, so each name is there once and holds the vault's value
+// whatever reads it (libc's getenv takes the first of two).
+func vaultRunEnv(environ []string, values []model.VaultValue) []string {
+	set := make(map[string]bool, len(values))
+	for _, v := range values {
+		set[vaultEnvKey(v.Name)] = true
+	}
+	env := make([]string, 0, len(environ)+len(values))
+	for _, kv := range environ {
+		key, _, _ := strings.Cut(kv, "=")
+		if !set[vaultEnvKey(key)] {
+			env = append(env, kv)
+		}
+	}
+	return env
+}
+
+// vaultEnvKey is how the system compares environment variable names:
+// regardless of case on Windows.
+func vaultEnvKey(name string) string {
+	if runtime.GOOS == "windows" {
+		return strings.ToUpper(name)
+	}
+	return name
+}
+
 // vaultRunFile writes a file item into its own folder under dir, readable
 // by its owner only, and returns its path.
 func vaultRunFile(dir string, v model.VaultValue) (string, error) {
@@ -310,6 +338,10 @@ func commandVaultExport(c *cli.Context) error {
 	output := strings.TrimSpace(c.String("output"))
 	if c.Bool("force") && output == "" {
 		return vaultFail(errors.New("--force goes with --output"))
+	}
+	if output == "-" {
+		// Stdout, as without --output: never a file named "-"
+		output = ""
 	}
 	if output != "" {
 		if st, err := os.Stat(output); err == nil && st.IsDir() {
@@ -359,7 +391,7 @@ func commandVaultExport(c *cli.Context) error {
 		out = []byte(b.String())
 	}
 
-	if output == "" || output == "-" {
+	if output == "" {
 		return vaultWrite(out)
 	}
 	if c.Bool("force") {

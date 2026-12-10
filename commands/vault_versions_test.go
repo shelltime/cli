@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/malamtime/cli/model"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -173,6 +174,32 @@ func TestVaultExport_ToAFile(t *testing.T) {
 
 	assert.ErrorIs(t, runVault("export", "--all", "-o", dir), ErrVaultFailed)
 	assert.Contains(t, env.stderr.String(), "is a folder")
+}
+
+// -o - is stdout, as without --output, even beside a file or folder named "-".
+func TestVaultExport_DashIsStdout(t *testing.T) {
+	env := setupVaultTest(t, "", true, true)
+	dir := t.TempDir()
+	t.Chdir(dir)
+	require.NoError(t, os.Mkdir("-", 0o700))
+	require.NoError(t, runVault("export", "API_KEY", "-o", "-"))
+	assert.Contains(t, env.stdout.String(), "API_KEY=sk-123\n", "written to stdout")
+	entries, err := os.ReadDir(filepath.Join(dir, "-"))
+	require.NoError(t, err)
+	assert.Empty(t, entries, "nothing written beside it")
+}
+
+// Each name the vault sets is in the command's environment once, holding the
+// vault's value, whatever reads it.
+func TestVaultRunEnv(t *testing.T) {
+	env := vaultRunEnv(
+		[]string{"PATH=/bin", "API_KEY=from-the-shell", "HOME=/home/me", "API_KEY=again", "EMPTY="},
+		[]model.VaultValue{
+			{VaultItem: model.VaultItem{Name: "API_KEY"}, Value: "sk-123"},
+			{VaultItem: model.VaultItem{Name: "NEW_ONE"}, Value: "x"},
+		},
+	)
+	assert.Equal(t, []string{"PATH=/bin", "HOME=/home/me", "EMPTY="}, env)
 }
 
 func TestVaultExport_Failures(t *testing.T) {
