@@ -125,10 +125,16 @@ func run() int {
 	err = app.Run(os.Args)
 	// doctor already reported its problems; it only needs a non-zero exit code.
 	doctorFailed := errors.Is(err, commands.ErrDoctorFoundProblems)
-	if err != nil && !doctorFailed && !errors.Is(err, commands.ErrVaultFailed) {
+	// `vault run` exits with the code of the command it ran
+	var runExit *commands.VaultRunExitError
+	ranCommand := errors.As(err, &runExit)
+	if err != nil && !doctorFailed && !ranCommand && !errors.Is(err, commands.ErrVaultFailed) {
 		slog.Error("CLI error", slog.Any("err", err))
 	}
 	commands.CloseLogger()
+	if ranCommand {
+		return runExit.Code
+	}
 	// A sign-in through the iOS app that didn't complete already printed why.
 	// A vault command that failed already printed why; a script reading its
 	// output needs the exit code.

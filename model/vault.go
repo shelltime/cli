@@ -12,7 +12,22 @@ var vaultNamePattern = regexp.MustCompile(`^[A-Z][A-Z0-9_]*$`)
 // VaultNameMaxLen is the longest name the server takes.
 const VaultNameMaxLen = 128
 
-// ValidVaultName reports whether name can name a vault item.
+// NormalizeVaultName is name as the server keeps it: trimmed, ASCII letters
+// upper-cased. The server matches names in any case, so api_key names
+// API_KEY.
+func NormalizeVaultName(name string) string {
+	name = strings.TrimSpace(name)
+	b := []byte(name)
+	for i, c := range b {
+		if c >= 'a' && c <= 'z' {
+			b[i] = c - 'a' + 'A'
+		}
+	}
+	return string(b)
+}
+
+// ValidVaultName reports whether name can name a vault item, written the
+// way the server keeps it (NormalizeVaultName).
 func ValidVaultName(name string) bool {
 	return len(name) <= VaultNameMaxLen && vaultNamePattern.MatchString(name)
 }
