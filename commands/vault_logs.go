@@ -19,6 +19,9 @@ import (
 // the address and place, the client, the machine, and the AI agent and
 // processes the CLI ran under.
 
+// vaultLogsDefaultLimit is how many entries a page has unless --limit says.
+const vaultLogsDefaultLimit = 20
+
 var vaultLogActions = map[string]bool{
 	"read": true, "reveal": true, "download": true, "create": true, "update": true, "delete": true,
 }
@@ -97,16 +100,31 @@ func commandVaultLogs(c *cli.Context) error {
 		w.Render()
 	}
 	if page.HasMore && page.NextBefore != nil {
-		next := "shelltime vault logs"
-		if query.Name != "" {
-			next += " " + query.Name
-		}
-		color.Fprintf(vaultStdout, "<gray>More: %s --before %d</>\n", next, *page.NextBefore)
+		color.Fprintf(vaultStdout, "<gray>More: %s</>\n", vaultLogsNextPage(query, c.Bool("details"), *page.NextBefore))
 	}
 	if !c.Bool("details") {
 		color.Fprintln(vaultStdout, "<gray>Add --details for every field: the process chain, folder, repository, CI run and token.</>")
 	}
 	return nil
+}
+
+// vaultLogsNextPage is the command for the page after this one: the same
+// name, page size, actions and view, before the last entry shown.
+func vaultLogsNextPage(query model.VaultAccessQuery, details bool, before int) string {
+	next := "shelltime vault logs"
+	if query.Name != "" {
+		next += " " + query.Name
+	}
+	if query.Limit != vaultLogsDefaultLimit {
+		next += fmt.Sprintf(" --limit %d", query.Limit)
+	}
+	if len(query.Actions) > 0 {
+		next += " --actions " + strings.Join(query.Actions, ",")
+	}
+	if details {
+		next += " --details"
+	}
+	return fmt.Sprintf("%s --before %d", next, before)
 }
 
 func vaultAccessAction(e model.VaultAccessLog) string {

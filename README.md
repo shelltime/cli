@@ -144,14 +144,14 @@ Keep secrets in your ShellTime vault, encrypted on the server and found by name:
 | Command | |
 |---|---|
 | `shelltime vault ls [search]` | List items (alias `list`), masked; files show their name and size. `--tags tagA,tagB` keeps items with every tag; `--format json` |
-| `shelltime vault set --name=NAME [--value=…] [--description=…] [--tags=a,b]` | Create an item, or update the one with that name. Leave out `--value` to type it hidden, or pipe it in (`pbpaste \| shelltime vault set --name=NAME`); on an update, leave out `--description`/`--tags` to keep them |
+| `shelltime vault set --name=NAME [--value=…] [--description=…] [--tags=a,b]` | Create an item, or update the one with that name. Leave out `--value` to type it hidden, or pipe it in (`pbpaste \| shelltime vault set --name=NAME`), at most 32 KiB; on an update, leave out `--description`/`--tags` to keep them. Given without a value, they change only that and stdin isn't read: add `--value -` to read a value from it too |
 | `shelltime vault set --name=NAME --file=PATH [--content-type=…]` | Keep a text file or a `.p12` / `.pfx` certificate instead of a value (setting it again replaces its contents); its type is guessed from its name when left out |
-| `shelltime vault get NAME [--full] [-o PATH]` | Show an item, masked unless `--full`. Piped, it prints the value (or a file's contents; a `.p12`'s base64) alone: `export OPENAI_API_KEY=$(shelltime vault get OPENAI_API_KEY --full)`. `-o PATH` saves it, a `.p12` as the certificate itself, readable by you only (a folder keeps the file's name; `--force` replaces a file that is there) |
+| `shelltime vault get NAME [--full] [-o PATH]` | Show an item, masked unless `--full`. Piped, it prints the value (or a file's contents; a `.p12`'s base64) alone, masked unless `--full` (it says so on stderr): `export OPENAI_API_KEY=$(shelltime vault get OPENAI_API_KEY --full)`. `-o PATH` saves it, a `.p12` as the certificate itself, readable by you only (a folder keeps the file's name; `--force` replaces a file that is there) |
 | `shelltime vault logs [NAME]` | Who read and changed your items, newest first: when, the action, the channel (CLI, API, web, apps), the client, the AI agent the CLI ran under, the machine, and the address and place. `--details` adds the process chain, folder, repository, CI run and token; `--limit`, `--before ID`, `--actions read,reveal`, `--format json` |
 
 The server records every read and change of an item. With each vault request the CLI tells it where it runs: the machine's name, OS and architecture, your OS user, the AI coding agent it runs under (Claude Code, Codex, Cursor, Gemini CLI, Antigravity, …) and its session, the processes above it, the folder and its git repository, the CI run, and the terminal. Only you can read the log.
 
-ShellTime never records the value of a `vault set --value=…` line it tracks, but your shell's own history still does. Scripts can read a value or a file from the API too: `curl -H "Authorization: CLI <token>" "https://api.shelltime.xyz/api/v1/vault/NAME?full=true"`, or `…/vault/NAME/raw` for the value or the file as it is.
+ShellTime never records the value of a `vault set --value=…` line, whether you typed it or a coding agent ran it, but your shell's own history still does. Scripts can read a value or a file from the API too: `curl -H "Authorization: CLI <token>" "https://api.shelltime.xyz/api/v1/vault/NAME?full=true"`, or `…/vault/NAME/raw` for the value or the file as it is.
 
 ## Configuration
 
@@ -305,7 +305,7 @@ For Codex, Claude Code sessions without the mod, and Cursor or Antigravity calls
 
 - **Data masking** (`dataMasking`, on by default) redacts sensitive command content before it leaves your machine.
 - **Exclusion patterns** skip matching commands entirely, so they are never recorded.
-- **Vault values** given with `shelltime vault set --value=…` are replaced by `'***'` before the command is stored or uploaded.
+- **Vault values** given with `shelltime vault set --value=…` are replaced by `'***'` before the command is stored or uploaded, also when a coding agent runs it (its hooks, telemetry and backfilled transcripts).
 - **Encryption** (`encrypted: true`, set in the config `shelltime auth` creates) makes the daemon encrypt command uploads with your token's public key (RSA + AES-GCM). It only applies in daemon mode. If the key can't be fetched, is empty, or encryption fails, the upload fails instead of going out unencrypted or with a key the server cannot unwrap.
 - **`shelltime auth`** writes `~/.shelltime` as mode `0700` and `config.yaml` as mode `0600`.
 - **AI coding telemetry** includes prompts and tool details unless you turn them off (see [Claude Code and Codex Telemetry](#claude-code-and-codex-telemetry) and [Cursor and Antigravity Hooks](#cursor-and-antigravity-hooks)). `--no-prompts` keeps prompt text out of a backfill.

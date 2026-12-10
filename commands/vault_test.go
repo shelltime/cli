@@ -106,9 +106,12 @@ func setupVaultTest(t *testing.T, stdin string, stdinTTY, stdoutTTY bool) *vault
 	vaultStdinIsTerminal = func() bool { return stdinTTY }
 	vaultStdoutIsTerminal = func() bool { return stdoutTTY }
 	vaultReadHidden = func() ([]byte, error) { return []byte("typed-secret"), nil }
+	origPiped := vaultStdinIsPiped
+	vaultStdinIsPiped = func() bool { return !stdinTTY }
 	t.Cleanup(func() {
 		vaultStdin, vaultStdout, vaultStderr = origIn, origOut, origErr
 		vaultStdinIsTerminal, vaultStdoutIsTerminal, vaultReadHidden = origInTTY, origOutTTY, origHidden
+		vaultStdinIsPiped = origPiped
 	})
 	return env
 }
@@ -393,7 +396,7 @@ func TestVaultLogs(t *testing.T) {
 	require.NoError(t, runVault("logs", "APNS_KEY", "-n", "5", "--before", "40", "--actions", "reveal,download", "--details"))
 	assert.Equal(t, "actions=reveal%2Cdownload&before=40&limit=5&name=APNS_KEY", env.last().Query)
 	out = env.stdout.String()
-	for _, want := range []string{"Processes:", "zsh > claude", "Folder:", "/Users/dev/app", "Repository:", "claude_code (session sess-1)", "api_token (laptop)", "terminal:", "ghostty", "shelltime vault logs APNS_KEY --before 11"} {
+	for _, want := range []string{"Processes:", "zsh > claude", "Folder:", "/Users/dev/app", "Repository:", "claude_code (session sess-1)", "api_token (laptop)", "terminal:", "ghostty", "More: shelltime vault logs APNS_KEY --limit 5 --actions reveal,download --details --before 11"} {
 		assert.Contains(t, out, want)
 	}
 
@@ -442,4 +445,204 @@ func TestVaultP12(t *testing.T) {
 	assert.Equal(t, "MIIKAP/+", piped.stdout.String(), "piped: the base64 as it is, for base64 -d")
 	require.NoError(t, runVault("get", "DIST_CERT", "-o", "-"))
 	assert.Equal(t, append([]byte("MIIKAP/+"), p12...), piped.stdout.Bytes(), "-o - writes the bytes")
+}
+
+// failingWriter fails every write, like a pipe its reader closed.
+type failingWriter struct{}
+
+func (failingWriter) Write([]byte) (int, error) { return 0, errors.New("broken pipe") }
+
+// blockingReader is a stdin nobody ever writes to or closes.
+type blockingReader struct{ t *testing.T }
+
+func (r blockingReader) Read([]byte) (int, error) {
+	r.t.Error("stdin was read")
+	return 0, io.EOF
+}
+
+func TestVaultGet_MaskedWhenPiped(t *testing.T) {
+	env := setupVaultTest(t, "", true, false)
+	require.NoError(t, runVault("get", "API_KEY"))
+	assert.Equal(t, "sk-1********cdef\n", env.stdout.String(), "the masked value, never the real one")
+	assert.Contains(t, env.stderr.String(), "API_KEY is masked: add --full to print the value")
+
+	env.stderr.Reset()
+	env.stdout.Reset()
+	require.NoError(t, runVault("get", "APNS_KEY"))
+	assert.Equal(t, "********\n", env.stdout.String())
+	assert.Contains(t, env.stderr.String(), "APNS_KEY is masked: add --full to print its contents, or save the file with -o PATH")
+
+	env.stderr.Reset()
+	require.NoError(t, runVault("get", "API_KEY", "--full"))
+	assert.Empty(t, env.stderr.String(), "nothing to say with --full")
+}
+
+func TestVaultGet_WriteFailuresFail(t *testing.T) {
+	for _, args := range [][]string{
+		{"get", "API_KEY", "--full"},
+		{"get", "API_KEY"},
+		{"get", "APP_ENV", "--full"},
+		{"get", "DIST_CERT", "-o", "-"},
+		{"get", "API_KEY", "-f", "json"},
+		{"ls", "-f", "json"},
+		{"logs", "-f", "json"},
+	} {
+		for _, tty := range []bool{false, true} {
+			env := setupVaultTest(t, "", true, tty)
+			vaultStdout = failingWriter{}
+			err := runVault(args...)
+			assert.ErrorIs(t, err, ErrVaultFailed, "%v (terminal %v): a failed write exits non-zero", args, tty)
+			assert.Contains(t, env.stderr.String(), "broken pipe", "%v", args)
+		}
+	}
+}
+
+func TestVaultGet_ForceReplacesOwnerOnly(t *testing.T) {
+	env := setupVaultTest(t, "", true, true)
+	dir := t.TempDir()
+	path := filepath.Join(dir, "token")
+	require.NoError(t, os.WriteFile(path, []byte("old"), 0o644))
+	require.NoError(t, os.Chmod(path, 0o644))
+
+	require.NoError(t, runVault("get", "API_KEY", "-o", path, "--force"))
+	got, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, "sk-123456789abcdef", string(got))
+	st, err := os.Stat(path)
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0o600), st.Mode().Perm(), "a replaced file is readable by its owner only, whatever it was")
+	entries, err := os.ReadDir(dir)
+	require.NoError(t, err)
+	assert.Len(t, entries, 1, "no file left behind")
+	assert.Contains(t, env.stderr.String(), "Saved API_KEY to "+path)
+}
+
+func TestVaultGet_FailedSaveKeepsTheOldFile(t *testing.T) {
+	setupVaultTest(t, "", true, true)
+	dir := t.TempDir()
+	path := filepath.Join(dir, "token")
+	require.NoError(t, os.WriteFile(path, []byte("old"), 0o600))
+	orig := vaultFileWrite
+	t.Cleanup(func() { vaultFileWrite = orig })
+	vaultFileWrite = func(f *os.File, b []byte) (int, error) {
+		n, _ := f.Write(b[:len(b)/2])
+		return n, errors.New("no space left on device")
+	}
+
+	assert.ErrorIs(t, runVault("get", "API_KEY", "-o", path, "--force"), ErrVaultFailed)
+	got, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, "old", string(got), "the old file stays whole")
+
+	fresh := filepath.Join(dir, "fresh")
+	assert.ErrorIs(t, runVault("get", "API_KEY", "-o", fresh), ErrVaultFailed)
+	assert.NoFileExists(t, fresh, "half a file isn't left to stop the next try")
+	entries, err := os.ReadDir(dir)
+	require.NoError(t, err)
+	assert.Len(t, entries, 1, "no temporary file left behind")
+
+	vaultFileWrite = orig
+	require.NoError(t, runVault("get", "API_KEY", "-o", fresh))
+}
+
+func TestVaultCreateFile_RemovesWhatFailed(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "token")
+	require.NoError(t, vaultCreateFile(path, []byte("v")))
+	assert.ErrorIs(t, vaultCreateFile(path, []byte("w")), os.ErrExist, "never replaces a file")
+	got, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, "v", string(got))
+
+	require.NoError(t, vaultReplaceFile(path, []byte("w")))
+	got, err = os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, "w", string(got))
+	assert.Error(t, vaultReplaceFile(filepath.Join(t.TempDir(), "missing", "token"), []byte("x")))
+}
+
+func TestVaultSet_MetadataLeavesStdinAlone(t *testing.T) {
+	env := setupVaultTest(t, "", false, false)
+	vaultStdin = blockingReader{t}
+	require.NoError(t, runVault("set", "--name=API_KEY", "--tags=a,b"))
+	assert.Equal(t, map[string]any{"tags": []any{"a", "b"}}, env.last().Body)
+	assert.Contains(t, env.stderr.String(), "Add --value - to save a value from it too")
+
+	env = setupVaultTest(t, "piped-secret\n", false, false)
+	require.NoError(t, runVault("set", "--name=API_KEY", "--tags=a", "--value", "-"))
+	assert.Equal(t, map[string]any{"value": "piped-secret", "tags": []any{"a"}}, env.last().Body, "--value - reads it too")
+
+	env = setupVaultTest(t, "", false, false)
+	assert.ErrorIs(t, runVault("set", "--name=API_KEY", "--desc=x", "--value", "-"), ErrVaultFailed)
+	assert.Contains(t, env.stderr.String(), "no value on stdin")
+
+	env = setupVaultTest(t, "", true, true)
+	vaultStdin = blockingReader{t}
+	require.NoError(t, runVault("set", "--name=API_KEY", "--desc=x"))
+	assert.NotContains(t, env.stderr.String(), "stdin", "in a terminal there's nothing to say")
+}
+
+func TestVaultSet_ValueTooLong(t *testing.T) {
+	max := model.VaultValueMaxBytes
+	env := setupVaultTest(t, strings.Repeat("a", max)+"\r\n", false, false)
+	require.NoError(t, runVault("set", "--name=API_KEY"))
+	assert.Len(t, env.last().Body["value"], max, "the most a value holds, its line break left out")
+
+	for _, stdin := range []string{strings.Repeat("a", max+1), strings.Repeat("a", max+1) + "\n", strings.Repeat("a", 2*max)} {
+		env = setupVaultTest(t, stdin, false, false)
+		assert.ErrorIs(t, runVault("set", "--name=API_KEY"), ErrVaultFailed, "refused, not cut short")
+		assert.Contains(t, env.stderr.String(), "longer than 32.0 KiB")
+		assert.Empty(t, env.requests)
+	}
+
+	env = setupVaultTest(t, "", true, true)
+	assert.ErrorIs(t, runVault("set", "--name=API_KEY", "--value="+strings.Repeat("a", max+1)), ErrVaultFailed)
+	vaultReadHidden = func() ([]byte, error) { return []byte(strings.Repeat("a", max+1)), nil }
+	assert.ErrorIs(t, runVault("set", "--name=API_KEY"), ErrVaultFailed)
+	assert.Empty(t, env.requests)
+}
+
+func TestVaultSet_NameReadAsATag(t *testing.T) {
+	env := setupVaultTest(t, "", true, true)
+	assert.ErrorIs(t, runVault("set", "--tags", "foo,", "API_KEY", "--value=x"), ErrVaultFailed)
+	assert.Contains(t, env.stderr.String(), "API_KEY was read as a tag")
+	assert.Empty(t, env.requests)
+}
+
+func TestVaultLogs_ActionsAfterAComma(t *testing.T) {
+	env := setupVaultTest(t, "", true, true)
+	require.NoError(t, runVault("logs", "--actions", "reveal,", "download"))
+	assert.Equal(t, "actions=reveal%2Cdownload&limit=20", env.last().Query, "`--actions reveal, download` is two actions")
+	assert.Contains(t, env.stdout.String(), "More: shelltime vault logs --actions reveal,download --before 11")
+
+	require.NoError(t, runVault("logs", "APNS_KEY", "--actions", "reveal,", "download", "-n", "20"))
+	assert.Equal(t, "actions=reveal%2Cdownload&limit=20&name=APNS_KEY", env.last().Query)
+}
+
+func TestVaultLogsNextPage(t *testing.T) {
+	assert.Equal(t, "shelltime vault logs --before 7", vaultLogsNextPage(model.VaultAccessQuery{Limit: 20}, false, 7))
+	assert.Equal(t, "shelltime vault logs API_KEY --limit 50 --actions read --details --before 7",
+		vaultLogsNextPage(model.VaultAccessQuery{Name: "API_KEY", Limit: 50, Actions: []string{"read"}}, true, 7))
+}
+
+func TestVaultTruncate(t *testing.T) {
+	assert.Equal(t, "", vaultTruncate("abc", 0))
+	assert.Equal(t, "", vaultTruncate("abc", -1))
+	assert.Equal(t, "a…", vaultTruncate("abc", 2))
+	assert.Equal(t, "a b c", vaultTruncate("a  b\nc", 5))
+}
+
+func TestVaultReadFile_AtMost(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "app.log")
+	require.NoError(t, os.WriteFile(path, []byte(strings.Repeat("a", model.VaultFileMaxBytes)), 0o600))
+	upload, err := vaultReadFile(path, "")
+	require.NoError(t, err)
+	assert.Len(t, upload.Content, model.VaultFileMaxBytes)
+
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o600)
+	require.NoError(t, err)
+	_, err = f.WriteString("more")
+	require.NoError(t, err)
+	require.NoError(t, f.Close())
+	_, err = vaultReadFile(path, "")
+	assert.ErrorContains(t, err, "vault files are at most 256.0 KiB")
 }

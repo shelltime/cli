@@ -27,6 +27,8 @@ const (
 	// travel as base64
 	VaultEncodingBase64 = "base64"
 
+	// VaultValueMaxBytes is the longest text value the server keeps.
+	VaultValueMaxBytes = 32 * 1024
 	// VaultFileMaxBytes is the largest file the server keeps.
 	VaultFileMaxBytes = 256 * 1024
 )
