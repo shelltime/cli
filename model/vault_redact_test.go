@@ -59,6 +59,14 @@ func TestRedactVaultValue(t *testing.T) {
 		{`shelltime vault set --value=abcS3CR3T;ls`, `shelltime vault set --value='***';ls`},
 		{`shelltime vault set --name=X --value=S3CR3T>out`, `shelltime vault set --name=X --value='***'>out`},
 		{`shelltime vault set --name=X --value=S3CR3T # a note --value=S3CR3T-2`, `shelltime vault set --name=X --value='***' # a note --value='***'`},
+		// Quoting left open by another word than the value's hides nothing more
+		{`shelltime vault set --value=sk-S3CR3T --name=X; echo "oops`, `shelltime vault set --value='***' --name=X; echo "oops`},
+		{`shelltime vault set --value=sk-S3CR3T && echo 'unclosed`, `shelltime vault set --value='***' && echo 'unclosed`},
+		{`shelltime vault set --value='a S3CR3T' --name=X --desc="oops`, `shelltime vault set --value='***' --name=X --desc="oops`},
+		{`shelltime vault set --value S3CR3T --tags=a | cat '`, `shelltime vault set --value '***' --tags=a | cat '`},
+		// ...but quoting the value's own apostrophe left open still does
+		{`shelltime vault set --name=X --value=it's S3CR3T`, `shelltime vault set --name=X --value='***'`},
+		{`shelltime vault set --name=X --value 'it's a S3CR3T'`, `shelltime vault set --name=X --value '***'`},
 		// A vault command named through a variable, or an assignment
 		{`V='shelltime vault set'; $V --name=X --value=S3CR3T`, `V='shelltime vault set'; $V --name=X --value='***'`},
 		{`ARGS=--value=S3CR3T shelltime vault set --name=X`, `ARGS=--value='***' shelltime vault set --name=X`},
@@ -130,6 +138,51 @@ func TestRedactVaultText(t *testing.T) {
 	} {
 		assert.Equal(t, untouched, RedactVaultText(untouched))
 	}
+}
+
+// JSON deeper than the redaction follows is hidden whole where it mentions a value, never sent
+// as it is
+func TestRedactVaultJSON_DeeperThanItFollows(t *testing.T) {
+	deep := func(inner any, n int) any {
+		for i := 0; i < n; i++ {
+			if i%2 == 0 {
+				inner = map[string]any{"k": inner}
+			} else {
+				inner = []any{inner}
+			}
+		}
+		return inner
+	}
+	assertHidden := func(t *testing.T, got any) {
+		t.Helper()
+		b, err := json.Marshal(got)
+		require.NoError(t, err)
+		assert.NotContains(t, string(b), vaultTestSecret)
+	}
+
+	// A command deep down
+	m := map[string]any{"input": deep(map[string]any{"command": "shelltime vault set --value=" + vaultTestSecret}, 2*vaultRedactMaxDepth)}
+	assertHidden(t, RedactVaultMap(m))
+	b, err := json.Marshal(m)
+	require.NoError(t, err)
+	assert.NotContains(t, RedactVaultText(string(b)), vaultTestSecret)
+
+	// An argument list deep down, the vault named at the top
+	m = map[string]any{"cmd": "shelltime vault set", "args": deep([]any{"--value", vaultTestSecret}, 2*vaultRedactMaxDepth)}
+	assertHidden(t, RedactVaultMap(m))
+	b, err = json.Marshal(m)
+	require.NoError(t, err)
+	assert.NotContains(t, RedactVaultText(string(b)), vaultTestSecret)
+
+	// Only the vault deep down
+	m = map[string]any{"a": deep("shelltime vault set --value="+vaultTestSecret, 2*vaultRedactMaxDepth)}
+	assertHidden(t, RedactVaultMap(m))
+
+	// Deep data that mentions no value is left as it is
+	plain := deep("plain", 2*vaultRedactMaxDepth)
+	got := RedactVaultMap(map[string]any{"cmd": "shelltime vault set --value=x", "deep": plain})
+	assert.Equal(t, plain, got["deep"])
+	assert.Equal(t, "shelltime vault set --value='***'", got["cmd"])
 }
 
 func TestRedactVaultMap(t *testing.T) {

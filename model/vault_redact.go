@@ -33,10 +33,10 @@ func vaultRedactionMayApply(s string) bool {
 // RedactVaultValue hides the values a shell command line gives a --value flag: --value=V,
 // --value V, and the same with one dash or more (the CLI takes -value like --value), however V
 // is quoted, escaped or substituted ('a b', "a \"b\"", a\ b, $(cmd …), `cmd`), also in a quoted
-// command (bash -c '…') or a substitution. Quoting that doesn't close after a value hides the
-// rest of the line, since the value may be what left it open (an apostrophe in it). It is
-// cheap for every other command: only a line that mentions "vault" and "value" is read, and
-// track runs it on each one. A line that mentions the vault has every --value hidden, also
+// command (bash -c '…') or a substitution. Quoting that the value may have left open (an
+// apostrophe in it, with only plain words after it before the quote that doesn't close)
+// hides the rest of the line. It is cheap for every other command: only a line that mentions
+// "vault" and "value" is read, and track runs it on each one. A line that mentions the vault has every --value hidden, also
 // one given to another program: a vault command can be named through a variable
 // (V='shelltime vault set'; $V --value=…).
 func RedactVaultValue(command string) string {
@@ -113,38 +113,47 @@ func vaultMarshalJSON(v any) (string, error) {
 	return strings.TrimSuffix(buf.String(), "\n"), nil
 }
 
-// vaultJSONMentions reports whether the strings in v mention the vault and a value.
+// vaultJSONMentions reports whether the strings in v, however deep, mention the vault and a
+// value.
 func vaultJSONMentions(v any) bool {
-	var vault, value bool
-	var walk func(v any, depth int) bool
-	walk = func(v any, depth int) bool {
-		if depth > vaultRedactMaxDepth {
-			return false
-		}
+	return vaultJSONHas(v, "vault", "value")
+}
+
+// vaultJSONHas reports whether the strings in v, however deep, hold every one of words.
+func vaultJSONHas(v any, words ...string) bool {
+	found := make([]bool, len(words))
+	left := len(words)
+	var walk func(v any) bool
+	walk = func(v any) bool {
 		switch x := v.(type) {
 		case string:
-			vault = vault || strings.Contains(x, "vault")
-			value = value || strings.Contains(x, "value")
+			for i, w := range words {
+				if !found[i] && strings.Contains(x, w) {
+					found[i] = true
+					left--
+				}
+			}
 		case []any:
 			for _, e := range x {
-				if walk(e, depth+1) {
+				if walk(e) {
 					return true
 				}
 			}
 		case map[string]any:
 			for _, e := range x {
-				if walk(e, depth+1) {
+				if walk(e) {
 					return true
 				}
 			}
 		}
-		return vault && value
+		return left == 0
 	}
-	return walk(v, 0)
+	return walk(v)
 }
 
 // redactVaultJSON hides the values in decoded JSON from a text that mentions the vault: every
-// string, and argument lists. It copies what it changes.
+// string, and argument lists. It copies what it changes. An array or object deeper than it
+// follows is hidden whole when anything in it mentions a value.
 func redactVaultJSON(v any, depth int) (any, bool) {
 	switch x := v.(type) {
 	case string:
@@ -152,7 +161,7 @@ func redactVaultJSON(v any, depth int) (any, bool) {
 		return r, r != x
 	case []any:
 		if depth > vaultRedactMaxDepth {
-			return v, false
+			return vaultRedactDeepJSON(v)
 		}
 		out, changed := redactVaultArgv(x)
 		for i, e := range out {
@@ -167,7 +176,7 @@ func redactVaultJSON(v any, depth int) (any, bool) {
 		return out, changed
 	case map[string]any:
 		if depth > vaultRedactMaxDepth {
-			return v, false
+			return vaultRedactDeepJSON(v)
 		}
 		var out map[string]any
 		for k, e := range x {
@@ -182,6 +191,15 @@ func redactVaultJSON(v any, depth int) (any, bool) {
 			return v, false
 		}
 		return out, true
+	}
+	return v, false
+}
+
+// vaultRedactDeepJSON is what an array or object deeper than redactVaultJSON follows becomes:
+// hidden whole when anything in it mentions a value, since it isn't read.
+func vaultRedactDeepJSON(v any) (any, bool) {
+	if vaultJSONHas(v, "value") {
+		return vaultRedactedBare, true
 	}
 	return v, false
 }
@@ -291,7 +309,8 @@ func vaultValueSpans(s, repl string, depth int) []vaultSpan {
 	}
 	words, unterminated := vaultLex(s)
 	var spans []vaultSpan
-	lastValue := -1
+	// lastValue is the last value's span, valueWord the word that holds it
+	lastValue, valueWord := -1, -1
 	for k := 0; k < len(words); k++ {
 		w := words[k]
 		if w.op {
@@ -301,7 +320,7 @@ func vaultValueSpans(s, repl string, depth int) []vaultSpan {
 			if eq {
 				if value != "" && value != "-" {
 					spans = append(spans, vaultSpan{w.start, w.end, vaultFlagPrefix(w.lit[:at]) + dashes + "value=" + repl})
-					lastValue = len(spans) - 1
+					lastValue, valueWord = len(spans)-1, k
 				}
 				continue
 			}
@@ -309,7 +328,7 @@ func vaultValueSpans(s, repl string, depth int) []vaultSpan {
 				k++
 				if v := words[k]; v.lit != "" && v.lit != "-" {
 					spans = append(spans, vaultSpan{v.start, v.end, repl})
-					lastValue = len(spans) - 1
+					lastValue, valueWord = len(spans)-1, k
 				}
 			}
 			continue
@@ -318,12 +337,32 @@ func vaultValueSpans(s, repl string, depth int) []vaultSpan {
 			spans = append(spans, vaultNestedSpans(s, n, repl, depth)...)
 		}
 	}
-	// Quoting that doesn't close after a value may be the value's own: hide the rest
-	if unterminated >= 0 && lastValue >= 0 && spans[lastValue].start <= unterminated {
+	if lastValue >= 0 && vaultValueLeftOpen(words, valueWord, unterminated) {
 		spans = spans[:lastValue+1]
 		spans[lastValue].end = len(s)
 	}
 	return spans
+}
+
+// vaultValueLeftOpen reports whether the quoting that doesn't close (the word starting at
+// unterminated) may be the value's own: the value's word itself, or a later word that only
+// plain words separate from it, as in --value='it's a secret', where the apostrophe closed the
+// quote and the last ' opened one. Then the rest of the line is hidden. A command separator
+// or a flag in between makes it another word's, as in --value=v --name=X; echo "oops.
+func vaultValueLeftOpen(words []vaultWord, valueWord, unterminated int) bool {
+	if unterminated < 0 || valueWord < 0 || words[valueWord].start > unterminated {
+		return false
+	}
+	for k := valueWord; k < len(words); k++ {
+		w := words[k]
+		if w.start == unterminated {
+			return true
+		}
+		if k > valueWord && (w.op || strings.HasPrefix(w.lit, "-")) {
+			return false
+		}
+	}
+	return false
 }
 
 // vaultNestedSpans finds the values in a quoted string or substitution inside a word, whose
