@@ -605,7 +605,42 @@ func TestVaultSet_NameReadAsATag(t *testing.T) {
 	env := setupVaultTest(t, "", true, true)
 	assert.ErrorIs(t, runVault("set", "--tags", "foo,", "API_KEY", "--value=x"), ErrVaultFailed)
 	assert.Contains(t, env.stderr.String(), "API_KEY was read as a tag")
+
+	// The word the comma took is named, not a tag given on purpose
+	env.stderr.Reset()
+	assert.ErrorIs(t, runVault("set", "--tags", "PROD,", "API_KEY", "--value=x"), ErrVaultFailed)
+	assert.Contains(t, env.stderr.String(), "API_KEY was read as a tag")
+	assert.NotContains(t, env.stderr.String(), "PROD was read")
+
+	// No word taken after a comma: no comma wording
+	env.stderr.Reset()
+	assert.ErrorIs(t, runVault("set", "--tags", "PROD", "--value=x"), ErrVaultFailed)
+	assert.Contains(t, env.stderr.String(), "a name is required")
+	assert.NotContains(t, env.stderr.String(), "read as a tag")
+	env.stderr.Reset()
+	assert.ErrorIs(t, runVault("set", "--tags", "PROD,", "--value=x", "API_KEY,"), ErrVaultFailed, "a flag after the comma ends the list")
+	assert.NotContains(t, env.stderr.String(), "read as a tag")
 	assert.Empty(t, env.requests)
+}
+
+// A trailing comma takes only the very next argument: a flag in between ends it
+func TestVaultArgs_ListEndsAtAFlag(t *testing.T) {
+	env := setupVaultTest(t, "", true, true)
+	require.NoError(t, runVault("ls", "--tags", "prod,", "--format", "json", "payments"))
+	assert.Equal(t, "q=payments&tags=prod", env.last().Query, "payments is the search, not a tag")
+	var items []map[string]any
+	require.NoError(t, json.Unmarshal(env.stdout.Bytes(), &items))
+
+	require.NoError(t, runVault("logs", "--actions", "read,", "--details", "APNS_KEY"))
+	assert.Equal(t, "actions=read&limit=20&name=APNS_KEY", env.last().Query, "APNS_KEY is the name, not an action")
+
+	require.NoError(t, runVault("logs", "APNS_KEY", "--actions", "read,", "-n", "5", "--details"))
+	assert.Equal(t, "actions=read&limit=5&name=APNS_KEY", env.last().Query, "also among the arguments")
+
+	assert.ErrorIs(t, runVault("logs", "--actions", "read,", "--details", "APNS_KEY", "API_KEY"), ErrVaultFailed, "two names")
+
+	require.NoError(t, runVault("ls", "--tags", "a,", "b,", "c"))
+	assert.Equal(t, "tags=a%2Cb%2Cc", env.last().Query, "each comma takes the word after it")
 }
 
 func TestVaultLogs_ActionsAfterAComma(t *testing.T) {
@@ -645,4 +680,48 @@ func TestVaultReadFile_AtMost(t *testing.T) {
 	require.NoError(t, f.Close())
 	_, err = vaultReadFile(path, "")
 	assert.ErrorContains(t, err, "vault files are at most 256.0 KiB")
+}
+
+// An --output whose folder isn't there is refused plainly, before the item is read
+func TestVaultGet_OutputFolderMissing(t *testing.T) {
+	env := setupVaultTest(t, "", true, true)
+	dir := t.TempDir()
+	file := filepath.Join(dir, "file")
+	require.NoError(t, os.WriteFile(file, []byte("x"), 0o600))
+
+	for _, c := range []struct{ out, want string }{
+		{filepath.Join(dir, "missing", "keys") + "/", "the folder " + filepath.Join(dir, "missing", "keys") + " doesn't exist: create it first"},
+		{filepath.Join(dir, "missing", "token"), "the folder " + filepath.Join(dir, "missing") + " doesn't exist: create it first"},
+		{file + "/", file + " isn't a folder"},
+		{filepath.Join(file, "token"), file + " isn't a folder"},
+	} {
+		env.stderr.Reset()
+		assert.ErrorIs(t, runVault("get", "APNS_KEY", "-o", c.out), ErrVaultFailed, c.out)
+		assert.Contains(t, env.stderr.String(), c.want, c.out)
+		assert.NotContains(t, env.stderr.String(), "is a directory")
+	}
+	env.mu.Lock()
+	assert.Empty(t, env.requests, "nothing was read")
+	env.mu.Unlock()
+
+	require.NoError(t, runVault("get", "APNS_KEY", "-o", dir+"/"), "an existing folder ending in a slash")
+	assert.FileExists(t, filepath.Join(dir, "AuthKey_ABC123.p8"))
+}
+
+func TestVaultGet_FormatWithOutput(t *testing.T) {
+	env := setupVaultTest(t, "", true, true)
+	path := filepath.Join(t.TempDir(), "token")
+	for _, args := range [][]string{
+		{"get", "API_KEY", "-o", path, "-f", "json"},
+		{"get", "API_KEY", "--format=table", "--output", path},
+		{"get", "API_KEY", "-o", "-", "-f", "json"},
+	} {
+		env.stderr.Reset()
+		assert.ErrorIs(t, runVault(args...), ErrVaultFailed, "%v", args)
+		assert.Contains(t, env.stderr.String(), "--format and --output are one or the other")
+	}
+	assert.NoFileExists(t, path)
+	env.mu.Lock()
+	assert.Empty(t, env.requests, "nothing was read")
+	env.mu.Unlock()
 }

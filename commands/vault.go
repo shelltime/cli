@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -202,51 +203,61 @@ func vaultFail(err error) error {
 // takes the next argument too.
 var vaultListFlags = []string{"tags", "actions"}
 
+// vaultParsedArgs is what vaultParseArgs found: the arguments left, and the
+// words a list flag's trailing comma took, by flag (`--tags a, b` took b).
+type vaultParsedArgs struct {
+	rest   []string
+	joined map[string][]string
+}
+
 // vaultArgs parses the flags urfave/cli leaves among the arguments (it stops
 // at the first argument, so `get NAME --full` would read --full as an
 // argument) and returns the arguments left. A --tags or --actions value
-// ending in a comma takes the next argument too, so `--tags a, b` is the
-// tags a and b.
+// ending in a comma takes the very next argument too, so `--tags a, b` is the
+// tags a and b; a flag in between ends it.
 func vaultArgs(c *cli.Context) ([]string, error) {
+	p, err := vaultParseArgs(c)
+	return p.rest, err
+}
+
+func vaultParseArgs(c *cli.Context) (vaultParsedArgs, error) {
 	flags := map[string]cli.Flag{}
 	for _, f := range c.Command.Flags {
 		for _, n := range f.Names() {
 			flags[n] = f
 		}
 	}
-	// pending is the list flag whose value ends in a comma, waiting for its next part
+	p := vaultParsedArgs{joined: map[string][]string{}}
+	// pending is the list flag whose value ends in a comma, waiting for the
+	// next argument; any other argument or flag ends the wait
 	pending := ""
-	for _, n := range vaultListFlags {
-		if _, ok := flags[n]; ok && strings.HasSuffix(strings.TrimSpace(c.String(n)), ",") {
-			pending = n
-		}
-	}
-	var rest []string
-	args := c.Args().Slice()
+	args := vaultRawArgs(c)
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		if a == "--" {
-			rest = append(rest, args[i+1:]...)
+			p.rest = append(p.rest, args[i+1:]...)
 			break
 		}
 		if !strings.HasPrefix(a, "-") || a == "-" {
 			if pending != "" {
 				list := c.String(pending) + a
 				if err := c.Set(pending, list); err != nil {
-					return nil, err
+					return p, err
 				}
+				p.joined[pending] = append(p.joined[pending], a)
 				if !strings.HasSuffix(strings.TrimSpace(list), ",") {
 					pending = ""
 				}
 				continue
 			}
-			rest = append(rest, a)
+			p.rest = append(p.rest, a)
 			continue
 		}
+		pending = ""
 		name, value, hasValue := strings.Cut(strings.TrimLeft(a, "-"), "=")
 		f, ok := flags[name]
 		if !ok {
-			return nil, fmt.Errorf("unknown flag: %s", a)
+			return p, fmt.Errorf("unknown flag: %s", a)
 		}
 		if _, isBool := f.(*cli.BoolFlag); isBool {
 			if !hasValue {
@@ -254,23 +265,40 @@ func vaultArgs(c *cli.Context) ([]string, error) {
 			}
 		} else if !hasValue {
 			if i+1 >= len(args) {
-				return nil, fmt.Errorf("flag needs a value: %s", a)
+				return p, fmt.Errorf("flag needs a value: %s", a)
 			}
 			i++
 			value = args[i]
 		}
 		canonical := f.Names()[0]
 		if err := c.Set(canonical, value); err != nil {
-			return nil, err
+			return p, err
 		}
-		if slices.Contains(vaultListFlags, canonical) {
-			pending = ""
-			if strings.HasSuffix(strings.TrimSpace(value), ",") {
-				pending = canonical
+		if slices.Contains(vaultListFlags, canonical) && strings.HasSuffix(strings.TrimSpace(value), ",") {
+			pending = canonical
+		}
+	}
+	return p, nil
+}
+
+// vaultRawArgs is the command's arguments as typed, the flags urfave/cli
+// parsed before the first argument included: only their order tells whether
+// a list flag's trailing comma is followed by the next word or by another
+// flag. Read again, those flags get the values they already have. Without
+// the parent's arguments it is the arguments urfave/cli left, and a trailing
+// comma before them takes nothing.
+func vaultRawArgs(c *cli.Context) []string {
+	rest := c.Args().Slice()
+	if l := c.Lineage(); len(l) > 1 && l[1] != nil && c.Command != nil {
+		parent := l[1].Args()
+		if parent.Present() && c.Command.HasName(parent.First()) {
+			raw := parent.Tail()
+			if len(raw) >= len(rest) && slices.Equal(raw[len(raw)-len(rest):], rest) {
+				return raw
 			}
 		}
 	}
-	return rest, nil
+	return rest
 }
 
 func vaultEndpoint(c *cli.Context) (model.Endpoint, error) {
@@ -440,6 +468,12 @@ func commandVaultGet(c *cli.Context) error {
 	if c.Bool("force") && output == "" {
 		return vaultFail(errors.New("--force goes with --output"))
 	}
+	if output != "" && c.IsSet("format") {
+		return vaultFail(errors.New("--format and --output are one or the other: --output saves the value or the file as it is"))
+	}
+	if err := vaultCheckOutput(output); err != nil {
+		return vaultFail(err)
+	}
 	item, err := model.GetVaultItem(ctx, endpoint, name, full)
 	if err != nil {
 		return vaultFail(err)
@@ -529,6 +563,33 @@ func vaultSaveOutput(item *model.VaultItemWithValue, path string, force bool) er
 		return vaultFail(err)
 	}
 	color.Fprintf(vaultStderr, "<green>✓</> Saved %s to %s (%s)\n", item.Name, path, vaultSize(len(content)))
+	return nil
+}
+
+// vaultCheckOutput refuses an --output path whose folder isn't there, before
+// the item is read: a path ending in a slash is a folder to save into, and
+// any other path's parent folder must exist.
+func vaultCheckOutput(path string) error {
+	if path == "" || path == "-" {
+		return nil
+	}
+	st, err := os.Stat(path)
+	if err == nil && st.IsDir() {
+		return nil
+	}
+	dir := filepath.Dir(path)
+	if trimmed := strings.TrimRight(path, `/`+string(filepath.Separator)); trimmed != path && trimmed != "" {
+		dir = trimmed
+	}
+	st, err = os.Stat(dir)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return fmt.Errorf("the folder %s doesn't exist: create it first", dir)
+	case err != nil:
+		return err
+	case !st.IsDir():
+		return fmt.Errorf("%s isn't a folder", dir)
+	}
 	return nil
 }
 
@@ -683,10 +744,11 @@ func commandVaultSet(c *cli.Context) error {
 	defer span.End()
 	SetupLogger(os.ExpandEnv("$HOME/" + model.COMMAND_BASE_STORAGE_FOLDER))
 
-	rest, err := vaultArgs(c)
+	parsed, err := vaultParseArgs(c)
 	if err != nil {
 		return vaultFail(err)
 	}
+	rest := parsed.rest
 	name := strings.TrimSpace(c.String("name"))
 	if name == "" && len(rest) > 0 {
 		name, rest = strings.TrimSpace(rest[0]), rest[1:]
@@ -704,10 +766,13 @@ func commandVaultSet(c *cli.Context) error {
 				}
 			}
 			// `--tags a, API_KEY` reads API_KEY as one more tag
-			for _, tag := range model.ParseVaultTags(c.String("tags")) {
-				if model.ValidVaultName(tag) {
-					err = fmt.Errorf("%w (%s was read as a tag: a word after a comma in --tags is one more tag, so give the name before --tags or with --name)", err, tag)
-					break
+		joined:
+			for _, word := range parsed.joined["tags"] {
+				for _, tag := range model.ParseVaultTags(word) {
+					if model.ValidVaultName(tag) {
+						err = fmt.Errorf("%w (%s was read as a tag: a word after a comma in --tags is one more tag, so give the name before --tags or with --name)", err, tag)
+						break joined
+					}
 				}
 			}
 		}
