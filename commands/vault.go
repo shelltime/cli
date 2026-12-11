@@ -66,6 +66,8 @@ match in any case (api_key is API_KEY). Values are masked unless you ask for
 the full one, and every read and change is in the access log (vault logs).
 Run a command with secrets as environment variables:
   shelltime vault run --tags prod -- npm start
+Hand them to podman containers, read from the vault at each start:
+  podman run $(shelltime vault podman-sync --tags prod) my-image
 A change or delete keeps what the item held for 90 days: vault history, vault restore.`,
 	Subcommands: []*cli.Command{
 		{
@@ -192,6 +194,8 @@ Every get is recorded in the vault's access log: shelltime vault logs`,
 		},
 		vaultRunCommand,
 		vaultExportCommand,
+		vaultPodmanSyncCommand,
+		vaultPodmanLookupCommand,
 		vaultRmCommand,
 		vaultHistoryCommand,
 		vaultRestoreCommand,

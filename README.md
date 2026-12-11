@@ -149,6 +149,7 @@ Keep secrets in your ShellTime vault, encrypted on the server and found by name:
 | `shelltime vault get NAME [--full] [-o PATH]` | Show an item, masked unless `--full`. Piped, it prints the value (or a file's contents; a binary file's base64) alone, masked unless `--full` (it says so on stderr): `export OPENAI_API_KEY=$(shelltime vault get OPENAI_API_KEY --full)`. `-o PATH` saves it, a binary file as its bytes, readable by you only (a folder keeps the file's name; `--force` replaces a file that is there) |
 | `shelltime vault run [--names A,B] [--tags T] [--prefix P] [--all] -- COMMAND` | Run a command with the picked items as environment variables, read in one request and never written to disk: `shelltime vault run --tags prod -- npm start`. Picks narrow each other. A file is its contents (a binary one its base64); `--file-paths` writes files to a private temporary folder, deleted when the command ends, and sets the variable to the path. Exits with the command's code |
 | `shelltime vault export [NAME…] [--tags T] [--prefix P] [--all]` | Print the picked items as a `.env` file (`--format dotenv`, the default), shell exports (`--format shell`, for `eval "$(…)"`) or a JSON object (`--format json`). `-o PATH` writes a file readable by you only (`--force` replaces one) |
+| `shelltime vault podman-sync [NAME…] [--tags T] [--prefix P] [--all]` | Register the picked items as podman secrets and print their `--secret` flags: `podman run $(shelltime vault podman-sync --tags prod) my-image`. See [Podman secrets](#podman-secrets) |
 | `shelltime vault rm NAME [--yes]` | Delete an item (alias `delete`); asks first in a terminal, and needs `--yes` in a script. It can be restored for 90 days |
 | `shelltime vault history NAME` | What an item held before each change, restore or delete (10 versions, 90 days), masked; `--format json` |
 | `shelltime vault restore NAME [VERSION]` | Make an item hold a version again (the latest one without `VERSION`), or bring back a deleted item; what it held until then is kept as a version too |
@@ -156,6 +157,27 @@ Keep secrets in your ShellTime vault, encrypted on the server and found by name:
 | `shelltime vault logs [NAME]` | Who read and changed your items, newest first: when, the action, the channel (CLI, API, web, apps), the client, the AI agent the CLI ran under, the machine, and the address and place. `--details` adds the process chain, folder, repository, CI run and token; `--limit`, `--before ID`, `--actions read,reveal,restore`, `--format json` |
 
 The server records every read and change of an item, and tells you (a push and a notification) when your vault is read or changed from a machine, token or place it hasn't seen in 90 days. With each vault request the CLI tells it where it runs: the machine's name, OS and architecture, your OS user, the AI coding agent it runs under (Claude Code, Codex, Cursor, Gemini CLI, Antigravity, …) and its session, the processes above it, the folder and its git repository, the CI run, and the terminal. Only you can read the log.
+
+#### Podman secrets
+
+`shelltime vault podman-sync` registers one podman secret per picked item, named like the item, with podman's `shell` driver (Podman 4 or later). Podman keeps the secret's name and a lookup command, `shelltime vault podman-lookup NAME`, never the value: each time a container needs it, podman runs the lookup and shelltime reads the value from the vault. It prints the flags for `podman run`, and nothing else on stdout:
+
+```bash
+podman run $(shelltime vault podman-sync --tags prod) my-image
+# --secret API_KEY,type=env,target=API_KEY --secret DB_URL,type=env,target=DB_URL
+
+# in a script, stop when the sync fails rather than start without secrets
+# (bash and zsh: an array, since zsh doesn't split an unquoted $flags)
+flags=($(shelltime vault podman-sync API_KEY DB_URL)) || exit 1
+podman run "${flags[@]}" my-image
+```
+
+- Picks are the same as `run` and `export`: names, `--tags` (items with every tag), `--prefix`, or `--all`. Syncing lists the items without reading a value; run it again after adding items. It replaces the podman secrets it made before (labelled `io.shelltime.vault`), and refuses one of the same name that it didn't make unless `--force`; every item is checked before any secret changes. Names, `--tags` and `--prefix` narrow each other.
+- `--type env` (the default) sets an environment variable, looked up at every container start; `--type mount` mounts a file at `/run/secrets/NAME`, looked up when the container is created, with a binary file's bytes (as a variable, a binary file is its base64, as with `vault run`). The type belongs to the podman secret, which has the item's name: syncing an item with the other type changes it for every container that uses it, and the sync says so.
+- Each lookup is a reveal in the access log, one per secret per container start, and counts toward the vault's 60 reads a minute: a container with many secrets restarting in a loop runs into it.
+- The lookup runs as the user who runs podman, without a terminal, with that user's stored token (`shelltime auth`): register the secrets as the same user that starts the containers. Root podman (`sudo podman`) reads root's `~/.shelltime`.
+- ShellTime and podman's secret store never hold the value, but podman itself puts it in the container's runtime files (its OCI config for an env secret, the mounted file for a mount secret) while the container exists; `--rm` or `podman rm` removes them.
+- A remote podman (`podman machine` on macOS and Windows, `podman --remote`) runs the lookup inside its own machine, where shelltime isn't, so `podman-sync` refuses it. `--store-values` creates plain podman secrets from the values instead, piped in on stdin; podman then keeps the values, so run it again after a value changes.
 
 ShellTime never records the value of a `vault set --value=…` line, whether you typed it or a coding agent ran it, but your shell's own history still does. Scripts can read a value or a file from the API too: `curl -H "Authorization: CLI <token>" "https://api.shelltime.xyz/api/v1/vault/NAME?full=true"`, or `…/vault/NAME/raw` for the value or the file as it is.
 
