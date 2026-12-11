@@ -22,7 +22,7 @@ type fakePodman struct {
 	mu       sync.Mutex
 	calls    []podmanCall
 	remote   bool
-	existing map[string]string // secret name -> its io.shelltime.vault label
+	existing map[string]string // secret name -> its labels as the sync's inspect prints them: "owner|type"
 	failOn   string            // a secret create of this name fails
 }
 
@@ -66,7 +66,13 @@ func setupFakePodman(t *testing.T) *fakePodman {
 			if name == f.failOn {
 				return nil, &vaultPodmanError{msg: "Error: boom", err: errors.New("exit status 125")}
 			}
-			f.existing[name] = name
+			kind := ""
+			for i, a := range args {
+				if a == "--label" && strings.HasPrefix(args[i+1], vaultPodmanTypeLabel+"=") {
+					kind = strings.TrimPrefix(args[i+1], vaultPodmanTypeLabel+"=")
+				}
+			}
+			f.existing[name] = name + "|" + kind
 			return []byte("0123456789abcdef01234567\n"), nil
 		}
 		return nil, errors.New("unexpected podman call")
@@ -90,11 +96,12 @@ func TestVaultPodmanSync_RegistersShellDriverSecrets(t *testing.T) {
 	creates := f.creates()
 	require.Len(t, creates, 2)
 	assert.Equal(t, []string{"secret", "create", "--driver", "shell",
-		"--driver-opts", "lookup=exec '/opt/shell time/bin/shelltime' vault podman-lookup API_KEY",
+		"--driver-opts", "lookup=exec '/opt/shell time/bin/shelltime' vault podman-lookup -- 'API_KEY'",
 		"--driver-opts", "store=cat >/dev/null",
 		"--driver-opts", "list=true",
 		"--driver-opts", "delete=true",
 		"--label", "io.shelltime.vault=API_KEY",
+		"--label", "io.shelltime.vault.type=env",
 		"API_KEY", "-"}, creates[0].Args, "a new secret goes without --replace, which podman 4 refuses for one that isn't there")
 	assert.Equal(t, "API_KEY", creates[0].Stdin, "podman is handed the name, never the value")
 	for _, c := range creates {
@@ -109,7 +116,7 @@ func TestVaultPodmanSync_RegistersShellDriverSecrets(t *testing.T) {
 func TestVaultPodmanSync_ReplacesItsOwnSecretsOnly(t *testing.T) {
 	setupVaultTest(t, "", false, false)
 	f := setupFakePodman(t)
-	f.existing["API_KEY"] = "API_KEY"
+	f.existing["API_KEY"] = "API_KEY|env"
 	require.NoError(t, runVault("podman-sync", "API_KEY"))
 	creates := f.creates()
 	require.Len(t, creates, 1)
@@ -117,7 +124,7 @@ func TestVaultPodmanSync_ReplacesItsOwnSecretsOnly(t *testing.T) {
 
 	env := setupVaultTest(t, "", false, false)
 	f = setupFakePodman(t)
-	f.existing["API_KEY"] = "<no value>"
+	f.existing["API_KEY"] = "<no value>|<no value>"
 	err := runVault("podman-sync", "API_KEY")
 	assert.ErrorIs(t, err, ErrVaultFailed)
 	assert.Contains(t, env.stderr.String(), "didn't make: add --force")
@@ -126,7 +133,7 @@ func TestVaultPodmanSync_ReplacesItsOwnSecretsOnly(t *testing.T) {
 
 	setupVaultTest(t, "", false, false)
 	f = setupFakePodman(t)
-	f.existing["API_KEY"] = ""
+	f.existing["API_KEY"] = "|"
 	require.NoError(t, runVault("podman-sync", "API_KEY", "--force"))
 	require.Len(t, f.creates(), 1)
 	assert.Contains(t, f.creates()[0].Args, "--replace")
@@ -170,7 +177,7 @@ func TestVaultPodmanSync_Mount(t *testing.T) {
 	f := setupFakePodman(t)
 	require.NoError(t, runVault("podman-sync", "APNS_KEY", "--type", "mount"))
 	assert.Equal(t, "--secret APNS_KEY,type=mount\n", env.stdout.String())
-	assert.Contains(t, f.creates()[0].Args, "lookup=exec '/opt/shell time/bin/shelltime' vault podman-lookup APNS_KEY --bytes")
+	assert.Contains(t, f.creates()[0].Args, "lookup=exec '/opt/shell time/bin/shelltime' vault podman-lookup --bytes -- 'APNS_KEY'")
 }
 
 func TestVaultPodmanSync_RemotePodman(t *testing.T) {
@@ -196,7 +203,7 @@ func TestVaultPodmanSync_StoreValues(t *testing.T) {
 
 	creates := f.creates()
 	require.Len(t, creates, 2)
-	assert.Equal(t, []string{"secret", "create", "--label", "io.shelltime.vault=API_KEY", "API_KEY", "-"}, creates[0].Args,
+	assert.Equal(t, []string{"secret", "create", "--label", "io.shelltime.vault=API_KEY", "--label", "io.shelltime.vault.type=env", "API_KEY", "-"}, creates[0].Args,
 		"podman's own driver, no shell driver")
 	assert.Equal(t, "sk-123", creates[0].Stdin, "the value goes in on stdin, never as an argument")
 	assert.Equal(t, "-----BEGIN\nkey\n", creates[1].Stdin)
@@ -205,7 +212,7 @@ func TestVaultPodmanSync_StoreValues(t *testing.T) {
 
 func TestVaultPodmanLookup(t *testing.T) {
 	env := setupVaultTest(t, "", false, false)
-	require.NoError(t, runVault("podman-lookup", "api_key"))
+	require.NoError(t, runVault("podman-lookup", "--", "api_key"))
 	assert.Equal(t, "/api/v1/vault/API_KEY", env.last().Path)
 	assert.Equal(t, "full=true", env.last().Query)
 	assert.Equal(t, "sk-123456789abcdef", env.stdout.String(), "the value exactly: no line break added")
@@ -234,4 +241,50 @@ func TestVaultPodmanValue(t *testing.T) {
 	assert.Equal(t, "a\x00b", string(b))
 	_, err = vaultPodmanValue(model.VaultItem{Name: "A"}, strings.Repeat("x", vaultPodmanSecretMaxBytes), false)
 	assert.ErrorContains(t, err, "larger")
+}
+
+func TestVaultPodmanSync_ChecksEveryItemFirst(t *testing.T) {
+	env := setupVaultTest(t, "", false, false)
+	f := setupFakePodman(t)
+	f.existing["API_KEY"] = "API_KEY|env"
+	f.existing["APNS_KEY"] = "<no value>|<no value>"
+	err := runVault("podman-sync", "--all")
+	assert.ErrorIs(t, err, ErrVaultFailed)
+	assert.Contains(t, env.stderr.String(), "a secret called APNS_KEY that podman-sync didn't make")
+	assert.Empty(t, f.creates(), "API_KEY isn't replaced when APNS_KEY is refused")
+	assert.Empty(t, env.stdout.String())
+}
+
+func TestVaultPodmanSync_WarnsWhenTheTypeChanges(t *testing.T) {
+	env := setupVaultTest(t, "", false, false)
+	f := setupFakePodman(t)
+	f.existing["APNS_KEY"] = "APNS_KEY|env"
+	require.NoError(t, runVault("podman-sync", "APNS_KEY", "--type", "mount"))
+	assert.Contains(t, env.stderr.String(), "APNS_KEY was registered as --type env and is now --type mount")
+	assert.Contains(t, env.stderr.String(), "Registered 1 podman secret,", "one secret, singular")
+	assert.Equal(t, "APNS_KEY|mount", f.existing["APNS_KEY"])
+
+	env = setupVaultTest(t, "", false, false)
+	f = setupFakePodman(t)
+	f.existing["APNS_KEY"] = "APNS_KEY|mount"
+	require.NoError(t, runVault("podman-sync", "APNS_KEY", "--type", "mount"))
+	assert.NotContains(t, env.stderr.String(), "was registered as")
+}
+
+func TestVaultPodmanSync_NameOutsideThePick(t *testing.T) {
+	env := setupVaultTest(t, "", false, false)
+	f := setupFakePodman(t)
+	err := runVault("podman-sync", "API_KEY", "--prefix", "APNS")
+	assert.ErrorIs(t, err, ErrVaultFailed)
+	assert.Contains(t, env.stderr.String(), "API_KEY doesn't match --prefix APNS")
+	assert.NotContains(t, env.stderr.String(), "no vault item is called")
+	assert.Empty(t, f.creates())
+}
+
+func TestVaultPodmanDriverOpts_QuoteTheName(t *testing.T) {
+	opts := vaultPodmanDriverOpts("/usr/bin/shelltime", "API_KEY", "env")
+	assert.Equal(t, "lookup=exec '/usr/bin/shelltime' vault podman-lookup -- 'API_KEY'", opts[0])
+	for _, o := range opts {
+		assert.Equal(t, 1, strings.Count(o, "="), o)
+	}
 }

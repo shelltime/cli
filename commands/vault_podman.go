@@ -30,6 +30,11 @@ import (
 // item's name, so a sync never replaces a secret it didn't make.
 const vaultPodmanLabel = "io.shelltime.vault"
 
+// vaultPodmanTypeLabel is the --type a secret was registered with, which
+// its lookup follows (a mount's binary file is its bytes, an env's its
+// base64).
+const vaultPodmanTypeLabel = "io.shelltime.vault.type"
+
 // vaultPodmanSecretMaxBytes is podman's limit for a secret's data (it
 // refuses 512000 bytes and more).
 const vaultPodmanSecretMaxBytes = 512000
@@ -175,12 +180,23 @@ func commandVaultPodmanSync(c *cli.Context) error {
 		}
 	}
 
-	flags := make([]string, 0, len(items))
+	// Check every item against podman before changing any secret, so a
+	// refusal leaves podman as it was
+	replace := make(map[string]bool, len(items))
 	for _, it := range items {
-		replace, err := vaultPodmanCanReplace(ctx, it.Name, c.Bool("force"))
+		existing, err := vaultPodmanExisting(ctx, it.Name, c.Bool("force"))
 		if err != nil {
 			return vaultFail(err)
 		}
+		replace[it.Name] = existing.found
+		if existing.kind != "" && existing.kind != kind {
+			color.Fprintf(vaultStderr, "<yellow>%s was registered as --type %s and is now --type %s: a --secret %s flag kept from before gets it the new way.</>\n",
+				it.Name, existing.kind, kind, vaultPodmanSecretFlag(it.Name, existing.kind))
+		}
+	}
+
+	flags := make([]string, 0, 2*len(items))
+	for _, it := range items {
 		args := []string{"secret", "create"}
 		var data []byte
 		if storeValues {
@@ -194,8 +210,8 @@ func commandVaultPodmanSync(c *cli.Context) error {
 				args = append(args, "--driver-opts", opt)
 			}
 		}
-		args = append(args, "--label", vaultPodmanLabel+"="+it.Name)
-		if replace {
+		args = append(args, "--label", vaultPodmanLabel+"="+it.Name, "--label", vaultPodmanTypeLabel+"="+kind)
+		if replace[it.Name] {
 			args = append(args, "--replace")
 		}
 		args = append(args, it.Name, "-")
@@ -212,7 +228,11 @@ func commandVaultPodmanSync(c *cli.Context) error {
 	if storeValues {
 		how = "holding their values (kept by podman)"
 	}
-	color.Fprintf(vaultStderr, "<green>✓</> Registered %d podman secrets, %s: %s\n", len(items), how, strings.Join(vaultItemNames(items), ", "))
+	noun := "podman secrets"
+	if len(items) == 1 {
+		noun = "podman secret"
+	}
+	color.Fprintf(vaultStderr, "<green>✓</> Registered %d %s, %s: %s\n", len(items), noun, how, strings.Join(vaultItemNames(items), ", "))
 	return vaultWrite([]byte(strings.Join(flags, " ") + "\n"))
 }
 
@@ -232,10 +252,11 @@ func vaultPodmanSecretFlag(name, kind string) string {
 // stored. Each has a single '=': podman reads a --driver-opts value with
 // more than one as comma separated values, quotes and all.
 func vaultPodmanDriverOpts(self, name, kind string) []string {
-	lookup := "exec " + vaultShellQuote(self) + " vault podman-lookup " + name
+	lookup := "exec " + vaultShellQuote(self) + " vault podman-lookup"
 	if kind == "mount" {
 		lookup += " --bytes"
 	}
+	lookup += " -- " + vaultShellQuote(name)
 	return []string{
 		"lookup=" + lookup,
 		"store=cat >/dev/null",
@@ -254,19 +275,34 @@ func vaultPodmanIsRemote(ctx context.Context) (bool, error) {
 	return strings.TrimSpace(string(out)) == "true", nil
 }
 
-// vaultPodmanCanReplace reports whether a podman secret of that name is
-// there to be replaced, refusing one podman-sync didn't make unless force.
-func vaultPodmanCanReplace(ctx context.Context, name string, force bool) (bool, error) {
-	out, err := vaultPodman(ctx, nil, "secret", "inspect", "--format", `{{index .Spec.Labels "`+vaultPodmanLabel+`"}}`, name)
+// vaultPodmanSecret is what podman has under an item's name.
+type vaultPodmanSecret struct {
+	found bool
+	// kind is the --type podman-sync registered it with, if it says
+	kind string
+}
+
+// vaultPodmanExisting looks up the podman secret of that name, refusing
+// one podman-sync didn't make unless force.
+func vaultPodmanExisting(ctx context.Context, name string, force bool) (vaultPodmanSecret, error) {
+	format := `{{index .Spec.Labels "` + vaultPodmanLabel + `"}}|{{index .Spec.Labels "` + vaultPodmanTypeLabel + `"}}`
+	out, err := vaultPodman(ctx, nil, "secret", "inspect", "--format", format, name)
 	if err != nil {
 		// podman says no such secret, or podman can't read it: create
 		// fails then too, saying why
-		return false, nil
+		return vaultPodmanSecret{}, nil
 	}
-	if strings.TrimSpace(string(out)) != name && !force {
-		return false, fmt.Errorf("podman already has a secret called %s that podman-sync didn't make: add --force to replace it", name)
+	owner, kind, _ := strings.Cut(strings.TrimSpace(string(out)), "|")
+	if owner != name {
+		if !force {
+			return vaultPodmanSecret{}, fmt.Errorf("podman already has a secret called %s that podman-sync didn't make: add --force to replace it", name)
+		}
+		return vaultPodmanSecret{found: true}, nil
 	}
-	return true, nil
+	if kind != "env" && kind != "mount" {
+		kind = ""
+	}
+	return vaultPodmanSecret{found: true, kind: kind}, nil
 }
 
 // vaultPodmanPick lists the items sel picks, without their values.
@@ -300,13 +336,54 @@ func vaultPodmanPick(ctx context.Context, endpoint model.Endpoint, sel model.Vau
 			}
 		}
 		if len(missing) > 0 {
-			return nil, fmt.Errorf("no vault item is called %s", strings.Join(missing, ", "))
+			return nil, vaultPodmanMissing(ctx, endpoint, sel, missing)
 		}
 	}
 	if len(items) == 0 {
 		return nil, errors.New("no vault items match")
 	}
+	for _, it := range items {
+		// The name goes into podman's secret name and the lookup command
+		if !model.ValidVaultName(it.Name) {
+			return nil, fmt.Errorf("the vault sent an item called %q, which isn't a vault name", it.Name)
+		}
+	}
 	return items, nil
+}
+
+// vaultPodmanMissing says why names weren't picked: no item has them, or
+// their items don't match --tags or --prefix.
+func vaultPodmanMissing(ctx context.Context, endpoint model.Endpoint, sel model.VaultSelection, missing []string) error {
+	var all []model.VaultItem
+	if len(sel.Tags) > 0 || sel.Prefix != "" {
+		var err error
+		if all, err = model.ListVault(ctx, endpoint, "", nil); err != nil {
+			return err
+		}
+	}
+	exists := make(map[string]bool, len(all))
+	for _, it := range all {
+		exists[it.Name] = true
+	}
+	var none, unmatched []string
+	for _, n := range missing {
+		if exists[n] {
+			unmatched = append(unmatched, n)
+		} else {
+			none = append(none, n)
+		}
+	}
+	if len(none) > 0 {
+		return fmt.Errorf("no vault item is called %s", strings.Join(none, ", "))
+	}
+	var pick []string
+	if len(sel.Tags) > 0 {
+		pick = append(pick, "--tags "+strings.Join(sel.Tags, ","))
+	}
+	if sel.Prefix != "" {
+		pick = append(pick, "--prefix "+sel.Prefix)
+	}
+	return fmt.Errorf("%s doesn't match %s: names, --tags and --prefix narrow each other", strings.Join(unmatched, ", "), strings.Join(pick, " and "))
 }
 
 // vaultPodmanValues reads the items' values for --store-values: what the

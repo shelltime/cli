@@ -167,12 +167,13 @@ podman run $(shelltime vault podman-sync --tags prod) my-image
 # --secret API_KEY,type=env,target=API_KEY --secret DB_URL,type=env,target=DB_URL
 
 # in a script, stop when the sync fails rather than start without secrets
-flags=$(shelltime vault podman-sync API_KEY DB_URL) || exit 1
-podman run $flags my-image
+# (bash and zsh: an array, since zsh doesn't split an unquoted $flags)
+flags=($(shelltime vault podman-sync API_KEY DB_URL)) || exit 1
+podman run "${flags[@]}" my-image
 ```
 
-- Picks are the same as `run` and `export`: names, `--tags` (items with every tag), `--prefix`, or `--all`. Syncing lists the items without reading a value; run it again after adding items. It replaces the podman secrets it made before (labelled `io.shelltime.vault`), and refuses one of the same name that it didn't make unless `--force`.
-- `--type env` (the default) sets an environment variable, looked up at every container start; `--type mount` mounts a file at `/run/secrets/NAME`, looked up when the container is created, with a binary file's bytes (as a variable, a binary file is its base64, as with `vault run`).
+- Picks are the same as `run` and `export`: names, `--tags` (items with every tag), `--prefix`, or `--all`. Syncing lists the items without reading a value; run it again after adding items. It replaces the podman secrets it made before (labelled `io.shelltime.vault`), and refuses one of the same name that it didn't make unless `--force`; every item is checked before any secret changes. Names, `--tags` and `--prefix` narrow each other.
+- `--type env` (the default) sets an environment variable, looked up at every container start; `--type mount` mounts a file at `/run/secrets/NAME`, looked up when the container is created, with a binary file's bytes (as a variable, a binary file is its base64, as with `vault run`). The type belongs to the podman secret, which has the item's name: syncing an item with the other type changes it for every container that uses it, and the sync says so.
 - Each lookup is a reveal in the access log, one per secret per container start, and counts toward the vault's 60 reads a minute: a container with many secrets restarting in a loop runs into it.
 - The lookup runs as the user who runs podman, without a terminal, with that user's stored token (`shelltime auth`): register the secrets as the same user that starts the containers. Root podman (`sudo podman`) reads root's `~/.shelltime`.
 - ShellTime and podman's secret store never hold the value, but podman itself puts it in the container's runtime files (its OCI config for an env secret, the mounted file for a mount secret) while the container exists; `--rm` or `podman rm` removes them.
