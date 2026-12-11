@@ -173,16 +173,10 @@ func commandVaultPodmanSync(c *cli.Context) error {
 	if err != nil {
 		return vaultFail(err)
 	}
-	var values map[string][]byte
-	if storeValues {
-		if values, err = vaultPodmanValues(c, items, kind); err != nil {
-			return vaultFail(err)
-		}
-	}
-
-	// Check every item against podman before changing any secret, so a
-	// refusal leaves podman as it was
+	// Check every item against podman before reading a value or changing
+	// a secret, so a refusal reveals nothing and leaves podman as it was
 	replace := make(map[string]bool, len(items))
+	var warnings []string
 	for _, it := range items {
 		existing, err := vaultPodmanExisting(ctx, it.Name, c.Bool("force"))
 		if err != nil {
@@ -190,12 +184,27 @@ func commandVaultPodmanSync(c *cli.Context) error {
 		}
 		replace[it.Name] = existing.found
 		if existing.kind != "" && existing.kind != kind {
-			color.Fprintf(vaultStderr, "<yellow>%s was registered as --type %s and is now --type %s: a --secret %s flag kept from before gets it the new way.</>\n",
-				it.Name, existing.kind, kind, vaultPodmanSecretFlag(it.Name, existing.kind))
+			warnings = append(warnings, fmt.Sprintf("%s was registered as --type %s and is now --type %s: a --secret %s flag kept from before gets it the new way.",
+				it.Name, existing.kind, kind, vaultPodmanSecretFlag(it.Name, existing.kind)))
 		}
 	}
 
+	var values map[string][]byte
+	if storeValues {
+		if values, err = vaultPodmanValues(c, items, kind); err != nil {
+			return vaultFail(err)
+		}
+	}
+
+	for _, w := range warnings {
+		color.Fprintf(vaultStderr, "<yellow>%s</>\n", w)
+	}
+
 	flags := make([]string, 0, 2*len(items))
+	// The secrets this run created, not replaced: removed again when a later
+	// one fails, since no flags are printed for them. A secret it replaced
+	// stays replaced; the next sync replaces it again.
+	var created []string
 	for _, it := range items {
 		args := []string{"secret", "create"}
 		var data []byte
@@ -216,7 +225,13 @@ func commandVaultPodmanSync(c *cli.Context) error {
 		}
 		args = append(args, it.Name, "-")
 		if _, err := vaultPodman(ctx, data, args...); err != nil {
+			for _, name := range created {
+				_, _ = vaultPodman(ctx, nil, "secret", "rm", name)
+			}
 			return vaultFail(fmt.Errorf("podman couldn't create the secret %s: %w", it.Name, err))
+		}
+		if !replace[it.Name] {
+			created = append(created, it.Name)
 		}
 		flags = append(flags, "--secret", vaultPodmanSecretFlag(it.Name, kind))
 	}

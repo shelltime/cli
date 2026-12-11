@@ -74,6 +74,9 @@ func setupFakePodman(t *testing.T) *fakePodman {
 			}
 			f.existing[name] = name + "|" + kind
 			return []byte("0123456789abcdef01234567\n"), nil
+		case args[0] == "secret" && args[1] == "rm":
+			delete(f.existing, args[2])
+			return []byte(args[2] + "\n"), nil
 		}
 		return nil, errors.New("unexpected podman call")
 	}
@@ -287,4 +290,34 @@ func TestVaultPodmanDriverOpts_QuoteTheName(t *testing.T) {
 	for _, o := range opts {
 		assert.Equal(t, 1, strings.Count(o, "="), o)
 	}
+}
+
+func TestVaultPodmanSync_RefusalRevealsNothing(t *testing.T) {
+	env := setupVaultTest(t, "", false, false)
+	f := setupFakePodman(t)
+	f.existing["API_KEY"] = "API_KEY|mount"
+	f.existing["APNS_KEY"] = "<no value>|<no value>"
+	err := runVault("podman-sync", "API_KEY", "APNS_KEY", "--store-values")
+	assert.ErrorIs(t, err, ErrVaultFailed)
+	for _, r := range env.requests {
+		assert.NotEqual(t, "/api/v1/vault-values", r.Path, "no value read for a sync that is refused")
+	}
+	assert.NotContains(t, env.stderr.String(), "was registered as", "no type warning for a sync that is refused")
+	assert.Empty(t, f.creates())
+}
+
+func TestVaultPodmanSync_FailureRemovesWhatItCreated(t *testing.T) {
+	setupVaultTest(t, "", false, false)
+	f := setupFakePodman(t)
+	f.failOn = "APNS_KEY"
+	assert.ErrorIs(t, runVault("podman-sync", "--all"), ErrVaultFailed)
+	_, ok := f.existing["API_KEY"]
+	assert.False(t, ok, "API_KEY, created by this run, is removed again")
+
+	setupVaultTest(t, "", false, false)
+	f = setupFakePodman(t)
+	f.existing["API_KEY"] = "API_KEY|env"
+	f.failOn = "APNS_KEY"
+	assert.ErrorIs(t, runVault("podman-sync", "--all"), ErrVaultFailed)
+	assert.Equal(t, "API_KEY|env", f.existing["API_KEY"], "a secret it replaced is kept")
 }
