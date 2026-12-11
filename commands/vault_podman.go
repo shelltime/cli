@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/gookit/color"
 	"github.com/malamtime/cli/model"
@@ -39,6 +40,10 @@ const vaultPodmanTypeLabel = "io.shelltime.vault.type"
 // refuses 512000 bytes and more).
 const vaultPodmanSecretMaxBytes = 512000
 
+// vaultPodmanTimeout bounds each podman run, so a podman that hangs (a
+// stuck podman machine) fails the sync instead of blocking it.
+const vaultPodmanTimeout = time.Minute
+
 // vaultPodman runs podman with args, feeding it stdin, and returns what it
 // printed. Tests replace it.
 var vaultPodman = func(ctx context.Context, stdin []byte, args ...string) ([]byte, error) {
@@ -46,6 +51,8 @@ var vaultPodman = func(ctx context.Context, stdin []byte, args ...string) ([]byt
 	if err != nil {
 		return nil, errors.New("podman isn't installed, or isn't on PATH")
 	}
+	ctx, cancel := context.WithTimeout(ctx, vaultPodmanTimeout)
+	defer cancel()
 	cmd := exec.CommandContext(ctx, path, args...)
 	if stdin != nil {
 		cmd.Stdin = bytes.NewReader(stdin)
@@ -53,6 +60,9 @@ var vaultPodman = func(ctx context.Context, stdin []byte, args ...string) ([]byt
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {
+		if ctx.Err() == context.DeadlineExceeded {
+			return stdout.Bytes(), fmt.Errorf("podman %s didn't answer in %s", strings.Join(args[:min(2, len(args))], " "), vaultPodmanTimeout)
+		}
 		if msg := strings.TrimSpace(stderr.String()); msg != "" {
 			return stdout.Bytes(), &vaultPodmanError{msg: msg, err: err}
 		}
@@ -196,10 +206,6 @@ func commandVaultPodmanSync(c *cli.Context) error {
 		}
 	}
 
-	for _, w := range warnings {
-		color.Fprintf(vaultStderr, "<yellow>%s</>\n", w)
-	}
-
 	flags := make([]string, 0, 2*len(items))
 	// The secrets this run created, not replaced: removed again when a later
 	// one fails, since no flags are printed for them. A secret it replaced
@@ -242,6 +248,9 @@ func commandVaultPodmanSync(c *cli.Context) error {
 	}
 	if storeValues {
 		how = "holding their values (kept by podman)"
+	}
+	for _, w := range warnings {
+		color.Fprintf(vaultStderr, "<yellow>%s</>\n", w)
 	}
 	noun := "podman secrets"
 	if len(items) == 1 {
@@ -303,9 +312,10 @@ func vaultPodmanExisting(ctx context.Context, name string, force bool) (vaultPod
 	format := `{{index .Spec.Labels "` + vaultPodmanLabel + `"}}|{{index .Spec.Labels "` + vaultPodmanTypeLabel + `"}}`
 	out, err := vaultPodman(ctx, nil, "secret", "inspect", "--format", format, name)
 	if err != nil {
-		// podman says no such secret, or podman can't read it: create
-		// fails then too, saying why
-		return vaultPodmanSecret{}, nil
+		if strings.Contains(err.Error(), "no such secret") {
+			return vaultPodmanSecret{}, nil
+		}
+		return vaultPodmanSecret{}, fmt.Errorf("podman couldn't look up the secret %s: %w", name, err)
 	}
 	owner, kind, _ := strings.Cut(strings.TrimSpace(string(out)), "|")
 	if owner != name {
@@ -457,6 +467,7 @@ func vaultItemNames(items []model.VaultItem) []string {
 func commandVaultPodmanLookup(c *cli.Context) error {
 	ctx, span := commandTracer.Start(c.Context, "vault-podman-lookup", trace.WithSpanKind(trace.SpanKindClient))
 	defer span.End()
+	c.Context = ctx
 	SetupLogger(os.ExpandEnv("$HOME/" + model.COMMAND_BASE_STORAGE_FOLDER))
 
 	rest, err := vaultArgs(c)

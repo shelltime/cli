@@ -321,3 +321,27 @@ func TestVaultPodmanSync_FailureRemovesWhatItCreated(t *testing.T) {
 	assert.ErrorIs(t, runVault("podman-sync", "--all"), ErrVaultFailed)
 	assert.Equal(t, "API_KEY|env", f.existing["API_KEY"], "a secret it replaced is kept")
 }
+
+func TestVaultPodmanSync_TypeWarningOnlyWhenItChanged(t *testing.T) {
+	env := setupVaultTest(t, "", false, false)
+	f := setupFakePodman(t)
+	f.existing["APNS_KEY"] = "APNS_KEY|env"
+	f.failOn = "APNS_KEY"
+	assert.ErrorIs(t, runVault("podman-sync", "APNS_KEY", "--type", "mount"), ErrVaultFailed)
+	assert.NotContains(t, env.stderr.String(), "was registered as", "nothing changed, so no warning")
+}
+
+func TestVaultPodmanSync_InspectFailureStops(t *testing.T) {
+	env := setupVaultTest(t, "", false, false)
+	f := setupFakePodman(t)
+	orig := vaultPodman
+	vaultPodman = func(ctx context.Context, stdin []byte, args ...string) ([]byte, error) {
+		if args[0] == "secret" && args[1] == "inspect" {
+			return nil, &vaultPodmanError{msg: "Error: cannot connect to Podman", err: errors.New("exit status 125")}
+		}
+		return orig(ctx, stdin, args...)
+	}
+	assert.ErrorIs(t, runVault("podman-sync", "API_KEY"), ErrVaultFailed)
+	assert.Contains(t, env.stderr.String(), "podman couldn't look up the secret API_KEY: Error: cannot connect to Podman")
+	assert.Empty(t, f.creates())
+}
