@@ -12,10 +12,11 @@ import (
 // HookEventShellCommand is the --event value for a shell command a cloud agent ran in its VM
 // with no hook to see it. An Antigravity remote agent (antigravity.google.com/remote) runs
 // outside its VM: it sends each command in through a launcher as `bash -l -c <command>`, with
-// JULES_SESSION_ID naming the conversation, and runs no hook there, neither the repository's
-// .agents/hooks.json nor ~/.gemini/config/hooks.json. The login shell reports the command
-// itself instead (the profile script cloud.bash installs), and it reads like one of the
-// agent's own shell tool calls.
+// JULES_SESSION_ID set, and runs no hook there, neither the repository's .agents/hooks.json nor
+// ~/.gemini/config/hooks.json. The login shell reports the command itself instead (the profile
+// script cloud.bash installs), and it reads like one of the agent's own shell tool calls.
+// JULES_SESSION_ID is the launcher's id of that one command, new for every command, not the
+// conversation's: the caller names the session (the VM's, model.AntigravityRemoteSessionID).
 const HookEventShellCommand = "ShellCommand"
 
 // AntigravityShellTool is the tool Antigravity runs shell commands with.
@@ -25,13 +26,19 @@ var (
 	// ErrShellCommandAgent is returned for a shell command of an agent other than Antigravity:
 	// the others run their hooks in their cloud VMs.
 	ErrShellCommandAgent = errors.New("shell commands are recorded for Antigravity only")
-	// ErrNoSessionID is returned for a shell command without the conversation it belongs to.
+	// ErrNoSessionID is returned for a shell command without the launcher's id
+	// (JULES_SESSION_ID), which is what shows a remote agent ran it.
 	ErrNoSessionID = errors.New("no session id")
 )
 
 // ShellCommand is one command a cloud agent ran, as its login shell saw it.
 type ShellCommand struct {
-	// SessionID is the agent's conversation, JULES_SESSION_ID in an Antigravity remote VM.
+	// CommandID is the id the agent's launcher gave this one command: JULES_SESSION_ID in an
+	// Antigravity remote VM, new for every command. It is kept as metadata.jules_session_id.
+	CommandID string
+	// SessionID is the session the command is recorded under: the conversation's, which in an
+	// Antigravity remote VM is the VM's (model.AntigravityRemoteSessionID). Empty records it
+	// under CommandID.
 	SessionID string
 	Command   string
 	// Workspace is the directory the command ended in.
@@ -42,8 +49,12 @@ type ShellCommand struct {
 	DurationMs int64
 }
 
-// maxShellWorkspaceBytes caps the folder in the tool input: a path is never longer on Linux.
-const maxShellWorkspaceBytes = 4096
+const (
+	// maxShellWorkspaceBytes caps the folder in the tool input: a path is never longer on Linux.
+	maxShellWorkspaceBytes = 4096
+	// maxShellCommandIDBytes caps the launcher's id in the metadata: it is a UUID.
+	maxShellCommandIDBytes = 256
+)
 
 // IsShellCommandEvent reports whether an --event value names HookEventShellCommand.
 func IsShellCommandEvent(event string) bool {
@@ -64,9 +75,13 @@ func NormalizeShellCommand(agent string, cmd ShellCommand, now time.Time, getenv
 	if getenv == nil {
 		getenv = func(string) string { return "" }
 	}
+	commandID := strings.TrimSpace(cmd.CommandID)
+	if commandID == "" {
+		return Event{}, ErrNoSessionID
+	}
 	sessionID := strings.TrimSpace(cmd.SessionID)
 	if sessionID == "" {
-		return Event{}, ErrNoSessionID
+		sessionID = commandID
 	}
 	command := strings.TrimSpace(cmd.Command)
 	if command == "" {
@@ -111,6 +126,7 @@ func NormalizeShellCommand(agent string, cmd ShellCommand, now time.Time, getenv
 	}
 	ev.SetMetadata("exit_code", int64(cmd.ExitCode))
 	ev.SetMetadata("source", "login_shell")
+	ev.SetMetadata("jules_session_id", capText(commandID, maxShellCommandIDBytes))
 	ev.Cloud = cloudSignal(canonical, payload{}, getenv)
 	capEvent(&ev)
 	return ev, nil

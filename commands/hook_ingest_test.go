@@ -697,7 +697,8 @@ func TestHookIngest_ShellCommandWithoutDaemonSavesEvent(t *testing.T) {
 	require.Len(t, events, 1)
 	ev := events[0]
 	assert.Equal(t, agenthook.AgentAntigravity, ev.Agent)
-	assert.Equal(t, "f35305b9", ev.SessionID)
+	assert.Equal(t, vmSession(t), ev.SessionID, "the VM's session: --session is the launcher's id of this one command")
+	assert.Equal(t, "f35305b9", ev.Metadata["jules_session_id"])
 	assert.Equal(t, agenthook.HookEventShellCommand, ev.HookEventName)
 	assert.Equal(t, agenthook.EventToolFailure, ev.EventType)
 	assert.Equal(t, "exit status 1", ev.Error)
@@ -724,7 +725,8 @@ func TestHookIngest_ShellCommandSendsToDaemon(t *testing.T) {
 		require.NoError(t, err)
 		var ev agenthook.Event
 		require.NoError(t, json.Unmarshal(raw, &ev))
-		assert.Equal(t, "s1", ev.SessionID)
+		assert.Equal(t, vmSession(t), ev.SessionID)
+		assert.Equal(t, "s1", ev.Metadata["jules_session_id"])
 		assert.Equal(t, agenthook.EventToolUse, ev.EventType)
 		assert.Equal(t, "ls -la", ev.Command)
 		assert.Zero(t, ev.DurationMs, "no --duration-ms, no duration")
@@ -768,6 +770,24 @@ func TestHookIngest_HidesVaultValues(t *testing.T) {
 	assert.NotContains(t, string(data), "S3CR3T")
 }
 
+// The launcher gives every command a JULES_SESSION_ID of its own: the commands of a VM, the
+// conversation's, are one session
+func TestHookIngest_ShellCommandsOfAVMShareASession(t *testing.T) {
+	h := setupHookIngest(t, strings.NewReader("ls"))
+	h.config.On("ReadConfigFile", mock.Anything).Return(model.ShellTimeConfig{}, nil)
+	h.run(t, "--agent", "agy", "--event", "ShellCommand", "--session", "99f290bd-dea3-48cd-8103-8d75d331310d")
+	hookIngestStdin = strings.NewReader("pwd")
+	h.run(t, "--agent", "agy", "--event", "ShellCommand", "--session", "b2249bed-328c-4563-b7c4-082e8e915012")
+
+	events := pendingHookEvents(t)
+	require.Len(t, events, 2)
+	assert.Equal(t, events[0].SessionID, events[1].SessionID)
+	assert.Equal(t, vmSession(t), events[0].SessionID)
+	assert.Equal(t, "99f290bd-dea3-48cd-8103-8d75d331310d", events[0].Metadata["jules_session_id"])
+	assert.Equal(t, "b2249bed-328c-4563-b7c4-082e8e915012", events[1].Metadata["jules_session_id"])
+	assert.FileExists(t, filepath.Join(h.home, model.COMMAND_BASE_STORAGE_FOLDER, "agy-remote-session"))
+}
+
 func TestHookIngest_ShellCommandRecordsNothingWithoutASession(t *testing.T) {
 	h := setupHookIngest(t, strings.NewReader("ls"))
 
@@ -775,6 +795,26 @@ func TestHookIngest_ShellCommandRecordsNothingWithoutASession(t *testing.T) {
 
 	assert.Empty(t, h.stdout.String())
 	assert.Empty(t, pendingHookEvents(t))
+	assert.NoFileExists(t, filepath.Join(h.home, model.COMMAND_BASE_STORAGE_FOLDER, "agy-remote-session"),
+		"no remote agent ran it: no session made")
+}
+
+func TestHookIngest_ShellCommandOfAnotherAgentRecordsNothing(t *testing.T) {
+	h := setupHookIngest(t, strings.NewReader("ls"))
+
+	h.run(t, "--agent", "cursor", "--event", "ShellCommand", "--session", "s1")
+
+	assert.Empty(t, h.stdout.String())
+	assert.Empty(t, pendingHookEvents(t))
+	assert.NoFileExists(t, filepath.Join(h.home, model.COMMAND_BASE_STORAGE_FOLDER, "agy-remote-session"))
+}
+
+// vmSession is the session the VM's commands are recorded under.
+func vmSession(t *testing.T) string {
+	t.Helper()
+	id, err := model.AntigravityRemoteSessionID()
+	require.NoError(t, err)
+	return id
 }
 
 func TestHookIngest_ShellCommandWithBadFlagsRecordsNothing(t *testing.T) {

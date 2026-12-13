@@ -46,8 +46,10 @@ var (
 //
 // With --event ShellCommand it records a command an Antigravity remote agent ran instead: that
 // agent runs outside its VM and no hook there, so cloud.bash's login profile reports each
-// command (stdin) with --session, --exit-code and --duration-ms. Nothing is written to stdout
-// then, since no agent waits for a reply.
+// command (stdin) with --session (the launcher's JULES_SESSION_ID, new for every command),
+// --exit-code and --duration-ms. The command is recorded under the VM's session, the
+// conversation's (model.AntigravityRemoteSessionID). Nothing is written to stdout then, since
+// no agent waits for a reply.
 var HookIngestCommand = &cli.Command{
 	Name:     "hook-ingest",
 	Usage:    "record a Cursor or Antigravity hook event (run by the agent's hooks)",
@@ -57,14 +59,14 @@ var HookIngestCommand = &cli.Command{
 		&cli.StringFlag{Name: "agent", Usage: "the agent that runs the hook: cursor, or agy (antigravity)"},
 		&cli.StringFlag{Name: "event", Usage: "the hook event"},
 		&cli.BoolFlag{Name: "project", Usage: "run from a project's hook file (cursor/agy install)"},
-		&cli.StringFlag{Name: "session", Usage: "with --event ShellCommand: the conversation the command belongs to"},
+		&cli.StringFlag{Name: "session", Usage: "with --event ShellCommand: the launcher's id of the command (JULES_SESSION_ID)"},
 		&cli.IntFlag{Name: "exit-code", Usage: "with --event ShellCommand: the command's exit status"},
 		&cli.Int64Flag{Name: "duration-ms", Value: -1, Usage: "with --event ShellCommand: how long the command ran"},
 	},
 	Action: func(c *cli.Context) error {
 		if agenthook.IsShellCommandEvent(c.String("event")) {
 			runShellCommandIngest(c.Context, c.String("agent"), agenthook.ShellCommand{
-				SessionID:  c.String("session"),
+				CommandID:  c.String("session"),
 				ExitCode:   c.Int("exit-code"),
 				DurationMs: c.Int64("duration-ms"),
 			})
@@ -149,7 +151,8 @@ func runHookIngest(ctx context.Context, agent, event string, project bool) {
 
 // runShellCommandIngest records a command a cloud agent's login shell ran (--event
 // ShellCommand): the command is stdin, the folder it ended in this process's working directory,
-// the rest comes from the flags. It writes nothing to stdout, and a panic is only logged.
+// the session the VM's, the rest comes from the flags. It writes nothing to stdout, and a panic
+// is only logged.
 func runShellCommandIngest(ctx context.Context, agent string, cmd agenthook.ShellCommand) {
 	if ctx == nil {
 		ctx = context.Background()
@@ -175,6 +178,7 @@ func runShellCommandIngest(ctx context.Context, agent string, cmd agenthook.Shel
 	}
 	cmd.Command = string(stdin)
 	cmd.Workspace, _ = hookIngestGetwd()
+	cmd.SessionID = antigravityRemoteSession(agent, cmd.CommandID)
 
 	ev, err := agenthook.NormalizeShellCommand(agent, cmd, hookIngestNow(), hookIngestGetenv)
 	if err != nil {
@@ -182,6 +186,23 @@ func runShellCommandIngest(ctx context.Context, agent string, cmd agenthook.Shel
 		return
 	}
 	recordHookEvent(ctx, ev)
+}
+
+// antigravityRemoteSession returns the session an Antigravity remote agent's command is recorded
+// under: the VM's, which is the conversation's, since the launcher's id (commandID) is new for
+// every command. It returns "" for any other agent or without a launcher's id, which
+// NormalizeShellCommand refuses, and when the VM's can't be had, which records the command under
+// its own id.
+func antigravityRemoteSession(agent, commandID string) string {
+	if canonical, ok := agenthook.ParseAgent(agent); !ok || canonical != agenthook.AgentAntigravity || strings.TrimSpace(commandID) == "" {
+		return ""
+	}
+	id, err := model.AntigravityRemoteSessionID()
+	if err != nil {
+		slog.Warn("hook-ingest: no session for this VM, recording the command under its own id", slog.Any("err", err))
+		return ""
+	}
+	return id
 }
 
 // recordHookEvent hands ev to the daemon, or without one keeps it in the pending file the

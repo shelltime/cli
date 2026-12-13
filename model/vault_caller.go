@@ -238,6 +238,11 @@ func detectVaultAgent(getenv func(string) string, procs []string) (agent, sessio
 	case getenv("GEMINI_CLI") != "":
 		return "gemini_cli", ""
 	case getenv("JULES_SESSION_ID") != "":
+		// An Antigravity remote agent's launcher gives every command a new JULES_SESSION_ID:
+		// the conversation's session is the VM's, the one its commands are recorded under
+		if id, err := AntigravityRemoteSessionID(); err == nil {
+			return "antigravity", id
+		}
 		return "antigravity", getenv("JULES_SESSION_ID")
 	case getenv("OPENCODE") != "":
 		return "opencode", ""
