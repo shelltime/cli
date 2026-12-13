@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.1.102](https://github.com/shelltime/cli/compare/v0.1.101...v0.1.102) (2026-12-13)
+
+
+### Features
+
+* **vault:** podman-sync registers vault items as podman secrets ([#374](https://github.com/shelltime/cli/issues/374)) ([296bf3b](https://github.com/shelltime/cli/commit/296bf3becfb9684f9a032130ef169114ab1ffd02))
+
+
+### Bug Fixes
+
+* **agenthook:** record an Antigravity remote conversation's commands as one session ([#376](https://github.com/shelltime/cli/issues/376)) ([696d58f](https://github.com/shelltime/cli/commit/696d58f37fc8f573df692e8934ba1dbc22adf194))
+
 ## [0.1.101](https://github.com/shelltime/cli/compare/v0.1.100...v0.1.101) (2026-12-10)
 
 
