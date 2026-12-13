@@ -75,6 +75,11 @@ func TestCollectVaultCaller(t *testing.T) {
 }
 
 func TestDetectVaultAgent(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	// An Antigravity remote agent's session is the VM's, not the launcher's id of one command
+	vmSession, err := AntigravityRemoteSessionID()
+	require.NoError(t, err)
+
 	cases := []struct {
 		name    string
 		env     map[string]string
@@ -87,7 +92,7 @@ func TestDetectVaultAgent(t *testing.T) {
 		{"codex", map[string]string{"CODEX_SANDBOX": "seatbelt", "CODEX_THREAD_ID": "t-9"}, nil, "codex", "t-9"},
 		{"cursor agent", map[string]string{"CURSOR_AGENT": "1"}, nil, "cursor", ""},
 		{"gemini", map[string]string{"GEMINI_CLI": "1"}, nil, "gemini_cli", ""},
-		{"antigravity remote", map[string]string{"JULES_SESSION_ID": "j-1"}, nil, "antigravity", "j-1"},
+		{"antigravity remote", map[string]string{"JULES_SESSION_ID": "j-1"}, nil, "antigravity", vmSession},
 		{"by process", nil, []string{"zsh", "codex", "bash"}, "codex", ""},
 		{"the nearest agent", nil, []string{"claude", "zsh", "aider"}, "aider", ""},
 		{"AI_AGENT convention", map[string]string{"AI_AGENT": "Some-Agent_1-2_agent"}, []string{"zsh"}, "some_agent", ""},

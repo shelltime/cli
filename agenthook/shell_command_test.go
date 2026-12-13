@@ -11,7 +11,8 @@ import (
 
 func TestNormalizeShellCommand(t *testing.T) {
 	ev, err := NormalizeShellCommand("agy", ShellCommand{
-		SessionID:  " f35305b9-fb6a-4f61-987f-f733f1dc4ee9 ",
+		CommandID:  " f35305b9-fb6a-4f61-987f-f733f1dc4ee9 ",
+		SessionID:  " 0c6f2b1e-6a3d-4e47-9a51-2d1b7c4f8e90 ",
 		Command:    "cd ~/server && go test ./...\n",
 		Workspace:  "/home/antigravity/server",
 		DurationMs: 1520,
@@ -20,7 +21,7 @@ func TestNormalizeShellCommand(t *testing.T) {
 
 	assert.Regexp(t, `^[0-9a-f]{32}$`, ev.ID)
 	assert.Equal(t, AgentAntigravity, ev.Agent)
-	assert.Equal(t, "f35305b9-fb6a-4f61-987f-f733f1dc4ee9", ev.SessionID)
+	assert.Equal(t, "0c6f2b1e-6a3d-4e47-9a51-2d1b7c4f8e90", ev.SessionID, "the VM's session, not the command's")
 	assert.Equal(t, HookEventShellCommand, ev.HookEventName)
 	assert.Equal(t, testNow.UTC().Format("2006-01-02T15:04:05.999999999Z07:00"), ev.Timestamp)
 	assert.Equal(t, EventToolUse, ev.EventType)
@@ -33,11 +34,20 @@ func TestNormalizeShellCommand(t *testing.T) {
 	assert.Equal(t, int64(1520), ev.DurationMs)
 	assert.Equal(t, int64(0), ev.Metadata["exit_code"])
 	assert.Equal(t, "login_shell", ev.Metadata["source"])
+	assert.Equal(t, "f35305b9-fb6a-4f61-987f-f733f1dc4ee9", ev.Metadata["jules_session_id"])
 	assert.Empty(t, ev.Cloud, "the test process isn't the OS user antigravity")
 }
 
+// Without the VM's session the command is recorded under the launcher's id
+func TestNormalizeShellCommand_SessionDefaultsToTheCommand(t *testing.T) {
+	ev, err := NormalizeShellCommand("agy", ShellCommand{CommandID: "j-1", Command: "ls"}, testNow, nil)
+	require.NoError(t, err)
+	assert.Equal(t, "j-1", ev.SessionID)
+	assert.Equal(t, "j-1", ev.Metadata["jules_session_id"])
+}
+
 func TestNormalizeShellCommand_NonZeroExitFails(t *testing.T) {
-	ev, err := NormalizeShellCommand("antigravity", ShellCommand{SessionID: "s1", Command: "false", ExitCode: 2, DurationMs: -1}, testNow, nil)
+	ev, err := NormalizeShellCommand("antigravity", ShellCommand{CommandID: "s1", Command: "false", ExitCode: 2, DurationMs: -1}, testNow, nil)
 	require.NoError(t, err)
 
 	assert.Equal(t, EventToolFailure, ev.EventType)
@@ -50,7 +60,7 @@ func TestNormalizeShellCommand_NonZeroExitFails(t *testing.T) {
 }
 
 func TestNormalizeShellCommand_Cloud(t *testing.T) {
-	cmd := ShellCommand{SessionID: "s1", Command: "ls"}
+	cmd := ShellCommand{CommandID: "s1", Command: "ls"}
 
 	asOSUser(t, "antigravity")
 	ev, err := NormalizeShellCommand("agy", cmd, testNow, nil)
@@ -74,10 +84,10 @@ func TestNormalizeShellCommand_Refused(t *testing.T) {
 		cmd   ShellCommand
 		err   error
 	}{
-		{"unknown agent", "vim", ShellCommand{SessionID: "s1", Command: "ls"}, ErrUnknownAgent},
-		{"Cursor runs its hooks in its cloud VMs", "cursor", ShellCommand{SessionID: "s1", Command: "ls"}, ErrShellCommandAgent},
-		{"no session", "agy", ShellCommand{SessionID: "  ", Command: "ls"}, ErrNoSessionID},
-		{"no command", "agy", ShellCommand{SessionID: "s1", Command: " \n"}, ErrEmptyPayload},
+		{"unknown agent", "vim", ShellCommand{CommandID: "s1", Command: "ls"}, ErrUnknownAgent},
+		{"Cursor runs its hooks in its cloud VMs", "cursor", ShellCommand{CommandID: "s1", Command: "ls"}, ErrShellCommandAgent},
+		{"no launcher's id", "agy", ShellCommand{CommandID: "  ", SessionID: "vm-1", Command: "ls"}, ErrNoSessionID},
+		{"no command", "agy", ShellCommand{CommandID: "s1", Command: " \n"}, ErrEmptyPayload},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -89,7 +99,7 @@ func TestNormalizeShellCommand_Refused(t *testing.T) {
 
 func TestNormalizeShellCommand_CapsText(t *testing.T) {
 	long := strings.Repeat("é", MaxTextBytes)
-	ev, err := NormalizeShellCommand("agy", ShellCommand{SessionID: "s1", Command: "echo " + long}, testNow, nil)
+	ev, err := NormalizeShellCommand("agy", ShellCommand{CommandID: "s1", Command: "echo " + long}, testNow, nil)
 	require.NoError(t, err)
 
 	assert.LessOrEqual(t, len(ev.Command), MaxTextBytes)
@@ -99,7 +109,7 @@ func TestNormalizeShellCommand_CapsText(t *testing.T) {
 
 	// Escaping makes the input up to six times the command
 	escaped := strings.Repeat("\x01\"", MaxTextBytes/2)
-	ev, err = NormalizeShellCommand("agy", ShellCommand{SessionID: "s1", Command: "echo " + escaped, Workspace: "/" + strings.Repeat("w", 10_000)}, testNow, nil)
+	ev, err = NormalizeShellCommand("agy", ShellCommand{CommandID: "s1", Command: "echo " + escaped, Workspace: "/" + strings.Repeat("w", 10_000)}, testNow, nil)
 	require.NoError(t, err)
 	assert.LessOrEqual(t, len(ev.ToolInput), MaxTextBytes)
 	assert.True(t, json.Valid([]byte(ev.ToolInput)))
@@ -112,7 +122,7 @@ func TestNormalizeShellCommand_CapsText(t *testing.T) {
 
 func TestNormalizeShellCommand_InputIsJSON(t *testing.T) {
 	command := "printf '%s\\n' \"a\tb\" | jq -r '.x' # <tag> \x01"
-	ev, err := NormalizeShellCommand("agy", ShellCommand{SessionID: "s1", Command: command, Workspace: "file:///repo"}, testNow, nil)
+	ev, err := NormalizeShellCommand("agy", ShellCommand{CommandID: "s1", Command: command, Workspace: "file:///repo"}, testNow, nil)
 	require.NoError(t, err)
 
 	var args map[string]string
