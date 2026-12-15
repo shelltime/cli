@@ -96,11 +96,15 @@ func (t *trackFlushTimer) armLocked(d time.Duration, replace bool) {
 // retry arms the timer after a failed upload: the flush interval, doubled with every
 // failure in a row up to maxTrackFlushRetryDelay, so a daemon offline for hours tries a
 // few times an hour. It replaces a timer due sooner, which was set for the commands
-// before the failure and would hit the server again before the backoff. No interval
-// (count only) means no retry, as before the timer.
+// before the failure and would hit the server again before the backoff. Count only
+// (no interval) still retries, from model.DefaultFlushInterval: the failure is acked,
+// so nothing else would send the batch before the next command.
 func (t *trackFlushTimer) retry(interval time.Duration) {
-	if t == nil || interval <= 0 {
+	if t == nil {
 		return
+	}
+	if interval <= 0 {
+		interval = model.DefaultFlushInterval
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()

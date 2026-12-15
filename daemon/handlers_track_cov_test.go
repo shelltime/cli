@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -244,6 +245,15 @@ func TestX3TrackPost_NoTokenLeavesCursor(t *testing.T) {
 // successful send: the message is acked (a nack would save the post again) and
 // the flush timer sends the batch again later.
 func TestX3TrackPost_SetCursorError(t *testing.T) {
+	// A negative interval (count only) still retries: the failure is acked
+	for _, interval := range []int{0, -1} {
+		t.Run(fmt.Sprintf("flushInterval %d", interval), func(t *testing.T) {
+			x3TrackSetCursorError(t, interval)
+		})
+	}
+}
+
+func x3TrackSetCursorError(t *testing.T, interval int) {
 	x3SwapTrackGlobals(t)
 	flusher := withTrackFlusher(t, newRecordingPublisher())
 
@@ -256,7 +266,7 @@ func TestX3TrackPost_SetCursorError(t *testing.T) {
 	commandStore = store
 	mc := model.NewMockConfigService(t)
 	mc.On("ReadConfigFile", mock.Anything).Return(model.ShellTimeConfig{
-		Token: "t", APIEndpoint: srv.URL, FlushCount: 1,
+		Token: "t", APIEndpoint: srv.URL, FlushCount: 1, FlushInterval: interval,
 	}, nil)
 	stConfig = mc
 

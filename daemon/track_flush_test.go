@@ -442,11 +442,44 @@ func TestTrackFlushTimer_RetryBackoff(t *testing.T) {
 	due, _ = flusher.armed()
 	assert.WithinDuration(t, before.Add(30*time.Second), due, time.Second)
 
-	// Count only: no timer
+	// Count only still retries, from the default interval
 	flusher.disarm()
-	flusher.retry(0)
-	_, armed := flusher.armed()
-	assert.False(t, armed)
+	before = time.Now()
+	flusher.retry(-time.Second)
+	due, armed := flusher.armed()
+	require.True(t, armed)
+	assert.WithinDuration(t, before.Add(model.DefaultFlushInterval), due, time.Second)
+}
+
+// A failure is acked, so with count only (flushInterval < 0) the timer is still what
+// sends the batch again: nothing else would before the next command.
+func TestTrackFlush_CountOnlyFailuresAreRetried(t *testing.T) {
+	t.Run("failed upload", func(t *testing.T) {
+		server, uploads := failingServer(t)
+		store := &fakeCommandStore{cursor: time.Now().Add(-time.Hour)}
+		withTrackHandlers(t, store, model.ShellTimeConfig{Token: "t", APIEndpoint: server.URL, FlushCount: 1, FlushInterval: -1})
+		flusher := withTrackFlusher(t, newRecordingPublisher())
+		pendingCommand(t, store, "ls", time.Now().Add(-time.Minute))
+
+		start := time.Now()
+		require.NoError(t, handlePubSubTrackFlush(context.Background()))
+		require.Equal(t, int32(1), uploads.Load())
+		due, armed := flusher.armed()
+		require.True(t, armed)
+		assert.WithinDuration(t, start.Add(model.DefaultFlushInterval), due, 2*time.Second)
+	})
+	t.Run("store read error", func(t *testing.T) {
+		store := &fakeCommandStore{cursor: time.Now().Add(-time.Hour), readErr: errors.New("store busy")}
+		withTrackHandlers(t, store, model.ShellTimeConfig{Token: "t", FlushCount: 10, FlushInterval: -1})
+		flusher := withTrackFlusher(t, newRecordingPublisher())
+		pendingCommand(t, store, "ls", time.Now().Add(-time.Minute))
+
+		start := time.Now()
+		require.NoError(t, handlePubSubTrackFlush(context.Background()))
+		due, armed := flusher.armed()
+		require.True(t, armed)
+		assert.WithinDuration(t, start.Add(model.DefaultFlushInterval), due, 2*time.Second)
+	})
 }
 
 // The daemon starts by looking at the store, so commands an earlier daemon left pending

@@ -108,9 +108,9 @@ ticking while nothing is pending), which publishes a `track_flush` message to th
 same single processor as the posts and goes by the same `ShouldFlush` (one that isn't due arms the timer again). It
 is also armed 5 s after start, for what an earlier daemon left pending; for the interval while there is no token, so
 commands typed before signing in go soon after it (being signed out is no failure); and after a failed upload, a store
-or config that can't be read, or a cursor that can't be written (the server drops resent commands) (`retry`: the interval, doubled per failure in a row, at most 30 min, replacing a sooner
-timer). A successful upload disarms it. The socket never takes
-`track_flush`. The CLI's own sync (`trySyncLocalToServer`, no daemon) uses the same rule, checked at the next command.
+or config that can't be read, or a cursor that can't be written (the server drops resent commands) (`retry`: the
+interval, 30 s when it is negative, doubled per failure in a row, at most 30 min, replacing a sooner timer). A
+successful upload disarms it. The socket never takes `track_flush`. The CLI's own sync (`trySyncLocalToServer`, no daemon) uses the same rule, checked at the next command.
 
 Optional daemon services (feature-gated via config):
 - **CCInfoTimerService**: Lazy-fetch background timer for Claude Code statusline data (cost, quota, git info), plus an always-on Anthropic usage sync (10-min interval, only while a `claude` process is running) that pushes quota to `/api/v1/anthropic-usage` without needing statusline activity
