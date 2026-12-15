@@ -106,7 +106,9 @@ func ShouldLog(err error) bool {
 }
 
 // hookUsageError is the OnUsageError of a command the shell hooks run: a flag it doesn't
-// know is logged, never printed, and exits 0, like any failure of a hook command.
+// know is neither printed nor logged (the logger isn't set up before an action runs, so
+// a log line would land on stderr at every prompt), and it exits 0, like any failure of
+// a hook command. A hook script newer than the binary is fixed by `shelltime hooks install`.
 func hookUsageError(_ *cli.Context, err error, _ bool) error {
 	return hookError{usageError{err}}
 }
