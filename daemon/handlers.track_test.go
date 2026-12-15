@@ -376,3 +376,31 @@ func (s *TrackHandlerTestSuite) TestTrackRunSyncFailureKeepsTheCommandOnce() {
 	assert.Len(s.T(), store.post, 1)
 	assert.Equal(s.T(), 0, store.pruneCalls)
 }
+
+// Entries of messages the subscriber gave up on expire, and a full map loses only its
+// oldest entry, never one of a message still being retried.
+func TestRunPresSavedEvictsOnlyTheStale(t *testing.T) {
+	runPresMu.Lock()
+	prev := runPresSaved
+	runPresSaved = map[string]time.Time{"abandoned": time.Now().Add(-2 * runPreSavedTTL)}
+	runPresMu.Unlock()
+	t.Cleanup(func() {
+		runPresMu.Lock()
+		runPresSaved = prev
+		runPresMu.Unlock()
+	})
+
+	setRunPreSaved("retrying", true)
+	assert.False(t, runPreSaved("abandoned"))
+	assert.True(t, runPreSaved("retrying"))
+
+	for i := range maxRunPresSaved {
+		setRunPreSaved(strconv.Itoa(i), true)
+	}
+	assert.False(t, runPreSaved("retrying"), "the oldest goes once the map is full")
+	assert.True(t, runPreSaved("0"))
+	assert.True(t, runPreSaved(strconv.Itoa(maxRunPresSaved-1)))
+	runPresMu.Lock()
+	assert.Len(t, runPresSaved, maxRunPresSaved)
+	runPresMu.Unlock()
+}

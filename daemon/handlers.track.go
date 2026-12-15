@@ -66,16 +66,23 @@ func handlePubSubTrackPre(ctx context.Context, payload interface{}) error {
 }
 
 // runPresSaved names the track_run messages whose pre is stored but whose post
-// isn't yet. A failed post save nacks the message, and its redelivery must not
-// store the pre a second time. Only SocketTopicProcessor's goroutine handles
-// messages, but the lock keeps that an assumption nobody has to check.
+// isn't yet, with when the pre was stored. A failed post save nacks the message,
+// and its redelivery must not store the pre a second time. Only
+// SocketTopicProcessor's goroutine handles messages, but the lock keeps that an
+// assumption nobody has to check.
 var (
 	runPresMu    sync.Mutex
-	runPresSaved = map[string]struct{}{}
+	runPresSaved = map[string]time.Time{}
 )
 
-// maxRunPresSaved bounds runPresSaved: an entry stays only while its message is
-// being retried, or for good when the subscriber gave up on it.
+// runPreSavedTTL is how long an entry is kept. The subscriber redelivers a nacked
+// message a few times within a second (see sendMessageToSubscriber), then gives up
+// on it, whose entry nothing else removes.
+const runPreSavedTTL = time.Minute
+
+// maxRunPresSaved bounds runPresSaved even when that many posts fail within a TTL:
+// past it the oldest entry goes, never one of a message still being retried
+// unless that many are.
 const maxRunPresSaved = 256
 
 func runPreSaved(id string) bool {
@@ -92,10 +99,19 @@ func setRunPreSaved(id string, saved bool) {
 		delete(runPresSaved, id)
 		return
 	}
-	if len(runPresSaved) >= maxRunPresSaved {
-		clear(runPresSaved)
+	now := time.Now()
+	var oldest string
+	for k, at := range runPresSaved {
+		if now.Sub(at) > runPreSavedTTL {
+			delete(runPresSaved, k)
+		} else if oldest == "" || at.Before(runPresSaved[oldest]) {
+			oldest = k
+		}
 	}
-	runPresSaved[id] = struct{}{}
+	if len(runPresSaved) >= maxRunPresSaved {
+		delete(runPresSaved, oldest)
+	}
+	runPresSaved[id] = now
 }
 
 // handlePubSubTrackRun persists a finished command, its pre and then its post,
