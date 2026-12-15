@@ -40,7 +40,10 @@ var GCCommand *cli.Command = &cli.Command{
 			Usage:       "skip log file creation",
 		},
 	},
-	Action: commandGC,
+	Action: hookAction(commandGC),
+	// The hooks run gc at every shell start: a flag this binary doesn't know (a hook
+	// script newer than it) must not fail the shell either
+	OnUsageError: hookUsageError,
 }
 
 // cleanCommandFiles compacts the txt command store: synced post commands and the pre

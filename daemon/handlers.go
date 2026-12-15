@@ -29,6 +29,8 @@ func SocketTopicProcessor(messages <-chan *message.Message) {
 			err = handlePubSubTrackPost(ctx, socketMsg.Payload)
 		case SocketMessageTypeTrackFlush:
 			err = handlePubSubTrackFlush(ctx)
+		case SocketMessageTypeTrackRun:
+			err = handlePubSubTrackRun(ctx, socketMsg.Payload)
 		case SocketMessageTypeHeartbeat:
 			err = handlePubSubHeartbeat(ctx, socketMsg.Payload)
 		default:

@@ -260,14 +260,7 @@ func commandVaultRun(c *cli.Context) error {
 	if !errors.As(err, &exitErr) {
 		return vaultFail(err)
 	}
-	code := exitErr.ExitCode()
-	if ws, ok := exitErr.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
-		code = 128 + int(ws.Signal())
-	}
-	if code <= 0 {
-		code = 1
-	}
-	return &VaultRunExitError{Code: code}
+	return &VaultRunExitError{Code: ranCommandExit(exitErr)}
 }
 
 // vaultRunEnv is the command's environment: the shell's, without the names

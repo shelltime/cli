@@ -3,8 +3,10 @@ package daemon
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"testing"
 	"time"
 
@@ -25,6 +27,10 @@ type fakeCommandStore struct {
 	cursorSetCalls int
 	pruneCalls     int
 
+	// savePostErrs fail the next SavePost calls, one each; setCursorErr every SetCursor
+	savePostErrs []error
+	setCursorErr error
+
 	engine string
 
 	// readErr makes GetPreTree fail, as a store that can't be read
@@ -39,6 +45,11 @@ func (f *fakeCommandStore) SavePre(ctx context.Context, cmd model.Command, rt ti
 }
 
 func (f *fakeCommandStore) SavePost(ctx context.Context, cmd model.Command, result int, rt time.Time) error {
+	if len(f.savePostErrs) > 0 {
+		err := f.savePostErrs[0]
+		f.savePostErrs = f.savePostErrs[1:]
+		return err
+	}
 	c := cmd
 	c.Result = result
 	c.RecordingTime = rt
@@ -71,6 +82,9 @@ func (f *fakeCommandStore) GetLastCursor(ctx context.Context) (time.Time, bool, 
 }
 
 func (f *fakeCommandStore) SetCursor(ctx context.Context, cursor time.Time) error {
+	if f.setCursorErr != nil {
+		return f.setCursorErr
+	}
 	f.cursor = cursor
 	f.cursorSetCalls++
 	return nil
@@ -280,4 +294,119 @@ func (s *TrackHandlerTestSuite) TestTrackPostParseError() {
 
 func TestTrackHandlerSuite(t *testing.T) {
 	suite.Run(t, new(TrackHandlerTestSuite))
+}
+
+// A finished command's pre and post arrive in one message, so its post is never handled
+// before its pre: with a flush due, the pair is uploaded with the shell's start and end.
+func (s *TrackHandlerTestSuite) TestTrackRunSavesPreThenPostAndSyncs() {
+	var sent model.PostTrackArgs
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&sent)
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer server.Close()
+
+	store := &fakeCommandStore{noCursorExist: true}
+	commandStore = store
+	stConfig = fakeConfigService{cfg: model.ShellTimeConfig{Token: "t", APIEndpoint: server.URL, FlushCount: 1}}
+
+	end := time.Now()
+	start := end.Add(-1500 * time.Millisecond)
+	pre := model.Command{Shell: "bash", SessionID: 1, Command: "vt set K --value=hunter2", Username: "u", Time: start}
+	post := pre
+	post.Time = end
+	post.Result = 3
+	// Through JSON, as the processor hands it over
+	raw, err := json.Marshal(TrackRunPayload{
+		Pre:  TrackEventPayload{Command: pre, RecordingTimeNano: end.UnixNano()},
+		Post: TrackEventPayload{Command: post, RecordingTimeNano: end.Add(time.Microsecond).UnixNano()},
+	})
+	require.NoError(s.T(), err)
+	var payload any
+	require.NoError(s.T(), json.Unmarshal(raw, &payload))
+	require.NoError(s.T(), handlePubSubTrackRun(context.Background(), payload))
+
+	require.Len(s.T(), store.pre, 1)
+	require.Len(s.T(), store.post, 1)
+	assert.NotContains(s.T(), store.pre[0].Command, "hunter2")
+	assert.NotContains(s.T(), store.post[0].Command, "hunter2")
+	require.Len(s.T(), sent.Data, 1)
+	assert.Equal(s.T(), start.UnixNano(), sent.Data[0].StartTimeNano)
+	assert.Equal(s.T(), end.UnixNano(), sent.Data[0].EndTimeNano)
+	assert.Equal(s.T(), 3, sent.Data[0].Result)
+	assert.NotContains(s.T(), sent.Data[0].Command, "hunter2")
+}
+
+func trackRunPayload(s *TrackHandlerTestSuite, recorded time.Time) any {
+	pre := model.Command{Shell: "bash", SessionID: 1, Command: "make", Username: "u", Time: recorded.Add(-time.Second)}
+	post := pre
+	post.Time = recorded
+	raw, err := json.Marshal(TrackRunPayload{
+		Pre:  TrackEventPayload{Command: pre, RecordingTimeNano: recorded.UnixNano()},
+		Post: TrackEventPayload{Command: post, RecordingTimeNano: recorded.Add(time.Microsecond).UnixNano()},
+	})
+	require.NoError(s.T(), err)
+	var payload any
+	require.NoError(s.T(), json.Unmarshal(raw, &payload))
+	return payload
+}
+
+// A post that fails to save nacks the message; its redelivery stores the post and not the
+// pre a second time.
+func (s *TrackHandlerTestSuite) TestTrackRunRedeliveryStoresThePreOnce() {
+	store := &fakeCommandStore{savePostErrs: []error{errors.New("disk full")}}
+	commandStore = store
+	payload := trackRunPayload(s, time.Now())
+
+	require.Error(s.T(), handlePubSubTrackRun(context.Background(), payload))
+	require.NoError(s.T(), handlePubSubTrackRun(context.Background(), payload))
+
+	assert.Len(s.T(), store.pre, 1)
+	assert.Len(s.T(), store.post, 1)
+	assert.False(s.T(), runPreSaved(strconv.FormatInt(store.pre[0].RecordingTime.UnixNano(), 10)+"|"+store.pre[0].GetUniqueKey()))
+}
+
+// Once both halves are stored, a failed sync acks the message: a redelivery would append
+// them again. They stay buffered for the next post.
+func (s *TrackHandlerTestSuite) TestTrackRunSyncFailureKeepsTheCommandOnce() {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer server.Close()
+	store := &fakeCommandStore{noCursorExist: true, setCursorErr: errors.New("disk full")}
+	commandStore = store
+	stConfig = fakeConfigService{cfg: model.ShellTimeConfig{Token: "t", APIEndpoint: server.URL, FlushCount: 1}}
+
+	require.NoError(s.T(), handlePubSubTrackRun(context.Background(), trackRunPayload(s, time.Now())))
+	assert.Len(s.T(), store.pre, 1)
+	assert.Len(s.T(), store.post, 1)
+	assert.Equal(s.T(), 0, store.pruneCalls)
+}
+
+// Entries of messages the subscriber gave up on expire, and a full map loses only its
+// oldest entry, never one of a message still being retried.
+func TestRunPresSavedEvictsOnlyTheStale(t *testing.T) {
+	runPresMu.Lock()
+	prev := runPresSaved
+	runPresSaved = map[string]time.Time{"abandoned": time.Now().Add(-2 * runPreSavedTTL)}
+	runPresMu.Unlock()
+	t.Cleanup(func() {
+		runPresMu.Lock()
+		runPresSaved = prev
+		runPresMu.Unlock()
+	})
+
+	setRunPreSaved("retrying", true)
+	assert.False(t, runPreSaved("abandoned"))
+	assert.True(t, runPreSaved("retrying"))
+
+	for i := range maxRunPresSaved {
+		setRunPreSaved(strconv.Itoa(i), true)
+	}
+	assert.False(t, runPreSaved("retrying"), "the oldest goes once the map is full")
+	assert.True(t, runPreSaved("0"))
+	assert.True(t, runPreSaved(strconv.Itoa(maxRunPresSaved-1)))
+	runPresMu.Lock()
+	assert.Len(t, runPresSaved, maxRunPresSaved)
+	runPresMu.Unlock()
 }

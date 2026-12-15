@@ -177,6 +177,8 @@ func TestSocketHandler_AICloudOnlyDropsCommandsAndHeartbeats(t *testing.T) {
 			cmd := model.Command{Shell: "bash", SessionID: 1, Command: "go test ./...", Username: "root", Hostname: "vm", Time: time.Now()}
 			require.NoError(t, SendTrackEvent(ctx, socketPath, SocketMessageTypeTrackPre, cmd, time.Now()))
 			require.NoError(t, SendTrackEvent(ctx, socketPath, SocketMessageTypeTrackPost, cmd, time.Now()))
+			// A track_run is dropped but still acknowledged, or the CLI would save it locally
+			require.NoError(t, SendTrackRun(ctx, socketPath, cmd, cmd, time.Now(), time.Now()))
 			require.NoError(t, SendLocalDataToSocket(ctx, socketPath, config, time.Now(),
 				[]model.TrackingData{{Command: "ls"}}, model.TrackingMetaData{Hostname: "vm", OS: "linux", Shell: "bash"}))
 

@@ -28,9 +28,11 @@ printf '%s\n' "$*" >> "$SHELLTIME_LOG"
 
 // Sources the hook twice, as `source ~/.bashrc` does in a shell that already
 // loaded it, lists the hook arrays, then runs one command through them the way
-// bash-preexec does.
+// bash-preexec does. A daemon on this machine would make the hook send the
+// command after it ended, so the socket is pointed at nothing.
 const bashSourceTwiceScript = `source "$1" || exit 1
 source "$1" || exit 1
+_SHELLTIME_SOCKET=$2
 for f in "${preexec_functions[@]}"; do echo "preexec_functions $f"; done
 for f in "${precmd_functions[@]}"; do echo "precmd_functions $f"; done
 for f in "${preexec_functions[@]}"; do "$f" "ls -la"; done
@@ -52,7 +54,7 @@ func TestEmbeddedBashHookRegistersOnceWhenSourcedAgain(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(binDir, "shelltime"), []byte(shelltimeStub), 0755))
 	logPath := filepath.Join(t.TempDir(), "shelltime.log")
 
-	cmd := exec.Command(bash, "--noprofile", "--norc", "-c", bashSourceTwiceScript, "bash", hookPath)
+	cmd := exec.Command(bash, "--noprofile", "--norc", "-c", bashSourceTwiceScript, "bash", hookPath, filepath.Join(t.TempDir(), "absent.sock"))
 	cmd.Dir = hooksDir
 	// No BASH_ENV, and the stub comes first: the hook must never reach a real
 	// shelltime or its daemon.

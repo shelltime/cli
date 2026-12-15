@@ -36,6 +36,14 @@ const (
 	// SocketMessageTypeTrackFlush uploads the pending commands whatever FlushCount says.
 	// The daemon posts it to itself (trackFlushTimer); the socket never takes one.
 	SocketMessageTypeTrackFlush SocketMessageType = "track_flush"
+	// SocketMessageTypeTrackRun carries a finished command, its pre and its post
+	// (TrackRunPayload), which `track -p=both` sends once the command ended. One
+	// message keeps them in order: the daemon handles each connection on its own
+	// goroutine, so a pre and a post sent a moment apart could be handled post first,
+	// and a sync in between would skip the post for good. The daemon acknowledges it
+	// with {"status":"ok"}; a daemon from before it closes the connection without an
+	// answer, and the CLI then sends the two halves.
+	SocketMessageTypeTrackRun SocketMessageType = "track_run"
 	// SocketMessageTypeListCommands requests the locally buffered commands from
 	// the daemon (request/response), used by `shelltime ls` when the bolt store
 	// is enabled and the CLI cannot open the daemon-locked DB.
@@ -57,6 +65,13 @@ type ListCommandsResponse struct {
 type TrackEventPayload struct {
 	Command           model.Command `json:"command"`
 	RecordingTimeNano int64         `json:"recordingTimeNano"`
+}
+
+// TrackRunPayload is the payload of a track_run message: a finished command's pre
+// and post, handled in that order.
+type TrackRunPayload struct {
+	Pre  TrackEventPayload `json:"pre"`
+	Post TrackEventPayload `json:"post"`
 }
 
 type SessionProjectRequest struct {
@@ -302,20 +317,20 @@ func (p *SocketHandler) handleConnection(conn net.Conn) {
 	switch msg.Type {
 	case SocketMessageTypeStatus:
 		p.handleStatus(conn)
-	case SocketMessageTypeSync, SocketMessageTypeTrackPre, SocketMessageTypeTrackPost:
-		if p.aiCloudOnly {
-			slog.Debug("Command message dropped: AI cloud only mode collects no commands", slog.String("messageType", string(msg.Type)))
-			return
-		}
-		buf, err := json.Marshal(msg)
-		if err != nil {
-			slog.Error("Error encoding message", slog.String("messageType", string(msg.Type)), slog.Any("err", err))
-			return
-		}
-
-		chMsg := message.NewMessage(watermill.NewUUID(), buf)
-		if err := p.channel.Publish(PubSubTopic, chMsg); err != nil {
-			slog.Error("Error to publish topic", slog.String("messageType", string(msg.Type)), slog.Any("err", err))
+	case SocketMessageTypeSync, SocketMessageTypeTrackPre, SocketMessageTypeTrackPost, SocketMessageTypeTrackRun:
+		taken := p.publishCommandMessage(msg)
+		if msg.Type == SocketMessageTypeTrackRun {
+			// A command it couldn't queue is answered too, so the CLI saves it itself
+			// instead of taking the silence for a daemon from before track_run. One it
+			// queued stays queued whatever happens to the answer; SendTrackRun takes a
+			// read that fails with anything but a closed connection as delivered.
+			status := "ok"
+			if !taken {
+				status = "failed"
+			}
+			if err := json.NewEncoder(conn).Encode(map[string]string{"status": status}); err != nil {
+				slog.Warn("Failed to answer a track_run", slog.String("status", status), slog.Any("err", err))
+			}
 		}
 	case SocketMessageTypeHeartbeat:
 		// Only process heartbeat if codeTracking is enabled
@@ -399,6 +414,28 @@ func (p *SocketHandler) handleSessionPullRequests(msg SocketMessage) {
 		}
 		slog.Debug("session_pull_requests sent", slog.String("sessionId", req.SessionID), slog.Int("count", len(req.URLs)))
 	}()
+}
+
+// publishCommandMessage queues a sync or command message for the processor and reports
+// whether the daemon took it. In AI cloud only mode it takes it by dropping it: no command
+// is collected, and the sender must not keep it itself either.
+func (p *SocketHandler) publishCommandMessage(msg SocketMessage) bool {
+	if p.aiCloudOnly {
+		slog.Debug("Command message dropped: AI cloud only mode collects no commands", slog.String("messageType", string(msg.Type)))
+		return true
+	}
+	buf, err := json.Marshal(msg)
+	if err != nil {
+		slog.Error("Error encoding message", slog.String("messageType", string(msg.Type)), slog.Any("err", err))
+		return false
+	}
+
+	chMsg := message.NewMessage(watermill.NewUUID(), buf)
+	if err := p.channel.Publish(PubSubTopic, chMsg); err != nil {
+		slog.Error("Error to publish topic", slog.String("messageType", string(msg.Type)), slog.Any("err", err))
+		return false
+	}
+	return true
 }
 
 // handleAgentHook queues one hook event and acknowledges it. hook-ingest saves an event the

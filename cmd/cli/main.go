@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -122,24 +121,19 @@ func run() int {
 		commands.UpdateCommand,
 		commands.VaultCommand,
 	}
+	// A mistyped flag: urfave/cli's own handler prints it and returns it, which main
+	// would print again
+	app.OnUsageError = commands.UsageError
+	commands.SetUsageErrors(app.Commands)
 	err = app.Run(os.Args)
-	// doctor already reported its problems; it only needs a non-zero exit code.
-	doctorFailed := errors.Is(err, commands.ErrDoctorFoundProblems)
-	// `vault run` exits with the code of the command it ran
-	var runExit *commands.VaultRunExitError
-	ranCommand := errors.As(err, &runExit)
-	if err != nil && !doctorFailed && !ranCommand && !errors.Is(err, commands.ErrVaultFailed) {
+	// How a command ended (the exit of the command `vault run` ran, doctor's problems)
+	// is not a failure of ours to log
+	if commands.ShouldLog(err) {
 		slog.Error("CLI error", slog.Any("err", err))
 	}
 	commands.CloseLogger()
-	if ranCommand {
-		return runExit.Code
-	}
-	// A sign-in through the iOS app that didn't complete already printed why.
-	// A vault command that failed already printed why; a script reading its
-	// output needs the exit code.
-	if doctorFailed || errors.Is(err, commands.ErrAuthNotApproved) || errors.Is(err, commands.ErrVaultFailed) {
-		return 1
-	}
-	return 0
+	// The log file is not where anyone looks: say in the terminal why it failed, unless
+	// the command did, and exit non-zero.
+	commands.ReportError(os.Stderr, err)
+	return commands.ExitCode(err)
 }

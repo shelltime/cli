@@ -2,6 +2,8 @@ package commands
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"time"
@@ -38,7 +40,7 @@ var TrackCommand *cli.Command = &cli.Command{
 		&cli.StringFlag{
 			Name:    "phase",
 			Aliases: []string{"p"},
-			Usage:   "Phase: pre, post",
+			Usage:   "Phase: pre, post, or both (a finished command: its pre and its post at once)",
 		},
 		&cli.IntFlag{
 			Name:    "result",
@@ -50,12 +52,35 @@ var TrackCommand *cli.Command = &cli.Command{
 			Value: 0,
 			Usage: "Parent process ID of the shell (for terminal detection)",
 		},
+		&cli.Int64Flag{
+			Name:  "end-us",
+			Usage: "with --phase both: when the command ended, in Unix microseconds (default: now)",
+		},
+		&cli.DurationFlag{
+			Name:  "duration",
+			Usage: "with --phase both: how long the command ran, e.g. 1500us or 42ms",
+		},
 	},
-	Action: commandTrack,
-	OnUsageError: func(cCtx *cli.Context, err error, isSubcommand bool) error {
-		return nil
-	},
+	Action:       hookAction(commandTrack),
+	OnUsageError: hookUsageError,
 }
+
+// trackPhaseBoth records a finished command: its pre and its post, from one process. The bash
+// and fish hooks start it in the background once the command has ended, instead of waiting
+// for `track` before and after every command. They pass when the command ended and how long
+// it ran, since this process starts a few milliseconds after that.
+const trackPhaseBoth = "both"
+
+// trackRunFallbackGap separates a finished command's pre and post sent to a daemon
+// from before track_run, which handles each connection on its own goroutine. It is
+// best effort, as the foreground hooks always were (their pre and post are apart by
+// the command's run time, often less): a daemon busy for longer can still take the
+// post first. Only an upgrade to a daemon that knows track_run removes the race.
+const trackRunFallbackGap = 50 * time.Millisecond
+
+// errTrackPostLost is a finished command whose pre an older daemon took and whose post
+// it then didn't.
+var errTrackPostLost = errors.New("track post not sent after its pre")
 
 // trackSocketPath is the daemon socket the fast path tries before reading any config. Tests
 // point it elsewhere, so they never hand their commands to a real daemon on this machine.
@@ -85,6 +110,7 @@ func commandTrack(c *cli.Context) error {
 	result := c.Int("result")
 	ppid := c.Int("ppid")
 	viaSSH := model.IsSSHSession(os.Getenv)
+	start, end := trackTimes(c, time.Now())
 
 	instance := &model.Command{
 		Shell:     shell,
@@ -92,7 +118,7 @@ func commandTrack(c *cli.Context) error {
 		Command:   cmdCommand,
 		Hostname:  hostname,
 		Username:  username,
-		Time:      time.Now(),
+		Time:      start,
 		Phase:     model.CommandPhasePre,
 		PPID:      ppid,
 		ViaSSH:    &viaSSH,
@@ -107,7 +133,7 @@ func commandTrack(c *cli.Context) error {
 	// storage-engine decision (bolt vs txt), exclude filtering, sync and pruning.
 	// A socket file left behind by a dead daemon still stats as present; if the
 	// send fails, fall through and persist locally instead of dropping the command.
-	if forwarded, err := forwardTrackToDaemon(ctx, span, trackSocketPath, cmdPhase, instance, result); forwarded || err != nil {
+	if forwarded, err := forwardTrackToDaemon(ctx, span, trackSocketPath, cmdPhase, instance, result, end); forwarded || err != nil {
 		return err
 	}
 
@@ -134,7 +160,7 @@ func commandTrack(c *cli.Context) error {
 
 	// A daemon may still be listening on a non-default socket path.
 	if config.SocketPath != model.DefaultSocketPath {
-		if forwarded, err := forwardTrackToDaemon(ctx, span, config.SocketPath, cmdPhase, instance, result); forwarded || err != nil {
+		if forwarded, err := forwardTrackToDaemon(ctx, span, config.SocketPath, cmdPhase, instance, result, end); forwarded || err != nil {
 			return err
 		}
 	}
@@ -148,12 +174,20 @@ func commandTrack(c *cli.Context) error {
 		span.SetAttributes(attribute.Int("phase", 1))
 		err = instance.DoUpdate(result)
 	}
+	if cmdPhase == trackPhaseBoth {
+		span.SetAttributes(attribute.Int("phase", 2))
+		if err = instance.DoSavePre(); err == nil {
+			post := *instance
+			post.Time = end
+			err = post.DoUpdate(result)
+		}
+	}
 	if err != nil {
 		slog.Error("failed to save/update command", slog.Any("err", err))
 		return err
 	}
 
-	if cmdPhase == "post" {
+	if cmdPhase == "post" || cmdPhase == trackPhaseBoth {
 		return trySyncLocalToServer(ctx, config, syncOptions{
 			isDryRun:    false,
 			isForceSync: false,
@@ -162,15 +196,36 @@ func commandTrack(c *cli.Context) error {
 	return nil
 }
 
+// trackTimes returns when the command started and ended. Only a finished command
+// (--phase both) takes them from the flags: its pre and post are sent after it ended.
+// A pre or a post is the moment it is tracked, as the hooks run it then.
+func trackTimes(c *cli.Context, now time.Time) (start, end time.Time) {
+	if c.String("phase") != trackPhaseBoth {
+		return now, now
+	}
+	end = now
+	if us := c.Int64("end-us"); us > 0 {
+		end = time.UnixMicro(us)
+	}
+	// A clock stepped back while the command ran gives a negative duration
+	return end.Add(-max(c.Duration("duration"), 0)), end
+}
+
 // forwardTrackToDaemon reports whether the event was accepted by a daemon on
 // socketPath. A missing socket is not an error. A present socket that refuses
 // the connection (stale socket file) is logged and reported as not forwarded
 // so the caller can persist the command itself.
-func forwardTrackToDaemon(ctx context.Context, span trace.Span, socketPath, cmdPhase string, instance *model.Command, result int) (bool, error) {
+func forwardTrackToDaemon(ctx context.Context, span trace.Span, socketPath, cmdPhase string, instance *model.Command, result int, end time.Time) (bool, error) {
 	if !daemon.IsSocketReady(ctx, socketPath) {
 		return false, nil
 	}
-	if err := sendTrackEventToDaemon(ctx, span, socketPath, cmdPhase, instance, result); err != nil {
+	if err := sendTrackEventToDaemon(ctx, span, socketPath, cmdPhase, instance, result, end); err != nil {
+		if errors.Is(err, errTrackPostLost) {
+			// The daemon has the pre. Saving the pair here too would record the
+			// command twice; without its post it is never uploaded.
+			slog.Warn("daemon took the pre but not the post; the command is not recorded", slog.String("socket", socketPath), slog.Any("err", err))
+			return true, nil
+		}
 		slog.Warn("failed to send track event to daemon; saving locally", slog.String("socket", socketPath), slog.Any("err", err))
 		return false, nil
 	}
@@ -179,9 +234,31 @@ func forwardTrackToDaemon(ctx context.Context, span trace.Span, socketPath, cmdP
 
 // sendTrackEventToDaemon forwards a single raw pre/post command event to the
 // daemon. The daemon owns persistence, exclude filtering, sync and pruning.
-func sendTrackEventToDaemon(ctx context.Context, span trace.Span, socketPath, cmdPhase string, instance *model.Command, result int) error {
+// A finished command (--phase both) goes in one track_run message.
+func sendTrackEventToDaemon(ctx context.Context, span trace.Span, socketPath, cmdPhase string, instance *model.Command, result int, end time.Time) error {
 	now := time.Now()
 	switch cmdPhase {
+	case trackPhaseBoth:
+		span.SetAttributes(attribute.Int("phase", 2))
+		post := *instance
+		post.Time = end
+		post.Result = result
+		// The post's recording time must come after its pre's, which is now
+		postRecorded := now.Add(time.Microsecond)
+		err := daemon.SendTrackRun(ctx, socketPath, *instance, post, now, postRecorded)
+		if !errors.Is(err, daemon.ErrTrackRunUnsupported) {
+			return err
+		}
+		// A daemon from before track_run: send the halves, apart enough that it
+		// handles the pre first, as it does for the hooks' foreground calls
+		if err := daemon.SendTrackEvent(ctx, socketPath, daemon.SocketMessageTypeTrackPre, *instance, now); err != nil {
+			return err
+		}
+		time.Sleep(trackRunFallbackGap)
+		if err := daemon.SendTrackEvent(ctx, socketPath, daemon.SocketMessageTypeTrackPost, post, time.Now()); err != nil {
+			return fmt.Errorf("%w: %w", errTrackPostLost, err)
+		}
+		return nil
 	case "pre":
 		span.SetAttributes(attribute.Int("phase", 0))
 		return daemon.SendTrackEvent(ctx, socketPath, daemon.SocketMessageTypeTrackPre, *instance, now)

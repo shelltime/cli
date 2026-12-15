@@ -3,9 +3,13 @@ package daemon
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
+	"log/slog"
 	"net"
 	"os"
+	"syscall"
 	"time"
 
 	"github.com/malamtime/cli/agenthook"
@@ -84,6 +88,62 @@ func SendTrackEvent(
 
 	_, err = conn.Write(encoded)
 	return err
+}
+
+// trackRunAckTimeout bounds the wait for the daemon's answer to a track_run message. It
+// answers once the message is queued, so this only runs out on a daemon that is stuck.
+const trackRunAckTimeout = 2 * time.Second
+
+// ErrTrackRunUnsupported means the daemon closed the connection without answering a
+// track_run message: it is from before that message, and dropped it.
+var ErrTrackRunUnsupported = errors.New("the daemon doesn't take track_run messages")
+
+// SendTrackRun hands a finished command, its pre and its post, to the daemon in one
+// message (see SocketMessageTypeTrackRun). It returns ErrTrackRunUnsupported when the
+// daemon dropped it, and nil when the daemon took it or kept the connection open past
+// the timeout after the message was written: a stuck daemon may still handle it, and
+// sending it again would record the command twice.
+func SendTrackRun(ctx context.Context, socketPath string, pre, post model.Command, preRecorded, postRecorded time.Time) error {
+	conn, err := net.Dial("unix", socketPath)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	if err := conn.SetDeadline(time.Now().Add(trackRunAckTimeout)); err != nil {
+		return err
+	}
+
+	msg := SocketMessage{
+		Type: SocketMessageTypeTrackRun,
+		Payload: TrackRunPayload{
+			Pre:  TrackEventPayload{Command: pre, RecordingTimeNano: preRecorded.UnixNano()},
+			Post: TrackEventPayload{Command: post, RecordingTimeNano: postRecorded.UnixNano()},
+		},
+	}
+	if err := json.NewEncoder(conn).Encode(msg); err != nil {
+		return err
+	}
+	var ack struct {
+		Status string `json:"status"`
+	}
+	err = json.NewDecoder(conn).Decode(&ack)
+	var netErr net.Error
+	switch {
+	case err == nil && ack.Status == "ok":
+		return nil
+	case errors.As(err, &netErr) && netErr.Timeout():
+		return nil
+	case err == nil:
+		return fmt.Errorf("the daemon didn't take the command (status %q)", ack.Status)
+	case errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, syscall.ECONNRESET):
+		return ErrTrackRunUnsupported
+	default:
+		// The daemon read the message and answered something unreadable: a daemon from
+		// before track_run never answers. Sending or saving the command again could
+		// record it twice, so take it as delivered, like a timeout.
+		slog.Warn("unreadable answer to track_run; taking it as delivered", slog.Any("err", err))
+		return nil
+	}
 }
 
 // SendSessionProject sends a session-to-project mapping to the daemon (fire-and-forget)

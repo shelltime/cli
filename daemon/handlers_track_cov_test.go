@@ -180,13 +180,15 @@ func TestX3TrackPost_SavePostError(t *testing.T) {
 // since a nack would redeliver it and save the post again; the flush timer retries.
 func TestX3TrackPost_BuildTrackingDataError(t *testing.T) {
 	x3SwapTrackGlobals(t)
-	commandStore = &x3TrackStore{getPostErr: errors.New("get post boom")}
+	store := &x3TrackStore{getPostErr: errors.New("get post boom")}
+	commandStore = store
 	mc := model.NewMockConfigService(t)
 	mc.On("ReadConfigFile", mock.Anything).Return(model.ShellTimeConfig{}, nil)
 	stConfig = mc
 
 	err := handlePubSubTrackPost(context.Background(), x3TrackPayload("ls"))
 	require.NoError(t, err)
+	assert.Equal(t, 1, store.savePostCalls)
 }
 
 // TestX3TrackPost_SendErrorLeavesCursor covers the send-failure branch: the
@@ -274,6 +276,7 @@ func x3TrackSetCursorError(t *testing.T, interval int) {
 	cmd := model.Command{Shell: "bash", SessionID: 1, Command: "ls", Username: "u", Hostname: "h", Time: now}
 	require.NoError(t, store.SavePre(context.Background(), cmd, now))
 
+	// The post is stored, so the message is acked: a nack would store it again
 	err := handlePubSubTrackPost(context.Background(), TrackEventPayload{Command: cmd, RecordingTimeNano: now.UnixNano()})
 	require.NoError(t, err)
 	assert.Equal(t, 1, store.savePostCalls)

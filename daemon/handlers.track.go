@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"strconv"
+	"sync"
 	"time"
 
 	"github.com/malamtime/cli/model"
@@ -63,6 +65,108 @@ func handlePubSubTrackPre(ctx context.Context, payload interface{}) error {
 	return trackStore().SavePre(ctx, cmd, recordingTime)
 }
 
+// runPresSaved names the track_run messages whose pre is stored but whose post
+// isn't yet, with when the pre was stored. A failed post save nacks the message,
+// and its redelivery must not store the pre a second time. Only
+// SocketTopicProcessor's goroutine handles messages, but the lock keeps that an
+// assumption nobody has to check.
+var (
+	runPresMu    sync.Mutex
+	runPresSaved = map[string]time.Time{}
+)
+
+// runPreSavedTTL is how long an entry is kept. The subscriber redelivers a nacked
+// message a few times within a second (see sendMessageToSubscriber), then gives up
+// on it, whose entry nothing else removes.
+const runPreSavedTTL = time.Minute
+
+// maxRunPresSaved bounds runPresSaved even when that many posts fail within a TTL:
+// past it the oldest entry goes, never one of a message still being retried
+// unless that many are.
+const maxRunPresSaved = 256
+
+func runPreSaved(id string) bool {
+	runPresMu.Lock()
+	defer runPresMu.Unlock()
+	_, ok := runPresSaved[id]
+	return ok
+}
+
+func setRunPreSaved(id string, saved bool) {
+	runPresMu.Lock()
+	defer runPresMu.Unlock()
+	if !saved {
+		delete(runPresSaved, id)
+		return
+	}
+	now := time.Now()
+	var oldest string
+	for k, at := range runPresSaved {
+		if now.Sub(at) > runPreSavedTTL {
+			delete(runPresSaved, k)
+		} else if oldest == "" || at.Before(runPresSaved[oldest]) {
+			oldest = k
+		}
+	}
+	if len(runPresSaved) >= maxRunPresSaved {
+		delete(runPresSaved, oldest)
+	}
+	runPresSaved[id] = now
+}
+
+// handlePubSubTrackRun persists a finished command, its pre and then its post,
+// and syncs the store as handlePubSubTrackPost does. It nacks (returns an error)
+// only before both halves are stored, and a redelivery stores only what is
+// missing: once they are, a failed sync leaves the commands buffered for the
+// next post instead of having both halves appended again.
+func handlePubSubTrackRun(ctx context.Context, payload interface{}) error {
+	pb, err := json.Marshal(payload)
+	if err != nil {
+		return err
+	}
+	var run TrackRunPayload
+	if err := json.Unmarshal(pb, &run); err != nil {
+		slog.Error("Failed to parse track_run payload", slog.Any("err", err))
+		return err
+	}
+	pre, preRecorded, err := parseTrackEvent(run.Pre)
+	if err != nil {
+		return err
+	}
+	post, postRecorded, err := parseTrackEvent(run.Post)
+	if err != nil {
+		return err
+	}
+
+	cfg, err := stConfig.ReadConfigFile(ctx)
+	if err != nil {
+		slog.Error("Failed to read config in track_run handler", slog.Any("err", err))
+		return err
+	}
+	if model.ShouldExcludeCommand(pre.Command, cfg.Exclude) {
+		slog.Debug("Command excluded by pattern", slog.String("command", pre.Command))
+		return nil
+	}
+
+	store := trackStore()
+	id := strconv.FormatInt(preRecorded.UnixNano(), 10) + "|" + pre.GetUniqueKey()
+	if !runPreSaved(id) {
+		if err := store.SavePre(ctx, pre, preRecorded); err != nil {
+			return err
+		}
+		setRunPreSaved(id, true)
+	}
+	if err := store.SavePost(ctx, post, post.Result, postRecorded); err != nil {
+		return err
+	}
+	setRunPreSaved(id, false)
+
+	if err := flushTrackStore(ctx, store, cfg); err != nil {
+		slog.Warn("Failed to sync after track_run; commands stay buffered", slog.Any("err", err))
+	}
+	return nil
+}
+
 // handlePubSubTrackPost persists a post-execution command, then runs the
 // flush/sync/cursor/prune cycle against the active store — the daemon-side
 // equivalent of commands.trySyncLocalToServer.
@@ -87,15 +191,19 @@ func handlePubSubTrackPost(ctx context.Context, payload interface{}) error {
 	if err := store.SavePost(ctx, cmd, cmd.Result, recordingTime); err != nil {
 		return err
 	}
-
-	return flushTrackedCommands(ctx, store, cfg)
+	// The post is stored: a nack from here on would store it again on redelivery.
+	// What wasn't synced stays buffered for the next post.
+	if err := flushTrackStore(ctx, store, cfg); err != nil {
+		slog.Warn("Failed to sync after track_post; commands stay buffered", slog.Any("err", err))
+	}
+	return nil
 }
 
-// flushTrackedCommands runs the flush/sync/cursor/prune cycle against store. The
-// commands go only when ShouldFlush says so (the first batch, FlushCount of them, or
-// one that has waited the flush interval); otherwise the flush timer is armed for when
-// the oldest of them will have waited it.
-func flushTrackedCommands(ctx context.Context, store model.CommandStore, cfg model.ShellTimeConfig) error {
+// flushTrackStore runs the flush/sync/cursor/prune cycle against store. The commands
+// go only when ShouldFlush says so (the first batch, FlushCount of them, or one that
+// has waited the flush interval); otherwise the flush timer is armed for when the
+// oldest of them will have waited it.
+func flushTrackStore(ctx context.Context, store model.CommandStore, cfg model.ShellTimeConfig) error {
 	result, err := model.BuildTrackingData(ctx, store, cfg)
 	if err != nil {
 		// The store couldn't be read (an IO error). Look again later, also when no other

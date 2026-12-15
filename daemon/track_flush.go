@@ -200,5 +200,5 @@ func handlePubSubTrackFlush(ctx context.Context) error {
 		trackFlusher.retry(model.DefaultFlushInterval)
 		return nil
 	}
-	return flushTrackedCommands(ctx, trackStore(), cfg)
+	return flushTrackStore(ctx, trackStore(), cfg)
 }
