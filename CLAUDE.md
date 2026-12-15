@@ -102,9 +102,9 @@ times out (a sync to a slow server holds the single processor), it saves the hea
 
 Commands (`track_post`) are uploaded in batches (`flushTrackStore`, `daemon/handlers.track.go`): the first one
 at once (no cursor yet), then once `flushCount` are pending or the oldest has waited `flushInterval` seconds
-(`TrackingBuildResult.ShouldFlush`, default 30 s, negative turns the time limit off). A post that leaves commands
-pending arms `trackFlushTimer` (`daemon/track_flush.go`, one `time.AfterFunc` for the earliest due time, nothing
-ticking while nothing is pending), which publishes a `track_flush` message to the channel, so the upload runs on the
+(`TrackingBuildResult.ShouldFlush`, default 30 s, at least 5 s, negative turns the time limit off). A post that
+leaves commands pending arms `trackFlushTimer` (`daemon/track_flush.go`, one `time.AfterFunc` for the earliest due
+time, nothing ticking while nothing is pending), which publishes a `track_flush` message to the channel, so the upload runs on the
 same single processor as the posts and goes by the same `ShouldFlush` (one that isn't due arms the timer again). It
 is also armed 5 s after start, for what an earlier daemon left pending; for the interval while there is no token, so
 commands typed before signing in go soon after it (being signed out is no failure); and after a failed upload, a store

@@ -161,9 +161,7 @@ func handlePubSubTrackRun(ctx context.Context, payload interface{}) error {
 	}
 	setRunPreSaved(id, false)
 
-	if err := flushTrackStore(ctx, store, cfg); err != nil {
-		slog.Warn("Failed to sync after track_run; commands stay buffered", slog.Any("err", err))
-	}
+	flushTrackStore(ctx, store, cfg)
 	return nil
 }
 
@@ -193,17 +191,16 @@ func handlePubSubTrackPost(ctx context.Context, payload interface{}) error {
 	}
 	// The post is stored: a nack from here on would store it again on redelivery.
 	// What wasn't synced stays buffered for the next post.
-	if err := flushTrackStore(ctx, store, cfg); err != nil {
-		slog.Warn("Failed to sync after track_post; commands stay buffered", slog.Any("err", err))
-	}
+	flushTrackStore(ctx, store, cfg)
 	return nil
 }
 
 // flushTrackStore runs the flush/sync/cursor/prune cycle against store. The commands
 // go only when ShouldFlush says so (the first batch, FlushCount of them, or one that
 // has waited the flush interval); otherwise the flush timer is armed for when the
-// oldest of them will have waited it.
-func flushTrackStore(ctx context.Context, store model.CommandStore, cfg model.ShellTimeConfig) error {
+// oldest of them will have waited it. Its failures are logged and left to the flush
+// timer's retry, never returned: the message that ran it is acked either way.
+func flushTrackStore(ctx context.Context, store model.CommandStore, cfg model.ShellTimeConfig) {
 	result, err := model.BuildTrackingData(ctx, store, cfg)
 	if err != nil {
 		// The store couldn't be read (an IO error). Look again later, also when no other
@@ -212,11 +209,11 @@ func flushTrackStore(ctx context.Context, store model.CommandStore, cfg model.Sh
 		// again for a track_post and counting each redelivery as another failure.
 		slog.Error("Failed to read the command store for an upload", slog.Any("err", err))
 		trackFlusher.retry(cfg.FlushIntervalDuration())
-		return nil
+		return
 	}
 	if len(result.Data) == 0 {
 		trackFlusher.disarm()
-		return nil
+		return
 	}
 
 	// Nothing would be uploaded. Ack the message (a nack re-runs SavePost and
@@ -233,7 +230,7 @@ func flushTrackStore(ctx context.Context, store model.CommandStore, cfg model.Sh
 		if interval := cfg.FlushIntervalDuration(); interval > 0 {
 			trackFlusher.arm(interval)
 		}
-		return nil
+		return
 	}
 
 	now := time.Now()
@@ -242,14 +239,14 @@ func flushTrackStore(ctx context.Context, store model.CommandStore, cfg model.Sh
 		if due := result.FlushDueIn(cfg, now); due >= 0 {
 			trackFlusher.arm(due)
 		}
-		return nil
+		return
 	}
 
 	// An upload failed and its retry waits out the backoff: leave the commands to it
 	// rather than try the server again for every command typed meanwhile.
 	if trackFlusher.backingOff() {
 		slog.Debug("upload waits for the retry after a failure", slog.Int("current", len(result.Data)))
-		return nil
+		return
 	}
 
 	args := model.PostTrackArgs{
@@ -266,7 +263,7 @@ func flushTrackStore(ctx context.Context, store model.CommandStore, cfg model.Sh
 		// quiet. Returning an error would nack the message, and the subscriber would
 		// redeliver it, which appends a post command again.
 		trackFlusher.retry(cfg.FlushIntervalDuration())
-		return nil
+		return
 	}
 	trackFlusher.disarm()
 
@@ -276,10 +273,9 @@ func flushTrackStore(ctx context.Context, store model.CommandStore, cfg model.Sh
 		// already has (a unique index, ON CONFLICT DO NOTHING). Ack, as above.
 		slog.Error("Failed to advance cursor", slog.Any("err", err))
 		trackFlusher.retry(cfg.FlushIntervalDuration())
-		return nil
+		return
 	}
 	if err := store.Prune(ctx, result.LatestRecordingTime); err != nil {
 		slog.Warn("Failed to prune synced commands", slog.Any("err", err))
 	}
-	return nil
 }
