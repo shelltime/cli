@@ -28,7 +28,8 @@ type TrackingBuildResult struct {
 // whether to flush (ShouldFlush), send, then SetCursor + Prune.
 //
 // Meta.OS and Meta.OSVersion are left empty: reading them execs a program
-// (lsb_release, sw_vers), and most calls stop below FlushCount without sending.
+// (lsb_release, sw_vers), and most calls send nothing (below FlushCount, before the
+// flush interval).
 // Callers fill them with TrackingMetaData.WithOSInfo right before sending.
 func BuildTrackingData(ctx context.Context, store CommandStore, config ShellTimeConfig) (TrackingBuildResult, error) {
 	ctx, span := modelTracer.Start(ctx, "buildTrackingData")

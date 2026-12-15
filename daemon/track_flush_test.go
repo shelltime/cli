@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -192,16 +193,65 @@ func TestTrackPost_BelowFlushCountArmsTheTimer(t *testing.T) {
 	assert.WithinDuration(t, before.Add(30*time.Second), due, 2*time.Second)
 }
 
-// Without a token nothing could be uploaded, so nothing is armed.
-func TestTrackPost_NoTokenArmsNothing(t *testing.T) {
+// Without a token nothing is sent, but the timer looks again later, so commands typed
+// before signing in go once the token is there, without another command.
+func TestTrackPost_NoTokenArmsARetry(t *testing.T) {
 	store := &fakeCommandStore{cursor: time.Now().Add(-time.Hour)}
-	withTrackHandlers(t, store, model.ShellTimeConfig{FlushCount: 10})
+	withTrackHandlers(t, store, model.ShellTimeConfig{FlushCount: 10, FlushInterval: 30})
 	flusher := withTrackFlusher(t, newRecordingPublisher())
 
+	start := time.Now()
 	trackPost(t, store, "ls", time.Now())
 
+	assert.Equal(t, 0, store.cursorSetCalls)
+	due, armed := flusher.armed()
+	require.True(t, armed, "the timer looks again for a token")
+	assert.WithinDuration(t, start.Add(30*time.Second), due, 2*time.Second)
+}
+
+// The daemon started before sign-in: once the config has a token, the timer's flush
+// sends what was typed before it.
+func TestTrackFlush_SendsAfterSignIn(t *testing.T) {
+	server, uploads := countingServer(t)
+	store := &fakeCommandStore{cursor: time.Now().Add(-time.Hour)}
+	withTrackHandlers(t, store, model.ShellTimeConfig{FlushCount: 10, FlushInterval: 30})
+	flusher := withTrackFlusher(t, newRecordingPublisher())
+
+	pendingCommand(t, store, "ls", time.Now().Add(-time.Minute))
+	require.NoError(t, handlePubSubTrackFlush(context.Background()))
+	require.Equal(t, int32(0), uploads.Load())
 	_, armed := flusher.armed()
+	require.True(t, armed)
+
+	// Signed in: the next flush reads the token from the config
+	stConfig = fakeConfigService{cfg: model.ShellTimeConfig{Token: "t", APIEndpoint: server.URL, FlushCount: 10, FlushInterval: 30}}
+	flusher.disarmTimerOnly()
+	require.NoError(t, handlePubSubTrackFlush(context.Background()))
+	assert.Equal(t, int32(1), uploads.Load())
+	assert.Equal(t, 1, store.cursorSetCalls)
+	_, armed = flusher.armed()
 	assert.False(t, armed)
+}
+
+type failingConfigService struct{}
+
+func (failingConfigService) ReadConfigFile(ctx context.Context, opts ...model.ReadConfigOption) (model.ShellTimeConfig, error) {
+	return model.ShellTimeConfig{}, errors.New("config unreadable")
+}
+
+// A config that can't be read acks the flush (a nack would redeliver it at once) and
+// looks again later.
+func TestTrackFlush_ConfigErrorArmsARetry(t *testing.T) {
+	prev := stConfig
+	stConfig = failingConfigService{}
+	t.Cleanup(func() { stConfig = prev })
+	flusher := withTrackFlusher(t, newRecordingPublisher())
+
+	start := time.Now()
+	require.NoError(t, handlePubSubTrackFlush(context.Background()))
+	due, armed := flusher.armed()
+	require.True(t, armed)
+	assert.WithinDuration(t, start.Add(model.DefaultFlushInterval), due, 2*time.Second)
 }
 
 // A command that has waited the interval goes with the next one, also when the timer was

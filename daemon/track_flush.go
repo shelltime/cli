@@ -9,6 +9,7 @@ import (
 
 	"github.com/ThreeDotsLabs/watermill"
 	"github.com/ThreeDotsLabs/watermill/message"
+	"github.com/malamtime/cli/model"
 )
 
 var (
@@ -169,8 +170,11 @@ func (t *trackFlushTimer) fire(gen uint64) {
 func handlePubSubTrackFlush(ctx context.Context) error {
 	cfg, err := stConfig.ReadConfigFile(ctx)
 	if err != nil {
+		// Look again later rather than nack: the channel would redeliver the flush at
+		// once, as often as the config stays unreadable.
 		slog.Error("Failed to read config in track_flush handler", slog.Any("err", err))
-		return err
+		trackFlusher.retry(model.DefaultFlushInterval)
+		return nil
 	}
 	return flushTrackedCommands(ctx, trackStore(), cfg)
 }

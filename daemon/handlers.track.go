@@ -107,9 +107,13 @@ func flushTrackedCommands(ctx context.Context, store model.CommandStore, cfg mod
 
 	// Nothing would be uploaded. Ack the message (a nack re-runs SavePost and
 	// duplicates the command) and leave the cursor where it is so a later
-	// authenticated sync can still send this batch.
+	// authenticated sync can still send this batch. The timer looks again with a
+	// growing delay, so what is pending goes soon after a sign-in (`shelltime init`
+	// writes the token to the config, which every flush reads again), also when no
+	// other command comes.
 	if cfg.Token == "" && len(cfg.Endpoints) == 0 {
 		slog.Debug("no token configured; leaving commands buffered for a later sync")
+		trackFlusher.retry(cfg.FlushIntervalDuration())
 		return nil
 	}
 
