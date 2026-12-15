@@ -115,6 +115,12 @@ func TestRedactVaultValue_VaultNamedWithoutTheWord(t *testing.T) {
 	}
 	assert.Equal(t, `{"command":"vt set K --value='***'"}`, RedactVaultText(`{"command":"vt set K --value=`+vaultTestSecret+`"}`))
 	assert.Equal(t, map[string]any{"command": "vt set K --value='***'"}, RedactVaultMap(map[string]any{"command": "vt set K --value=" + vaultTestSecret}))
+
+	// Without the vault on the line, an apostrophe after the flag is prose, not the value's
+	// quoting left open: the rest of the text stays
+	assert.Equal(t, `run tool --value '***' that's it`, RedactVaultValue(`run tool --value 5, that's it`))
+	assert.Equal(t, `the --value '***' worked, didn't it`, RedactVaultValue(`the --value flag worked, didn't it`))
+	assert.Equal(t, `the value is evaluated`, RedactVaultText(`the value is evaluated`))
 }
 
 func TestRedactVaultValue_TooDeep(t *testing.T) {
