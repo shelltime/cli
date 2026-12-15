@@ -971,7 +971,7 @@ func doctorCheckCodex(env *doctorEnv) []doctorResult {
 	}
 	results := []doctorResult{result}
 
-	// A config written by an older `codex install` lacks log_agent_responses.
+	// A config written by an older `codex install` lacks a managed flag (log_guardian_assessments, ...).
 	if env.codexOtel {
 		if missing, err := model.NewCodexOtelConfigService().MissingManagedKeys(); err == nil && len(missing) > 0 {
 			results = append(results, doctorResult{

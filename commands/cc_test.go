@@ -152,7 +152,7 @@ func TestInstallPrivacyNotes(t *testing.T) {
 	buf.Reset()
 	printCodexPrivacyNote()
 	codex := buf.String()
-	for _, want := range []string{"shell commands", "tool output", "responses", "otel.log_agent_responses", "~/.codex/config.toml"} {
+	for _, want := range []string{"shell commands", "tool output", "responses", "otel.log_agent_responses", "approval reviews", "otel.log_guardian_assessments", "~/.codex/config.toml"} {
 		assert.Contains(t, codex, want)
 	}
 }

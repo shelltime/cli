@@ -630,6 +630,7 @@ func TestDoctorCheckCodex(t *testing.T) {
 	outdated := findDoctorResult(t, results, "codex.otel_keys")
 	assert.Equal(t, doctorWarn, outdated.Status)
 	assert.Contains(t, outdated.Message, "otel.log_agent_responses")
+	assert.Contains(t, outdated.Message, "otel.log_guardian_assessments")
 	require.NotNil(t, outdated.AutoFix)
 	assert.Equal(t, "codex.install", outdated.AutoFix.Key)
 

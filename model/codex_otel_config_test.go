@@ -34,6 +34,8 @@ func TestCodexOtelConfig_InstallCreatesConfig(t *testing.T) {
 	require.True(t, ok, "otel table should be present")
 	assert.Equal(t, true, otel["log_user_prompt"])
 	assert.Equal(t, true, otel["log_agent_responses"])
+	assert.Equal(t, true, otel["log_guardian_assessments"])
+	assert.Equal(t, false, otel["log_sse_deltas"], "per-chunk SSE events are turned off at the source")
 
 	exporter, ok := otel["exporter"].(map[string]interface{})
 	require.True(t, ok)
@@ -206,6 +208,8 @@ func TestCodexOtelConfig_InstallMergesIntoExistingOtelTable(t *testing.T) {
 	assert.Equal(t, "none", otel["trace_exporter"])
 	assert.Equal(t, true, otel["log_user_prompt"])
 	assert.Equal(t, true, otel["log_agent_responses"])
+	assert.Equal(t, true, otel["log_guardian_assessments"])
+	assert.Equal(t, false, otel["log_sse_deltas"])
 	// exporter selects one exporter, so it is replaced, not merged with otlp-http.
 	assert.Equal(t, map[string]interface{}{"otlp-grpc": map[string]interface{}{"endpoint": AICodeOtelEndpoint}}, otel["exporter"])
 
@@ -280,7 +284,7 @@ func TestCodexOtelConfig_MissingManagedKeys(t *testing.T) {
 
 	missing, err := svc.MissingManagedKeys()
 	require.NoError(t, err)
-	assert.Equal(t, []string{"log_user_prompt", "log_agent_responses"}, missing)
+	assert.Equal(t, []string{"log_user_prompt", "log_agent_responses", "log_guardian_assessments", "log_sse_deltas"}, missing)
 
 	// A config written by an older `codex install`.
 	require.NoError(t, os.MkdirAll(filepath.Dir(configPath), 0755))
@@ -288,15 +292,22 @@ func TestCodexOtelConfig_MissingManagedKeys(t *testing.T) {
 	require.NoError(t, os.WriteFile(configPath, []byte(older), 0644))
 	missing, err = svc.MissingManagedKeys()
 	require.NoError(t, err)
-	assert.Equal(t, []string{"log_agent_responses"}, missing)
+	assert.Equal(t, []string{"log_agent_responses", "log_guardian_assessments", "log_sse_deltas"}, missing)
+
+	// One from the install before guardian assessments and SSE deltas were managed.
+	previous := "[otel]\nlog_user_prompt = true\nlog_agent_responses = true\n\n[otel.exporter.otlp-grpc]\nendpoint = \"" + AICodeOtelEndpoint + "\"\n"
+	require.NoError(t, os.WriteFile(configPath, []byte(previous), 0644))
+	missing, err = svc.MissingManagedKeys()
+	require.NoError(t, err)
+	assert.Equal(t, []string{"log_guardian_assessments", "log_sse_deltas"}, missing)
 
 	require.NoError(t, svc.Install())
 	missing, err = svc.MissingManagedKeys()
 	require.NoError(t, err)
 	assert.Empty(t, missing)
 
-	// An explicit false is the user's choice.
-	require.NoError(t, os.WriteFile(configPath, []byte("[otel]\nlog_user_prompt = false\nlog_agent_responses = false\n"), 0644))
+	// A value other than the one install sets is the user's choice.
+	require.NoError(t, os.WriteFile(configPath, []byte("[otel]\nlog_user_prompt = false\nlog_agent_responses = false\nlog_guardian_assessments = false\nlog_sse_deltas = true\n"), 0644))
 	missing, err = svc.MissingManagedKeys()
 	require.NoError(t, err)
 	assert.Empty(t, missing)
