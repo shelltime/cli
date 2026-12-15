@@ -11,9 +11,16 @@ import (
 	"github.com/ThreeDotsLabs/watermill/message"
 )
 
-// minTrackFlushDelay keeps a timer for commands already past the flush interval from
-// firing at once, behind the track_post that is still being handled.
-var minTrackFlushDelay = time.Second
+var (
+	// minTrackFlushDelay keeps a timer for commands already past the flush interval from
+	// firing at once, behind the track_post that is still being handled.
+	minTrackFlushDelay = time.Second
+	// startupTrackFlushDelay is when a starting daemon looks at what an earlier one left
+	// pending, so commands buffered before a restart don't wait for the next command.
+	startupTrackFlushDelay = 5 * time.Second
+	// maxTrackFlushRetryDelay caps the delay between retries of a failed upload.
+	maxTrackFlushRetryDelay = 30 * time.Minute
+)
 
 // trackFlushPublisher is where the flush timer posts its message: the daemon's GoChannel,
 // so the flush runs on the same single processor as track_pre and track_post.
@@ -23,24 +30,29 @@ type trackFlushPublisher interface {
 
 // trackFlushTimer uploads the commands that wait for FlushCount once the oldest of them
 // has waited the flush interval, also when no further command comes to send them. It is
-// armed by a track_post that leaves commands pending and disarmed by every upload. Only
-// one timer runs, for the earliest due time, and nothing ticks while nothing is pending.
+// armed by a track_post that leaves commands pending, by a failed upload (retry) and once
+// at start, and disarmed by every upload. Only one timer runs, for the earliest due time,
+// and nothing ticks while nothing is pending. When it fires, the processor checks the
+// store again (ShouldFlush), so a timer that fires early only arms the next one.
 type trackFlushTimer struct {
 	pub trackFlushPublisher
 
-	mu      sync.Mutex
-	timer   *time.Timer
-	due     time.Time
-	gen     uint64
-	stopped bool
+	mu       sync.Mutex
+	timer    *time.Timer
+	due      time.Time
+	gen      uint64
+	failures int
+	stopped  bool
 }
 
 // trackFlusher is the daemon's flush timer; nil (tests, AI cloud only mode) arms nothing.
 var trackFlusher *trackFlushTimer
 
-// StartTrackFlushTimer lets the daemon upload pending commands after the flush interval.
+// StartTrackFlushTimer lets the daemon upload pending commands after the flush interval,
+// starting with a look at what an earlier daemon left pending.
 func StartTrackFlushTimer(pub trackFlushPublisher) {
 	trackFlusher = &trackFlushTimer{pub: pub}
+	trackFlusher.arm(startupTrackFlushDelay)
 }
 
 // StopTrackFlushTimer stops the flush timer before the channel it publishes to closes.
@@ -75,6 +87,23 @@ func (t *trackFlushTimer) arm(d time.Duration) {
 	t.timer = time.AfterFunc(d, func() { t.fire(gen) })
 }
 
+// retry arms the timer after a failed upload: the flush interval, doubled with every
+// failure in a row up to maxTrackFlushRetryDelay, so a daemon offline for hours tries a
+// few times an hour. No interval (count only) means no retry, as before the timer.
+func (t *trackFlushTimer) retry(interval time.Duration) {
+	if t == nil || interval <= 0 {
+		return
+	}
+	t.mu.Lock()
+	t.failures++
+	d := interval
+	for i := 1; i < t.failures && d < maxTrackFlushRetryDelay; i++ {
+		d *= 2
+	}
+	t.mu.Unlock()
+	t.arm(min(d, maxTrackFlushRetryDelay))
+}
+
 // disarm drops the pending flush: an upload has just sent what it was for.
 func (t *trackFlushTimer) disarm() {
 	if t == nil {
@@ -82,6 +111,7 @@ func (t *trackFlushTimer) disarm() {
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	t.failures = 0
 	t.clearLocked()
 }
 
@@ -133,13 +163,14 @@ func (t *trackFlushTimer) fire(gen uint64) {
 	}
 }
 
-// handlePubSubTrackFlush uploads every pending command, however few: the flush timer
-// posts it once the oldest of them has waited the flush interval.
+// handlePubSubTrackFlush uploads the pending commands when ShouldFlush says so: the flush
+// timer posts it once the oldest of them has waited the flush interval, after a failed
+// upload, and at start. Otherwise it arms the timer for when they will be due.
 func handlePubSubTrackFlush(ctx context.Context) error {
 	cfg, err := stConfig.ReadConfigFile(ctx)
 	if err != nil {
 		slog.Error("Failed to read config in track_flush handler", slog.Any("err", err))
 		return err
 	}
-	return flushTrackedCommands(ctx, trackStore(), cfg, true)
+	return flushTrackedCommands(ctx, trackStore(), cfg)
 }
