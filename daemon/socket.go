@@ -33,6 +33,9 @@ const (
 	// engine is enabled).
 	SocketMessageTypeTrackPre  SocketMessageType = "track_pre"
 	SocketMessageTypeTrackPost SocketMessageType = "track_post"
+	// SocketMessageTypeTrackFlush uploads the pending commands whatever FlushCount says.
+	// The daemon posts it to itself (trackFlushTimer); the socket never takes one.
+	SocketMessageTypeTrackFlush SocketMessageType = "track_flush"
 	// SocketMessageTypeListCommands requests the locally buffered commands from
 	// the daemon (request/response), used by `shelltime ls` when the bolt store
 	// is enabled and the CLI cannot open the daemon-locked DB.

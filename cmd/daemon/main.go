@@ -139,6 +139,11 @@ func main() {
 		}
 	}
 
+	// Upload commands that wait for flushCount once they have waited flushInterval
+	if !aiCloudOnly {
+		daemon.StartTrackFlushTimer(pubsub)
+	}
+
 	go daemon.SocketTopicProcessor(msg)
 
 	// Start AICodeOtel service if enabled (OTEL gRPC passthrough for Claude Code, Codex, etc.)
@@ -239,6 +244,7 @@ func main() {
 	<-sigChan
 
 	// Cleanup: finish what the socket already acknowledged before closing the channel
+	daemon.StopTrackFlushTimer()
 	processor.Shutdown(daemon.ShutdownDrainTimeout)
 	pubsub.Close()
 }

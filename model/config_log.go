@@ -18,6 +18,7 @@ func (c ShellTimeConfig) LogValue() slog.Value {
 		slog.String("apiEndpoint", c.APIEndpoint),
 		slog.String("webEndpoint", c.WebEndpoint),
 		slog.Int("flushCount", c.FlushCount),
+		slog.Int("flushInterval", c.FlushInterval),
 		slog.Int("gcTime", c.GCTime),
 		boolPtrAttr("dataMasking", c.DataMasking),
 		boolPtrAttr("enableMetrics", c.EnableMetrics),

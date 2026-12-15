@@ -112,6 +112,9 @@ type ShellTimeConfig struct {
 	WebEndpoint string `toml:"WebEndpoint" yaml:"webEndpoint,omitempty" json:"webEndpoint,omitempty"`
 	// how often sync to server
 	FlushCount int `toml:"FlushCount,omitempty" yaml:"flushCount,omitempty" json:"flushCount,omitempty"`
+	// how long, in seconds, a command may wait for FlushCount before it is synced anyway.
+	// 0 means DefaultFlushInterval, a negative value syncs by count alone
+	FlushInterval int `toml:"FlushInterval,omitempty" yaml:"flushInterval,omitempty" json:"flushInterval,omitempty"`
 	// how long the synced data would keep in db:
 	// unit is days
 	GCTime int `toml:"GCTime,omitempty" yaml:"gcTime,omitempty" json:"gcTime,omitempty"`

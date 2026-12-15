@@ -100,6 +100,14 @@ On SIGTERM `SocketHandler.Shutdown` stops accepting, saves heartbeats still queu
 times out (a sync to a slow server holds the single processor), it saves the heartbeats still in the channel
 (`GoChannel.PendingPayloads`) before closing it; one may then be both sent and saved, which the heartbeat id dedupes.
 
+Commands (`track_post`) are uploaded in batches (`flushTrackedCommands`, `daemon/handlers.track.go`): the first one
+at once (no cursor yet), then once `flushCount` are pending or the oldest has waited `flushInterval` seconds
+(`TrackingBuildResult.ShouldFlush`, default 30 s, negative turns the time limit off). A post that leaves commands
+pending arms `trackFlushTimer` (`daemon/track_flush.go`, one `time.AfterFunc` for the earliest due time, nothing
+ticking while nothing is pending), which publishes a `track_flush` message to the channel, so the upload runs on the
+same single processor as the posts; every upload disarms it. The socket never takes `track_flush`. The CLI's own
+sync (`trySyncLocalToServer`, no daemon) uses the same rule, checked at the next command.
+
 Optional daemon services (feature-gated via config):
 - **CCInfoTimerService**: Lazy-fetch background timer for Claude Code statusline data (cost, quota, git info), plus an always-on Anthropic usage sync (10-min interval, only while a `claude` process is running) that pushes quota to `/api/v1/anthropic-usage` without needing statusline activity
 - **CodexUsageSyncService**: Syncs Codex usage to `/api/v1/codex-usage` every 10 min, only while a `codex`/`chatgpt` process is running (both intervals share the `usageSyncInterval` const in `daemon/usage_sync.go`)

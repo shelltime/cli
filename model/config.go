@@ -154,6 +154,9 @@ func mergeConfig(base, local *ShellTimeConfig) {
 	if local.FlushCount > 0 {
 		base.FlushCount = local.FlushCount
 	}
+	if local.FlushInterval != 0 {
+		base.FlushInterval = local.FlushInterval
+	}
 	if local.GCTime > 0 {
 		base.GCTime = local.GCTime
 	}

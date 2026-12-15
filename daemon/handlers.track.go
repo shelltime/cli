@@ -88,17 +88,20 @@ func handlePubSubTrackPost(ctx context.Context, payload interface{}) error {
 		return err
 	}
 
+	return flushTrackedCommands(ctx, store, cfg, false)
+}
+
+// flushTrackedCommands runs the flush/sync/cursor/prune cycle against store. Without
+// force the commands go only when ShouldFlush says so (the first batch, FlushCount of
+// them, or one that has waited the flush interval); otherwise the flush timer is armed
+// for when the oldest of them will have waited it.
+func flushTrackedCommands(ctx context.Context, store model.CommandStore, cfg model.ShellTimeConfig, force bool) error {
 	result, err := model.BuildTrackingData(ctx, store, cfg)
 	if err != nil {
 		return err
 	}
 	if len(result.Data) == 0 {
-		return nil
-	}
-
-	// Respect FlushCount, allowing the very first batch through (no cursor yet).
-	if !result.NoCursorExist && len(result.Data) < cfg.FlushCount {
-		slog.Debug("not enough data to flush", slog.Int("current", len(result.Data)), slog.Int("flushCount", cfg.FlushCount))
+		trackFlusher.disarm()
 		return nil
 	}
 
@@ -110,6 +113,14 @@ func handlePubSubTrackPost(ctx context.Context, payload interface{}) error {
 		return nil
 	}
 
+	if !force && !result.ShouldFlush(cfg, time.Now()) {
+		slog.Debug("not enough data to flush", slog.Int("current", len(result.Data)), slog.Int("flushCount", cfg.FlushCount))
+		if due := result.FlushDueIn(cfg, time.Now()); due >= 0 {
+			trackFlusher.arm(due)
+		}
+		return nil
+	}
+
 	args := model.PostTrackArgs{
 		CursorID: result.LatestRecordingTime.UnixNano(),
 		Data:     result.Data,
@@ -118,11 +129,13 @@ func handlePubSubTrackPost(ctx context.Context, payload interface{}) error {
 
 	if err := sendTrackArgsToServer(ctx, args); err != nil {
 		slog.Error("Failed to send tracking data from command store", slog.Any("err", err))
-		// Leave the data in the store; a later post will retry. Do not advance
-		// the cursor. Returning an error nacks the message, and the subscriber
-		// redelivers it — which appends this post command again.
+		// Leave the data in the store; a later post will retry (the next one at
+		// once, since these commands are past the flush interval by then). Do not
+		// advance the cursor. Returning an error nacks the message, and the
+		// subscriber redelivers it — which appends this post command again.
 		return nil
 	}
+	trackFlusher.disarm()
 
 	if err := store.SetCursor(ctx, result.LatestRecordingTime); err != nil {
 		slog.Error("Failed to advance cursor", slog.Any("err", err))
