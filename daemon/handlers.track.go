@@ -153,8 +153,12 @@ func flushTrackedCommands(ctx context.Context, store model.CommandStore, cfg mod
 	trackFlusher.disarm()
 
 	if err := store.SetCursor(ctx, result.LatestRecordingTime); err != nil {
+		// The commands went, but the store still counts them as pending. Send them
+		// again later, also when no other command comes: the server drops commands it
+		// already has (a unique index, ON CONFLICT DO NOTHING). Ack, as above.
 		slog.Error("Failed to advance cursor", slog.Any("err", err))
-		return err
+		trackFlusher.retry(cfg.FlushIntervalDuration())
+		return nil
 	}
 	if err := store.Prune(ctx, result.LatestRecordingTime); err != nil {
 		slog.Warn("Failed to prune synced commands", slog.Any("err", err))

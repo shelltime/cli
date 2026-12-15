@@ -196,7 +196,8 @@ func TestX3TrySyncLocalToServer_NotEnoughToFlush(t *testing.T) {
 		APIEndpoint: srv.URL,
 		SocketPath:  filepath.Join(t.TempDir(), "absent.sock"),
 		FlushCount:  100, // well above the single row available
-		// the seeded command is a minute old: past the default flush interval
+		// above the default 30 s: the seeded command is a minute old, so the default
+		// interval would flush it, which this test is not about
 		FlushInterval: 300,
 	}
 	require.NoError(t, trySyncLocalToServer(context.Background(), cfg, syncOptions{}))

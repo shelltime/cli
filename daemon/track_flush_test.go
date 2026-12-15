@@ -410,6 +410,12 @@ func TestTrackFlushTimer_RetryReplacesASoonerTimer(t *testing.T) {
 	assert.Equal(t, due, got)
 }
 
+func TestTrackFlushTimer_NilArmedIsFalse(t *testing.T) {
+	var flusher *trackFlushTimer
+	_, armed := flusher.armed()
+	assert.False(t, armed)
+}
+
 func TestTrackFlushTimer_RetryBackoff(t *testing.T) {
 	flusher := withTrackFlusher(t, newRecordingPublisher())
 

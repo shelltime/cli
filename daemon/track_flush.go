@@ -32,7 +32,7 @@ type trackFlushPublisher interface {
 // trackFlushTimer uploads the commands that wait for FlushCount once the oldest of them
 // has waited the flush interval, also when no further command comes to send them. It is
 // armed by a track_post that leaves commands pending, while signed out, by a failed
-// upload or read (retry) and once at start, and disarmed by every successful upload. Only one timer runs, for the earliest due time,
+// upload, read or cursor write (retry) and once at start, and disarmed by every successful upload. Only one timer runs, for the earliest due time,
 // and nothing ticks while nothing is pending. When it fires, the processor checks the
 // store again (ShouldFlush), so a timer that fires early only arms the next one.
 type trackFlushTimer struct {
@@ -145,6 +145,9 @@ func (t *trackFlushTimer) clearLocked() {
 
 // armed reports whether a flush is pending, and when it is due.
 func (t *trackFlushTimer) armed() (time.Time, bool) {
+	if t == nil {
+		return time.Time{}, false
+	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return t.due, t.timer != nil

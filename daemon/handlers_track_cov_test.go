@@ -241,9 +241,11 @@ func TestX3TrackPost_NoTokenLeavesCursor(t *testing.T) {
 }
 
 // TestX3TrackPost_SetCursorError covers the SetCursor error branch after a
-// successful send.
+// successful send: the message is acked (a nack would save the post again) and
+// the flush timer sends the batch again later.
 func TestX3TrackPost_SetCursorError(t *testing.T) {
 	x3SwapTrackGlobals(t)
+	flusher := withTrackFlusher(t, newRecordingPublisher())
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
@@ -263,8 +265,10 @@ func TestX3TrackPost_SetCursorError(t *testing.T) {
 	require.NoError(t, store.SavePre(context.Background(), cmd, now))
 
 	err := handlePubSubTrackPost(context.Background(), TrackEventPayload{Command: cmd, RecordingTimeNano: now.UnixNano()})
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "cursor boom")
+	require.NoError(t, err)
+	assert.Equal(t, 1, store.savePostCalls)
+	_, armed := flusher.armed()
+	assert.True(t, armed, "the batch is sent again later")
 }
 
 // TestX3TrackPost_PruneErrorStillSucceeds covers the Prune warn-only branch: a
