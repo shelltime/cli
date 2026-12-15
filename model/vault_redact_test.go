@@ -87,7 +87,6 @@ func TestRedactVaultValue(t *testing.T) {
 		`shelltime vault set --name=X --value -`,
 		`shelltime vault set --name=X --value=-`,
 		`shelltime vault set --name=X --value=`,
-		`mytool --value=42`,
 		`git commit -m "vault work"`,
 		`shelltime vault set --value='***' --name=X`,
 	} {
@@ -96,9 +95,26 @@ func TestRedactVaultValue(t *testing.T) {
 }
 
 func TestRedactVaultValue_OtherFlagsOnAVaultLine(t *testing.T) {
-	// A line that mentions the vault has every --value hidden: the vault command may be named
-	// through a variable, which can't be told from another program
+	// Every --value is hidden: the vault command may be named through a variable, which can't
+	// be told from another program
 	assert.Equal(t, `echo vault joke && mytool --value='***'`, RedactVaultValue(`echo vault joke && mytool --value=42`))
+}
+
+func TestRedactVaultValue_VaultNamedWithoutTheWord(t *testing.T) {
+	// An alias, a function or a variable names the vault command without "vault" on the line
+	for in, want := range map[string]string{
+		`vt set API_KEY --value=` + vaultTestSecret:             `vt set API_KEY --value='***'`,
+		`vt set API_KEY --value "sk ` + vaultTestSecret + `"`:   `vt set API_KEY --value '***'`,
+		`$ST set API_KEY -value=` + vaultTestSecret:             `$ST set API_KEY -value='***'`,
+		`secret_set API_KEY --value ` + vaultTestSecret + ` -q`: `secret_set API_KEY --value '***' -q`,
+		`mytool --value=42`: `mytool --value='***'`,
+	} {
+		got := RedactVaultValue(in)
+		assert.Equal(t, want, got, in)
+		assert.NotContains(t, got, vaultTestSecret, in)
+	}
+	assert.Equal(t, `{"command":"vt set K --value='***'"}`, RedactVaultText(`{"command":"vt set K --value=`+vaultTestSecret+`"}`))
+	assert.Equal(t, map[string]any{"command": "vt set K --value='***'"}, RedactVaultMap(map[string]any{"command": "vt set K --value=" + vaultTestSecret}))
 }
 
 func TestRedactVaultValue_TooDeep(t *testing.T) {
@@ -201,8 +217,8 @@ func TestRedactVaultMap(t *testing.T) {
 	assert.Equal(t, "shelltime vault set --value="+vaultTestSecret, m["full_command"], "the map it was given is left as it was")
 	assert.Equal(t, vaultTestSecret+"-2", m["nested"].(map[string]any)["argv"].([]any)[4])
 
-	plain := map[string]any{"command": "mytool --value=1"}
-	assert.Equal(t, plain, RedactVaultMap(plain), "nothing mentions the vault")
+	plain := map[string]any{"command": "mytool --values=1"}
+	assert.Equal(t, plain, RedactVaultMap(plain), "no --value flag")
 	assert.Nil(t, RedactVaultMap(nil))
 }
 

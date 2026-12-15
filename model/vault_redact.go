@@ -24,10 +24,12 @@ const (
 	vaultRedactMaxDepth = 8
 )
 
-// vaultRedactionMayApply is the cheap test every text takes: only one that mentions the vault
-// and a value is read.
+// vaultRedactionMayApply is the cheap test every text takes: only one that mentions a value is
+// read. It doesn't ask for "vault" too: a vault command can be named without the word, through
+// an alias (alias vt='shelltime vault'; vt set K --value=…), a function or a variable, which
+// the line itself can't show.
 func vaultRedactionMayApply(s string) bool {
-	return strings.Contains(s, "vault") && strings.Contains(s, "value")
+	return strings.Contains(s, "value")
 }
 
 // RedactVaultValue hides the values a shell command line gives a --value flag: --value=V,
@@ -36,9 +38,9 @@ func vaultRedactionMayApply(s string) bool {
 // command (bash -c '…') or a substitution. Quoting that the value may have left open (an
 // apostrophe in it, with only plain words after it before the quote that doesn't close)
 // hides the rest of the line. It is cheap for every other command: only a line that mentions
-// "vault" and "value" is read, and track runs it on each one. A line that mentions the vault has every --value hidden, also
-// one given to another program: a vault command can be named through a variable
-// (V='shelltime vault set'; $V --value=…).
+// "value" is read, and track runs it on each one. Every --value is hidden, also one given to
+// another program: a vault command can be named through an alias, a function or a variable
+// (alias vt='shelltime vault'; vt set K --value=…), which the line can't tell apart.
 func RedactVaultValue(command string) string {
 	if !vaultRedactionMayApply(command) {
 		return command
@@ -113,10 +115,10 @@ func vaultMarshalJSON(v any) (string, error) {
 	return strings.TrimSuffix(buf.String(), "\n"), nil
 }
 
-// vaultJSONMentions reports whether the strings in v, however deep, mention the vault and a
-// value.
+// vaultJSONMentions reports whether the strings in v, however deep, mention a value (see
+// vaultRedactionMayApply for why not the vault too).
 func vaultJSONMentions(v any) bool {
-	return vaultJSONHas(v, "vault", "value")
+	return vaultJSONHas(v, "value")
 }
 
 // vaultJSONHas reports whether the strings in v, however deep, hold every one of words.
