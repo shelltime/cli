@@ -341,6 +341,24 @@ func TestTrackFlush_FailedUploadIsRetried(t *testing.T) {
 	assert.WithinDuration(t, time.Now().Add(time.Minute), due, 2*time.Second)
 }
 
+// A failure replaces a timer due sooner: the backoff holds even when a not-yet-due
+// flush was armed before the upload failed.
+func TestTrackFlushTimer_RetryReplacesASoonerTimer(t *testing.T) {
+	flusher := withTrackFlusher(t, newRecordingPublisher())
+
+	flusher.arm(time.Second)
+	start := time.Now()
+	flusher.retry(30 * time.Second)
+	due, armed := flusher.armed()
+	require.True(t, armed)
+	assert.WithinDuration(t, start.Add(30*time.Second), due, 2*time.Second)
+
+	// An arm due after it leaves it as it is
+	flusher.arm(time.Minute)
+	got, _ := flusher.armed()
+	assert.Equal(t, due, got)
+}
+
 func TestTrackFlushTimer_RetryBackoff(t *testing.T) {
 	flusher := withTrackFlusher(t, newRecordingPublisher())
 

@@ -67,17 +67,22 @@ func (t *trackFlushTimer) arm(d time.Duration) {
 	if t == nil {
 		return
 	}
-	if d < minTrackFlushDelay {
-		d = minTrackFlushDelay
-	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	t.armLocked(d, false)
+}
+
+// armLocked sets the timer to fire in d. Unless replace, a timer due sooner is kept.
+func (t *trackFlushTimer) armLocked(d time.Duration, replace bool) {
 	if t.stopped {
 		return
 	}
+	if d < minTrackFlushDelay {
+		d = minTrackFlushDelay
+	}
 	due := time.Now().Add(d)
 	if t.timer != nil {
-		if !t.due.After(due) {
+		if !replace && !t.due.After(due) {
 			return
 		}
 		t.timer.Stop()
@@ -90,19 +95,21 @@ func (t *trackFlushTimer) arm(d time.Duration) {
 
 // retry arms the timer after a failed upload: the flush interval, doubled with every
 // failure in a row up to maxTrackFlushRetryDelay, so a daemon offline for hours tries a
-// few times an hour. No interval (count only) means no retry, as before the timer.
+// few times an hour. It replaces a timer due sooner, which was set for the commands
+// before the failure and would hit the server again before the backoff. No interval
+// (count only) means no retry, as before the timer.
 func (t *trackFlushTimer) retry(interval time.Duration) {
 	if t == nil || interval <= 0 {
 		return
 	}
 	t.mu.Lock()
+	defer t.mu.Unlock()
 	t.failures++
 	d := interval
 	for i := 1; i < t.failures && d < maxTrackFlushRetryDelay; i++ {
 		d *= 2
 	}
-	t.mu.Unlock()
-	t.arm(min(d, maxTrackFlushRetryDelay))
+	t.armLocked(min(d, maxTrackFlushRetryDelay), true)
 }
 
 // disarm drops the pending flush: an upload has just sent what it was for.
