@@ -175,7 +175,8 @@ func TestX3TrackPost_SavePostError(t *testing.T) {
 }
 
 // TestX3TrackPost_BuildTrackingDataError covers the BuildTrackingData error
-// branch: GetPostCommands errors after the post is persisted.
+// branch: GetPostCommands errors after the post is persisted. The message is acked,
+// since a nack would redeliver it and save the post again; the flush timer retries.
 func TestX3TrackPost_BuildTrackingDataError(t *testing.T) {
 	x3SwapTrackGlobals(t)
 	commandStore = &x3TrackStore{getPostErr: errors.New("get post boom")}
@@ -184,8 +185,7 @@ func TestX3TrackPost_BuildTrackingDataError(t *testing.T) {
 	stConfig = mc
 
 	err := handlePubSubTrackPost(context.Background(), x3TrackPayload("ls"))
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "get post boom")
+	require.NoError(t, err)
 }
 
 // TestX3TrackPost_SendErrorLeavesCursor covers the send-failure branch: the

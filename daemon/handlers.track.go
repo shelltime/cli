@@ -98,10 +98,13 @@ func handlePubSubTrackPost(ctx context.Context, payload interface{}) error {
 func flushTrackedCommands(ctx context.Context, store model.CommandStore, cfg model.ShellTimeConfig) error {
 	result, err := model.BuildTrackingData(ctx, store, cfg)
 	if err != nil {
-		// The store couldn't be read (a lock held, an IO error). Look again later, also
-		// when no other command comes: the flush that failed here may be the timer's.
+		// The store couldn't be read (an IO error). Look again later, also when no other
+		// command comes: the flush that failed here may be the timer's. Ack, as for a
+		// failed upload: a nack would redeliver the message at once, running SavePost
+		// again for a track_post and counting each redelivery as another failure.
+		slog.Error("Failed to read the command store for an upload", slog.Any("err", err))
 		trackFlusher.retry(cfg.FlushIntervalDuration())
-		return err
+		return nil
 	}
 	if len(result.Data) == 0 {
 		trackFlusher.disarm()

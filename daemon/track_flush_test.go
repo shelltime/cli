@@ -240,10 +240,24 @@ func TestTrackFlush_StoreReadErrorArmsARetry(t *testing.T) {
 	pendingCommand(t, store, "ls", time.Now().Add(-time.Minute))
 
 	start := time.Now()
-	require.Error(t, handlePubSubTrackFlush(context.Background()))
+	require.NoError(t, handlePubSubTrackFlush(context.Background()), "acked: a nack would redeliver it at once")
 	due, armed := flusher.armed()
 	require.True(t, armed)
 	assert.WithinDuration(t, start.Add(30*time.Second), due, 2*time.Second)
+}
+
+// A track_post whose upload can't read the store is acked: a nack would have the channel
+// run SavePost again for each redelivery.
+func TestTrackPost_StoreReadErrorIsAcked(t *testing.T) {
+	store := &fakeCommandStore{cursor: time.Now().Add(-time.Hour), readErr: errors.New("store busy")}
+	withTrackHandlers(t, store, model.ShellTimeConfig{Token: "t", FlushCount: 10, FlushInterval: 30})
+	flusher := withTrackFlusher(t, newRecordingPublisher())
+
+	trackPost(t, store, "ls", time.Now())
+
+	assert.Len(t, store.post, 1)
+	_, armed := flusher.armed()
+	assert.True(t, armed)
 }
 
 // The daemon started before sign-in: once the config has a token, the timer's flush
