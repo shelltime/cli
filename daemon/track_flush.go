@@ -44,7 +44,9 @@ type trackFlushTimer struct {
 	due      time.Time
 	gen      uint64
 	failures int
-	stopped  bool
+	// retryBase is the delay the first failure of a run waited; the later ones double it
+	retryBase time.Duration
+	stopped   bool
 }
 
 // trackFlusher is the daemon's flush timer; nil (tests, AI cloud only mode) arms nothing.
@@ -120,7 +122,9 @@ func (t *trackFlushTimer) armLocked(d time.Duration, replace bool) {
 // before the failure and would hit the server again before the backoff. Until it fires,
 // uploads wait for it (backingOff). Count only
 // (no interval) still retries, from model.DefaultFlushInterval: the failure is acked,
-// so nothing else would send the batch before the next command.
+// so nothing else would send the batch before the next command. The first failure of a
+// run sets the base the later ones double, whatever interval they pass: a failure that
+// has no config to read the interval from never cuts the backoff short.
 func (t *trackFlushTimer) retry(interval time.Duration) {
 	if t == nil {
 		return
@@ -130,8 +134,11 @@ func (t *trackFlushTimer) retry(interval time.Duration) {
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	if t.failures == 0 {
+		t.retryBase = interval
+	}
 	t.failures++
-	d := interval
+	d := t.retryBase
 	for i := 1; i < t.failures && d < maxTrackFlushRetryDelay; i++ {
 		d *= 2
 	}
@@ -205,8 +212,10 @@ func (t *trackFlushTimer) fire(gen uint64) {
 		return
 	}
 	if err := t.pub.Publish(PubSubTopic, message.NewMessage(watermill.NewUUID(), buf)); err != nil {
-		// The next track_post arms it again
+		// Try again later, also when no command comes. A stopped timer (the channel
+		// closed at shutdown) arms nothing.
 		slog.Warn("Failed to publish track_flush message", slog.Any("err", err))
+		t.retry(model.DefaultFlushInterval)
 	}
 }
 

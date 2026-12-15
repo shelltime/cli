@@ -454,6 +454,45 @@ func TestTrackFlush_CursorFailuresBackOff(t *testing.T) {
 	assert.InDelta(t, 120*time.Second, delays[2], float64(2*time.Second))
 }
 
+func TestTrackFlushTimer_RetryKeepsTheFirstBase(t *testing.T) {
+	flusher := withTrackFlusher(t, newRecordingPublisher())
+
+	flusher.retry(5 * time.Minute)
+	// A failure with no config to read the interval from passes the default: the
+	// backoff still doubles the first failure's delay rather than shrinking to it
+	start := time.Now()
+	flusher.retry(model.DefaultFlushInterval)
+	due, armed := flusher.armed()
+	require.True(t, armed)
+	assert.WithinDuration(t, start.Add(10*time.Minute), due, 2*time.Second)
+
+	// A success starts over from the next failure's interval
+	flusher.disarm()
+	start = time.Now()
+	flusher.retry(model.DefaultFlushInterval)
+	due, _ = flusher.armed()
+	assert.WithinDuration(t, start.Add(model.DefaultFlushInterval), due, 2*time.Second)
+}
+
+type failingPublisher struct{ calls atomic.Int32 }
+
+func (p *failingPublisher) Publish(string, ...*message.Message) error {
+	p.calls.Add(1)
+	return errors.New("closed")
+}
+
+func TestTrackFlushTimer_FailedPublishRetries(t *testing.T) {
+	pub := &failingPublisher{}
+	flusher := withTrackFlusher(t, pub)
+
+	flusher.arm(time.Millisecond)
+	require.Eventually(t, func() bool { return pub.calls.Load() == 1 }, 2*time.Second, time.Millisecond)
+	require.Eventually(t, func() bool {
+		due, armed := flusher.armed()
+		return armed && time.Until(due) > model.DefaultFlushInterval/2
+	}, 2*time.Second, time.Millisecond, "the flush is tried again later")
+}
+
 func TestTrackFlushTimer_RetryReplacesASoonerTimer(t *testing.T) {
 	flusher := withTrackFlusher(t, newRecordingPublisher())
 
