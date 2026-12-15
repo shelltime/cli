@@ -72,9 +72,12 @@ func writesToNonTerminalFile(w io.Writer) bool {
 
 // Loader represents a terminal spinner with optional shining text effect
 type Loader struct {
-	config         LoaderConfig
-	plain          bool
-	printedText    string
+	config      LoaderConfig
+	plain       bool
+	printedText string
+	// writeMu serializes plain lines and keeps them in order. Taken before mu
+	// and held across the write, which mu never is, so Stop never waits on it.
+	writeMu        sync.Mutex
 	mu             sync.Mutex
 	running        bool
 	stopChan       chan struct{}
@@ -127,6 +130,8 @@ func NewLoaderWithText(text string) *Loader {
 
 // Start begins the loading animation
 func (l *Loader) Start() {
+	l.writeMu.Lock()
+	defer l.writeMu.Unlock()
 	l.mu.Lock()
 	if l.running {
 		l.mu.Unlock()
@@ -180,6 +185,8 @@ func (l *Loader) Stop() {
 
 // UpdateText changes the displayed text while running
 func (l *Loader) UpdateText(text string) {
+	l.writeMu.Lock()
+	defer l.writeMu.Unlock()
 	l.mu.Lock()
 	l.config.Text = text
 	l.highlightIndex = 0 // Reset highlight position for new text
@@ -202,8 +209,8 @@ func (l *Loader) nextPlainLineLocked() string {
 	return text
 }
 
-// writePlainLine writes a plain line outside the lock, so a stalled stderr
-// never holds up Stop or UpdateText.
+// writePlainLine writes a plain line outside mu, so a stalled stderr never
+// holds up Stop. The caller holds writeMu.
 func (l *Loader) writePlainLine(line string) {
 	if line != "" {
 		fmt.Fprintln(l.config.PlainWriter, line)

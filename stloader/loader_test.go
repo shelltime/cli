@@ -392,3 +392,28 @@ func TestLoaderPlainStopDoesNotWaitForAStalledWriter(t *testing.T) {
 		t.Fatal("Stop waited for a write to the plain writer")
 	}
 }
+
+func TestLoaderPlainConcurrentUpdatesDoNotRace(t *testing.T) {
+	var lines bytes.Buffer
+	plain := true
+	l := NewLoader(LoaderConfig{Writer: &bytes.Buffer{}, PlainWriter: &lines, Plain: &plain, Text: "start"})
+	l.Start()
+	done := make(chan struct{})
+	for i := 0; i < 8; i++ {
+		go func(i int) {
+			for j := 0; j < 50; j++ {
+				l.UpdateText(strings.Repeat("x", i+1))
+			}
+			done <- struct{}{}
+		}(i)
+	}
+	for i := 0; i < 8; i++ {
+		<-done
+	}
+	l.Stop()
+	for _, line := range strings.Split(strings.TrimSuffix(lines.String(), "\n"), "\n") {
+		if line != "start" && strings.Trim(line, "x") != "" {
+			t.Fatalf("interleaved line %q", line)
+		}
+	}
+}
