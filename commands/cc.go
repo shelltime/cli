@@ -62,7 +62,7 @@ func installCCOtelConfig() (string, error) {
 	settingsService := model.NewClaudeSettingsAICodeOtelEnvService()
 	if err := settingsService.Install(); err != nil {
 		color.Red.Printf("Failed to install into %s: %v\n", settingsService.SettingsPath(), err)
-		return "", err
+		return "", reported(err)
 	}
 
 	// Migrate: drop the shell rc blocks written by older versions. Only touch files that have one.

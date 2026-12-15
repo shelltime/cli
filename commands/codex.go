@@ -47,7 +47,7 @@ func installCodexOtelConfig() error {
 
 	if err := service.Install(); err != nil {
 		color.Red.Printf("Failed to install Codex OTEL config: %v\n", err)
-		return err
+		return reported(err)
 	}
 
 	color.Green.Println("Codex OTEL configuration has been installed to ~/.codex/config.toml")
@@ -70,7 +70,7 @@ func commandCodexUninstall(c *cli.Context) error {
 
 	if err := service.Uninstall(); err != nil {
 		color.Red.Printf("Failed to uninstall Codex OTEL config: %v\n", err)
-		return err
+		return reported(err)
 	}
 
 	color.Green.Println("Codex OTEL configuration has been removed from ~/.codex/config.toml")

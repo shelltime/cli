@@ -77,7 +77,7 @@ func installAgentHooks(a agentHooks, global bool) error {
 
 	if agentHooksGOOS == "windows" {
 		color.Red.Printf("Failed to install the %s hooks: %v\n", a.name, model.ErrProjectHooksUnsupported)
-		return model.ErrProjectHooksUnsupported
+		return reported(model.ErrProjectHooksUnsupported)
 	}
 	if global {
 		return installGlobalAgentHooks(a)
@@ -88,12 +88,12 @@ func installAgentHooks(a agentHooks, global bool) error {
 		if errors.Is(err, model.ErrHomeIsNotAProject) {
 			color.Yellow.Printf("To track %s in every folder on this machine, run `%s --global`.\n", a.name, a.command)
 		}
-		return err
+		return reported(err)
 	}
 	svc := a.project(root)
 	if err := svc.Install(); err != nil {
 		color.Red.Printf("Failed to install the %s hooks: %v\n", a.name, err)
-		return err
+		return reported(err)
 	}
 	color.Green.Printf("%s hooks installed in %s\n", a.name, svc.Path())
 	if status, err := a.global().Status(); err == nil && globalHooksRecord(status) {
@@ -113,7 +113,7 @@ func installGlobalAgentHooks(a agentHooks) error {
 	svc := a.global()
 	if err := svc.Install(); err != nil {
 		color.Red.Printf("Failed to install the %s hooks: %v\n", a.name, err)
-		return err
+		return reported(err)
 	}
 	color.Green.Printf("%s hooks installed in %s\n", a.name, svc.Path())
 	color.Gray.Printf("They record %s in every folder on this machine; projects with ShellTime hooks of their own\n", a.name)
@@ -180,7 +180,7 @@ func uninstallAgentHooks(a agentHooks, global bool) error {
 	case !removed && projectErr == nil:
 		color.Yellow.Printf("No ShellTime hooks for %s to remove here or in %s.\n", a.name, user.Path())
 	}
-	return projectErr
+	return reported(projectErr)
 }
 
 // uninstallGlobalAgentHooks removes ShellTime from the agent's user-level hook file only, which
@@ -197,7 +197,7 @@ func uninstallGlobalAgentHooks(a agentHooks) error {
 	}
 	if err != nil {
 		color.Red.Printf("Failed to remove the %s hooks from %s: %v\n", a.name, svc.Path(), err)
-		return err
+		return reported(err)
 	}
 	color.Green.Printf("%s hooks removed from %s\n", a.name, svc.Path())
 	return nil

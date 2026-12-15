@@ -58,7 +58,7 @@ func daemonInstall(c *cli.Context) error {
 			color.Yellow.Printf("   reason: %v\n", err)
 			color.Yellow.Println("Install via Homebrew:  brew install shelltime/tap/shelltime")
 			color.Yellow.Println("Or via curl installer: curl -sSL https://shelltime.xyz/i | bash")
-			return fmt.Errorf("shelltime-daemon binary not found: %w", err)
+			return reported(fmt.Errorf("shelltime-daemon binary not found: %w", err))
 		}
 	}
 

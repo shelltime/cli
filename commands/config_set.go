@@ -84,7 +84,7 @@ func configSetSwitches(c *cli.Context, on bool) error {
 	if err != nil {
 		msg := err.Error()
 		color.Red.Println(strings.ToUpper(msg[:1]) + msg[1:])
-		return err
+		return reported(err)
 	}
 	keys := make([]string, len(switches))
 	settings := make([]model.ConfigBool, len(switches))
@@ -101,13 +101,13 @@ func configSetSwitches(c *cli.Context, on bool) error {
 		} else {
 			color.Red.Println(err.Error())
 		}
-		return err
+		return reported(err)
 	}
 
 	cfg, err := configService.ReadConfigFile(ctx, model.WithSkipCache())
 	if err != nil {
 		color.Red.Printf("Saved, but the config no longer loads: %v\n", err)
-		return err
+		return reported(err)
 	}
 
 	state := map[bool]string{true: "on", false: "off"}

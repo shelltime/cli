@@ -183,7 +183,7 @@ func ApplyTokenByHandshake(_ctx context.Context, config model.ShellTimeConfig) (
 		if time.Since(startedAt) > 10*time.Minute {
 			l.Stop()
 			color.Red.Println(" ❌ Failed to authenticate. Please retry with `shelltime init` or contact shelltime team (annatar.he+shelltime.xyz@gmail.com)")
-			return "", fmt.Errorf("authentication timeout")
+			return "", reported(fmt.Errorf("authentication timeout"))
 		}
 
 		token, err := hs.Check(ctx, hid)
@@ -238,7 +238,7 @@ func ApplyTokenByAppApproval(_ctx context.Context, config model.ShellTimeConfig,
 	stopIndicator()
 	if err != nil {
 		color.Red.Println(" ❌ " + err.Error())
-		return "", err
+		return "", reported(err)
 	}
 	return token, nil
 }

@@ -55,7 +55,8 @@ func TestX3CommandTrack_ConfigReadError(t *testing.T) {
 	app := &cli.App{Name: "t", Commands: []*cli.Command{TrackCommand}}
 	err := app.Run([]string{"t", "track", "--phase", "pre", "--shell", "bash", "--command", "ls", "--id", "1"})
 	require.Error(t, err)
-	assert.Equal(t, assert.AnError, err)
+	assert.ErrorIs(t, err, assert.AnError)
+	assert.Equal(t, 0, ExitCode(err), "a hook command never fails the shell")
 }
 
 // TestX3CommandTrack_ExcludedCommand covers the exclude-pattern branch: the

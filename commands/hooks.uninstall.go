@@ -29,17 +29,17 @@ func commandHooksUninstall(c *cli.Context) error {
 	// Uninstall hooks for all shells
 	if err := zshService.Uninstall(); err != nil {
 		color.Red.Printf("❌ Failed to uninstall zsh hook: %v\n", err)
-		return err
+		return reported(err)
 	}
 
 	if err := fishService.Uninstall(); err != nil {
 		color.Red.Printf("❌ Failed to uninstall fish hook: %v\n", err)
-		return err
+		return reported(err)
 	}
 
 	if err := bashService.Uninstall(); err != nil {
 		color.Red.Printf("❌ Failed to uninstall bash hook: %v\n", err)
-		return err
+		return reported(err)
 	}
 
 	color.Green.Println("✅ Shell hooks have been successfully uninstalled!")

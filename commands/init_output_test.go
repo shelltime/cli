@@ -205,6 +205,7 @@ func TestPrintAgentTelemetrySummary(t *testing.T) {
 		{name: "claude code failed", agents: []agentSetupStep{cc(boom), codex(nil)}, want: []string{"✅ Codex telemetry configured", "Failed to install Claude Code OTEL config: boom"}},
 		{name: "all four", agents: []agentSetupStep{cc(nil), codex(nil), cursor(nil), agy(nil)}, want: []string{"✅ Claude Code, Codex, Cursor and Antigravity telemetry configured"}},
 		{name: "cursor failed", agents: []agentSetupStep{cc(nil), codex(nil), cursor(boom)}, want: []string{"✅ Claude Code and Codex telemetry configured", "Failed to install Cursor hooks: boom"}},
+		{name: "a failure printed already", agents: []agentSetupStep{cc(reported(boom)), codex(nil)}, want: []string{"✅ Codex telemetry configured"}, notWant: []string{"Failed to install Claude Code"}},
 		{name: "everything failed", agents: []agentSetupStep{cc(boom), codex(boom)}, notWant: []string{"✅"}},
 		{name: "verbose has no summary", verbose: true, agents: []agentSetupStep{cc(nil), codex(nil)}, notWant: []string{"telemetry configured"}},
 	}
@@ -221,6 +222,81 @@ func TestPrintAgentTelemetrySummary(t *testing.T) {
 			assert.NotContains(t, out.String(), "Privacy")
 		})
 	}
+}
+
+func TestPrintInitWithoutDaemon(t *testing.T) {
+	out := captureColor(t)
+	printInitWithoutDaemon([]string{"Claude Code", "Codex"})
+	assert.Contains(t, out.String(), "set up, except for the daemon")
+	assert.Contains(t, out.String(), "Commands are still tracked")
+	assert.Contains(t, out.String(), "Claude Code and Codex activity reaches ShellTime only through the daemon")
+	assert.Contains(t, out.String(), "`shelltime daemon install`")
+	assert.NotContains(t, out.String(), "ShellTime is ready")
+
+	// No agent set up: the daemon is still the one command left
+	out = captureColor(t)
+	printInitWithoutDaemon(nil)
+	assert.Contains(t, out.String(), "To finish it, fix the problem above, then run `shelltime daemon install`.")
+	assert.NotContains(t, out.String(), "activity reaches")
+}
+
+func TestPrintDaemonStep(t *testing.T) {
+	out := captureColor(t)
+	printDaemonStep(false, nil)
+	assert.Contains(t, out.String(), "✅ Daemon installed and running")
+
+	out = captureColor(t)
+	printDaemonStep(true, nil)
+	assert.Empty(t, out.String())
+
+	out = captureColor(t)
+	printDaemonStep(false, errors.New("no systemd"))
+	assert.Contains(t, out.String(), "❌ Failed to install the daemon: no systemd")
+	assert.NotContains(t, out.String(), "✅")
+
+	// A failure the daemon step printed in its own words isn't repeated
+	out = captureColor(t)
+	printDaemonStep(false, reported(errors.New("shelltime-daemon binary not found")))
+	assert.Empty(t, out.String())
+}
+
+func TestFinishInit(t *testing.T) {
+	agents := func(ccErr, codexErr error) []agentSetupStep {
+		return []agentSetupStep{
+			{name: "Claude Code", retry: "shelltime cc install", err: ccErr},
+			{name: "Codex", retry: "shelltime codex install", err: codexErr},
+		}
+	}
+
+	out := captureColor(t)
+	assert.NoError(t, finishInit(nil, agents(nil, nil)))
+	assert.Contains(t, out.String(), "ShellTime is ready.")
+	assert.Contains(t, out.String(), "restart any running Claude Code or Codex sessions")
+
+	out = captureColor(t)
+	err := finishInit(errors.New("no systemd"), agents(nil, nil))
+	assert.ErrorIs(t, err, ErrInitIncomplete)
+	assert.Equal(t, 1, ExitCode(err))
+	assert.Contains(t, out.String(), "set up, except for the daemon")
+	assert.NotContains(t, out.String(), "ShellTime is ready")
+	assert.NotContains(t, out.String(), "To track")
+
+	// A failed agent step fails init too, and says how to finish it
+	out = captureColor(t)
+	err = finishInit(nil, agents(errors.New("permission denied"), nil))
+	assert.ErrorIs(t, err, ErrInitIncomplete)
+	assert.Contains(t, out.String(), "set up, except for Claude Code.")
+	assert.Contains(t, out.String(), "To track Claude Code, fix the problem above, then run `shelltime cc install`.")
+	assert.NotContains(t, out.String(), "shelltime codex install")
+	assert.NotContains(t, out.String(), "ShellTime is ready")
+
+	out = captureColor(t)
+	err = finishInit(errors.New("no systemd"), agents(nil, errors.New("read-only")))
+	assert.ErrorIs(t, err, ErrInitIncomplete)
+	assert.Contains(t, out.String(), "set up, except for the daemon")
+	assert.Contains(t, out.String(), "Claude Code activity reaches ShellTime only through the daemon")
+	assert.NotContains(t, out.String(), "Codex activity reaches", "Codex needs its own fix, not only the daemon")
+	assert.Contains(t, out.String(), "To track Codex, fix the problem above, then run `shelltime codex install`.")
 }
 
 func TestJoinWithOr(t *testing.T) {
@@ -326,4 +402,17 @@ func TestCommandGC_SetupHint(t *testing.T) {
 			}
 		})
 	}
+}
+
+// doctor --fix doesn't repeat the reason a fix already printed.
+func TestApplyDoctorFixesPrintsAFailureOnce(t *testing.T) {
+	out := captureColor(t)
+	fixes := []*doctorFix{
+		{Label: "printed its own", Run: func(*cli.Context) error { return reported(errors.New("disk full")) }},
+		{Label: "plain", Run: func(*cli.Context) error { return errors.New("no route") }},
+	}
+	applyDoctorFixes(nil, fixes, true)
+	assert.Equal(t, 0, strings.Count(out.String(), "disk full"))
+	assert.Contains(t, out.String(), "✗ Fix failed.")
+	assert.Contains(t, out.String(), "✗ Fix failed: no route")
 }
