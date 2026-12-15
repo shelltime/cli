@@ -60,7 +60,7 @@ func TestShouldLog(t *testing.T) {
 	assert.False(t, ShouldLog(ErrInitIncomplete))
 	assert.False(t, ShouldLog(fmt.Errorf("doctor: %w", ErrDoctorFoundProblems)))
 	assert.False(t, ShouldLog(ErrVaultFailed))
-	assert.False(t, ShouldLog(fmt.Errorf("sign in: %w", ErrAuthNotApproved)))
+	assert.True(t, ShouldLog(fmt.Errorf("sign in: %w", ErrAuthNotApproved)), "kept in the log, as before")
 	assert.False(t, ShouldLog(&VaultRunExitError{Code: 2}))
 	assert.False(t, ShouldLog(commandExitError{code: 2, err: errors.New("exit status 2")}))
 }

@@ -100,9 +100,11 @@ func isOutcome(err error) bool {
 }
 
 // ShouldLog says whether main writes err to the log file: every failure, but not how a
-// command ended (isOutcome) or a mistyped flag, which tell nothing to look into.
+// command ended (isOutcome) or a mistyped flag, which tell nothing to look into. A sign-in
+// through the app that didn't complete is still logged, as before: it may be a request
+// that never reached the server, and the log tells a timeout from a denial afterwards.
 func ShouldLog(err error) bool {
-	return err != nil && !isOutcome(err)
+	return err != nil && (!isOutcome(err) || errors.Is(err, ErrAuthNotApproved))
 }
 
 // hookUsageError is the OnUsageError of a command the shell hooks run: a flag it doesn't
