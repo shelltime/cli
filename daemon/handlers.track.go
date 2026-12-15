@@ -34,6 +34,9 @@ func parseTrackEvent(payload interface{}) (model.Command, time.Time, error) {
 	if err := json.Unmarshal(pb, &ev); err != nil {
 		return model.Command{}, time.Time{}, err
 	}
+	// `shelltime track` hides a vault value before it sends the line, and the zsh hook
+	// leaves such a line to it. Hide it here too, so no sender can store one.
+	ev.Command.Command = model.RedactVaultValue(ev.Command.Command)
 	recordingTime := time.Unix(0, ev.RecordingTimeNano)
 	return ev.Command, recordingTime, nil
 }
