@@ -117,6 +117,7 @@ Services initialize in `cmd/daemon/main.go`: check enabled flag → create → s
 
 ### Data Flow
 1. Shell hooks capture commands → CLI stores locally (file-based buffer)
+   - The zsh hook (`model/hooks/zsh.zsh`) skips the CLI when it can: with zsh's `zsh/net/socket` module it writes the `track_pre`/`track_post` message `shelltime track` would send straight to a daemon on `/tmp/shelltime.sock` (about 0.2 ms instead of ~8 ms per event, most of which is starting the Go binary). It falls back to `shelltime track` with no daemon, a line that mentions `vault` and `value` (track hides the value; the daemon's `parseTrackEvent` hides it again), or a control character it can't escape. Keep its message in step with `daemon.SendTrackEvent` (`daemon/zsh_hook_test.go` checks it). Bash and fish have no unix sockets, so they still exec `shelltime track`
 2. CLI sends sync message to daemon via Unix socket
 3. Daemon's pub/sub routes to sync handler
 4. Batch sync to shelltime.xyz API with optional encryption
