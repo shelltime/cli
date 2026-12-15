@@ -121,6 +121,18 @@ func TestRedactVaultValue_VaultNamedWithoutTheWord(t *testing.T) {
 	assert.Equal(t, `run tool --value '***' that's it`, RedactVaultValue(`run tool --value 5, that's it`))
 	assert.Equal(t, `the --value '***' worked, didn't it`, RedactVaultValue(`the --value flag worked, didn't it`))
 	assert.Equal(t, `the value is evaluated`, RedactVaultText(`the value is evaluated`))
+	assert.Equal(t, `mytool --value '***' that's vault-themed output`, RedactVaultValue(`mytool --value 5, that's vault-themed output`))
+	// A value that may have left its own quoting open hides the rest of the line, vault or not
+	for _, in := range []string{
+		`vt set DB_PASS --value='it's a secret, call 555-1234'`,
+		`vt set DB_PASS --value 'it's a secret, call 555-1234'`,
+		`vt set DB_PASS --value=it's a secret, call 555-1234`,
+		`shelltime vault set DB_PASS --value='it's a secret, call 555-1234'`,
+	} {
+		got := RedactVaultValue(in)
+		assert.NotContains(t, got, "secret", in)
+		assert.NotContains(t, got, "555", in)
+	}
 }
 
 func TestRedactVaultValue_TooDeep(t *testing.T) {

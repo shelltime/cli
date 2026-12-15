@@ -40,7 +40,7 @@ func vaultRedactionMayApply(s string) bool {
 // is quoted, escaped or substituted ('a b', "a \"b\"", a\ b, $(cmd …), `cmd`), also in a quoted
 // command (bash -c '…') or a substitution. Quoting that the value may have left open (an
 // apostrophe in it, with only plain words after it before the quote that doesn't close)
-// hides the rest of a line that mentions the vault. It is cheap for every other command: only a
+// hides the rest of the line. It is cheap for every other command: only a
 // line that holds "-value" is read, and track runs it on each one. Every --value is hidden, also one given to
 // another program: a vault command can be named through an alias, a function or a variable
 // (alias vt='shelltime vault'; vt set K --value=…), which the line can't tell apart.
@@ -314,8 +314,9 @@ func vaultValueSpans(s, repl string, depth int) []vaultSpan {
 	}
 	words, unterminated := vaultLex(s)
 	var spans []vaultSpan
-	// lastValue is the last value's span, valueWord the word that holds it
-	lastValue, valueWord := -1, -1
+	// lastValue is the last value's span, valueWord the word that holds it, valueQuoted
+	// whether the value as typed starts with a quote
+	lastValue, valueWord, valueQuoted := -1, -1, false
 	for k := 0; k < len(words); k++ {
 		w := words[k]
 		if w.op {
@@ -326,6 +327,8 @@ func vaultValueSpans(s, repl string, depth int) []vaultSpan {
 				if value != "" && value != "-" {
 					spans = append(spans, vaultSpan{w.start, w.end, vaultFlagPrefix(w.lit[:at]) + dashes + "value=" + repl})
 					lastValue, valueWord = len(spans)-1, k
+					_, typed, _ := strings.Cut(s[w.start:w.end], "value=")
+					valueQuoted = vaultStartsQuoted(typed)
 				}
 				continue
 			}
@@ -334,6 +337,7 @@ func vaultValueSpans(s, repl string, depth int) []vaultSpan {
 				if v := words[k]; v.lit != "" && v.lit != "-" {
 					spans = append(spans, vaultSpan{v.start, v.end, repl})
 					lastValue, valueWord = len(spans)-1, k
+					valueQuoted = vaultStartsQuoted(s[v.start:v.end])
 				}
 			}
 			continue
@@ -342,19 +346,27 @@ func vaultValueSpans(s, repl string, depth int) []vaultSpan {
 			spans = append(spans, vaultNestedSpans(s, n, repl, depth)...)
 		}
 	}
-	// Only a line that mentions the vault gives up the rest of itself to quoting left open: in
-	// any other text an apostrophe after the flag is far likelier prose (--value 5, that's it)
-	if lastValue >= 0 && strings.Contains(s, "vault") && vaultValueLeftOpen(words, valueWord, unterminated) {
+	// The rest of the line goes to quoting left open only when the value may have opened it:
+	// the value was typed quoted (--value='it's a secret') or the quote opens in its own word
+	// (--value=it's). An apostrophe a few words after an unquoted value is prose (--value 5,
+	// that's it), whatever else the line mentions.
+	if lastValue >= 0 && (valueQuoted || unterminated == words[valueWord].start) &&
+		vaultValueLeftOpen(words, valueWord, unterminated) {
 		spans = spans[:lastValue+1]
 		spans[lastValue].end = len(s)
 	}
 	return spans
 }
 
+// vaultStartsQuoted reports whether a value as typed starts with a quote.
+func vaultStartsQuoted(typed string) bool {
+	return strings.HasPrefix(typed, "'") || strings.HasPrefix(typed, `"`) || strings.HasPrefix(typed, "$'")
+}
+
 // vaultValueLeftOpen reports whether the quoting that doesn't close (the word starting at
 // unterminated) may be the value's own: the value's word itself, or a later word that only
 // plain words separate from it, as in --value='it's a secret', where the apostrophe closed the
-// quote and the last ' opened one. Then the rest of a line that mentions the vault is hidden. A command separator
+// quote and the last ' opened one. Then the rest of the line is hidden. A command separator
 // or a flag in between makes it another word's, as in --value=v --name=X; echo "oops.
 func vaultValueLeftOpen(words []vaultWord, valueWord, unterminated int) bool {
 	if unterminated < 0 || valueWord < 0 || words[valueWord].start > unterminated {
