@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
+	"syscall"
 
 	"github.com/gookit/color"
 	"github.com/urfave/cli/v2"
@@ -49,9 +50,61 @@ func hookAction(action cli.ActionFunc) cli.ActionFunc {
 	}
 }
 
+// commandExitError is the exit of a command `q` ran for the user, which main exits with,
+// like the one `vault run` ran (VaultRunExitError).
+type commandExitError struct {
+	code int
+	err  error
+}
+
+func (e commandExitError) Error() string { return e.err.Error() }
+func (e commandExitError) Unwrap() error { return e.err }
+
+// ranCommandExit is the exit code of a command ShellTime ran for the user: its own code,
+// or 128 + the signal that killed it, as a shell reports it.
+func ranCommandExit(exitErr *exec.ExitError) int {
+	code := exitErr.ExitCode()
+	if ws, ok := exitErr.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
+		code = 128 + int(ws.Signal())
+	}
+	if code <= 0 {
+		code = 1
+	}
+	return code
+}
+
+// isOutcome says err is how the command ended, not a fault of ShellTime's: the exit of a
+// command `vault run` or `q` ran, or one of the alreadyReported sentinels. Neither main's
+// log nor its error line needs it. This is the one list of them: ReportError and
+// ShouldLog both read it.
+func isOutcome(err error) bool {
+	var runExit *VaultRunExitError
+	if errors.As(err, &runExit) {
+		return true
+	}
+	var ran commandExitError
+	if errors.As(err, &ran) {
+		return true
+	}
+	for _, sentinel := range alreadyReported {
+		if errors.Is(err, sentinel) {
+			return true
+		}
+	}
+	return false
+}
+
+// ShouldLog says whether main writes err to the log file: every failure, but not how a
+// command ended (isOutcome), which tells nothing to look into.
+func ShouldLog(err error) bool {
+	return err != nil && !isOutcome(err)
+}
+
 // ExitCode is the process exit code for what a command returned: 0 without an error or
-// for a shell hook's failure, the code of the command `vault run` or `q` ran, else 1. A command that failed must not exit
-// 0, or a script (and `shelltime init` piped from the installer) reads it as done.
+// for a shell hook's failure, the code of the command `vault run` or `q` ran, else 1. A
+// command that failed must not exit 0, or a script (and `shelltime init` piped from the
+// installer) reads it as done. Only those two pass a child's code on: any other command
+// whose subprocess failed (systemctl in `daemon install`, say) exits 1.
 func ExitCode(err error) int {
 	if err == nil {
 		return 0
@@ -64,10 +117,9 @@ func ExitCode(err error) int {
 	if errors.As(err, &runExit) {
 		return runExit.Code
 	}
-	// A command `q` ran: its own code, like `vault run`
-	var ran *exec.ExitError
-	if errors.As(err, &ran) && ran.ExitCode() > 0 {
-		return ran.ExitCode()
+	var ran commandExitError
+	if errors.As(err, &ran) {
+		return ran.code
 	}
 	return 1
 }
@@ -77,11 +129,7 @@ func ExitCode(err error) int {
 // that couldn't reach the API stopped after "Initializing ShellTime..." and the reason
 // was only in ~/.shelltime/log.log.
 func ReportError(w io.Writer, err error) {
-	if err == nil {
-		return
-	}
-	var runExit *VaultRunExitError
-	if errors.As(err, &runExit) {
+	if err == nil || isOutcome(err) {
 		return
 	}
 	var marked reportedError
@@ -91,11 +139,6 @@ func ReportError(w io.Writer, err error) {
 	var hook hookError
 	if errors.As(err, &hook) {
 		return
-	}
-	for _, sentinel := range alreadyReported {
-		if errors.Is(err, sentinel) {
-			return
-		}
 	}
 	_, _ = fmt.Fprintln(w, color.Red.Sprintf("Error: %v", err))
 }

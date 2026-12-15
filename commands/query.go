@@ -3,6 +3,7 @@ package commands
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -265,6 +266,11 @@ func executeCommand(ctx context.Context, command string) error {
 	// Run the command
 	if err := cmd.Run(); err != nil {
 		color.Red.Printf("\nCommand failed: %v\n", err)
+		// The command's own exit: shelltime exits with its code, as `vault run` does
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) {
+			return commandExitError{code: ranCommandExit(exitErr), err: err}
+		}
 		return reported(err)
 	}
 

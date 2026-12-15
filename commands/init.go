@@ -93,17 +93,22 @@ func printDaemonStep(verbose bool, err error) {
 // the daemon or an agent's telemetry failed to install, after saying how to finish.
 func finishInit(daemonErr error, agents []agentSetupStep) error {
 	names := make([]string, 0, len(agents))
+	var configured []string
 	var failed []agentSetupStep
 	for _, a := range agents {
 		names = append(names, a.name)
 		if a.err != nil {
 			failed = append(failed, a)
+		} else {
+			configured = append(configured, a.name)
 		}
 	}
 	color.Println()
 	switch {
 	case daemonErr != nil:
-		printInitWithoutDaemon(names)
+		// An agent whose own step failed is named below with its own fix, not here:
+		// the daemon alone won't track it
+		printInitWithoutDaemon(configured)
 	case len(failed) > 0:
 		failedNames := make([]string, len(failed))
 		for i, a := range failed {
@@ -127,6 +132,10 @@ func finishInit(daemonErr error, agents []agentSetupStep) error {
 func printInitWithoutDaemon(agents []string) {
 	color.Yellow.Println("ShellTime is set up, except for the daemon.")
 	color.Normal.Println("Commands are still tracked, a little slower, from a new terminal.")
+	if len(agents) == 0 {
+		color.Normal.Println("To finish it, fix the problem above, then run `shelltime daemon install`.")
+		return
+	}
 	color.Normal.Printf("%s activity reaches ShellTime only through the daemon: fix the problem above, then run `shelltime daemon install`.\n", joinWithAnd(agents))
 }
 

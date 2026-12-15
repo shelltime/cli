@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -123,10 +122,9 @@ func run() int {
 		commands.VaultCommand,
 	}
 	err = app.Run(os.Args)
-	// The exit code of the command `vault run` ran is that command's, not a failure of ours
-	var runExit *commands.VaultRunExitError
-	if err != nil && !errors.As(err, &runExit) &&
-		!errors.Is(err, commands.ErrDoctorFoundProblems) && !errors.Is(err, commands.ErrVaultFailed) {
+	// How a command ended (the exit of the command `vault run` ran, doctor's problems)
+	// is not a failure of ours to log
+	if commands.ShouldLog(err) {
 		slog.Error("CLI error", slog.Any("err", err))
 	}
 	commands.CloseLogger()

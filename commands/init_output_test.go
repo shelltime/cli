@@ -231,6 +231,12 @@ func TestPrintInitWithoutDaemon(t *testing.T) {
 	assert.Contains(t, out.String(), "Claude Code and Codex activity reaches ShellTime only through the daemon")
 	assert.Contains(t, out.String(), "`shelltime daemon install`")
 	assert.NotContains(t, out.String(), "ShellTime is ready")
+
+	// No agent set up: the daemon is still the one command left
+	out = captureColor(t)
+	printInitWithoutDaemon(nil)
+	assert.Contains(t, out.String(), "To finish it, fix the problem above, then run `shelltime daemon install`.")
+	assert.NotContains(t, out.String(), "activity reaches")
 }
 
 func TestPrintDaemonStep(t *testing.T) {
@@ -282,6 +288,8 @@ func TestFinishInit(t *testing.T) {
 	err = finishInit(errors.New("no systemd"), agents(nil, errors.New("read-only")))
 	assert.ErrorIs(t, err, ErrInitIncomplete)
 	assert.Contains(t, out.String(), "set up, except for the daemon")
+	assert.Contains(t, out.String(), "Claude Code activity reaches ShellTime only through the daemon")
+	assert.NotContains(t, out.String(), "Codex activity reaches", "Codex needs its own fix, not only the daemon")
 	assert.Contains(t, out.String(), "To track Codex, fix the problem above, then run `shelltime codex install`.")
 }
 

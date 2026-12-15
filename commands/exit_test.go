@@ -29,7 +29,40 @@ func TestExitCode(t *testing.T) {
 	// `q` exits with the code of the command it ran
 	ran := exec.Command("sh", "-c", "exit 2").Run()
 	require.Error(t, ran)
-	assert.Equal(t, 2, ExitCode(reported(ran)))
+	var exitErr *exec.ExitError
+	require.ErrorAs(t, ran, &exitErr)
+	assert.Equal(t, 2, ExitCode(commandExitError{code: ranCommandExit(exitErr), err: ran}))
+
+	// Any other command whose subprocess failed exits 1, whatever the subprocess's code
+	systemctl := exec.Command("sh", "-c", "exit 5").Run()
+	require.Error(t, systemctl)
+	assert.Equal(t, 1, ExitCode(fmt.Errorf("failed to start service: %w", systemctl)))
+	assert.Equal(t, 1, ExitCode(reported(systemctl)))
+}
+
+func TestRanCommandExit(t *testing.T) {
+	var exitErr *exec.ExitError
+	require.ErrorAs(t, exec.Command("sh", "-c", "exit 3").Run(), &exitErr)
+	assert.Equal(t, 3, ranCommandExit(exitErr))
+
+	// Killed by a signal: 128 + the signal, as a shell reports it (SIGTERM is 15)
+	require.ErrorAs(t, exec.Command("sh", "-c", "kill -TERM $$").Run(), &exitErr)
+	assert.Equal(t, 143, ranCommandExit(exitErr))
+}
+
+func TestShouldLog(t *testing.T) {
+	assert.False(t, ShouldLog(nil))
+	assert.True(t, ShouldLog(errors.New("handshake init error")))
+	assert.True(t, ShouldLog(reported(errors.New("disk full"))))
+	assert.True(t, ShouldLog(hookError{errors.New("offline")}))
+
+	// How a command ended is nothing to look into
+	assert.False(t, ShouldLog(ErrInitIncomplete))
+	assert.False(t, ShouldLog(fmt.Errorf("doctor: %w", ErrDoctorFoundProblems)))
+	assert.False(t, ShouldLog(ErrVaultFailed))
+	assert.False(t, ShouldLog(fmt.Errorf("sign in: %w", ErrAuthNotApproved)))
+	assert.False(t, ShouldLog(&VaultRunExitError{Code: 2}))
+	assert.False(t, ShouldLog(commandExitError{code: 2, err: errors.New("exit status 2")}))
 }
 
 func TestHookAction(t *testing.T) {
@@ -62,6 +95,7 @@ func TestReportError(t *testing.T) {
 	assert.Empty(t, report(ErrVaultFailed))
 	assert.Empty(t, report(ErrInitIncomplete))
 	assert.Empty(t, report(&VaultRunExitError{Code: 2}))
+	assert.Empty(t, report(commandExitError{code: 2, err: errors.New("exit status 2")}))
 	assert.Empty(t, report(reported(errors.New("AI service is not available"))))
 	assert.Empty(t, report(fmt.Errorf("install: %w", reported(errors.New("disk full")))))
 }
