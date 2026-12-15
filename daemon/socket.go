@@ -413,8 +413,6 @@ func (p *SocketHandler) handleSessionPullRequests(msg SocketMessage) {
 	}()
 }
 
-// handleAgentHook queues one hook event and acknowledges it. hook-ingest saves an event the
-// daemon didn't acknowledge, so the answer only goes out once the event is queued.
 // publishCommandMessage queues a sync or command message for the processor and reports
 // whether the daemon took it. In AI cloud only mode it takes it by dropping it: no command
 // is collected, and the sender must not keep it itself either.
@@ -437,6 +435,8 @@ func (p *SocketHandler) publishCommandMessage(msg SocketMessage) bool {
 	return true
 }
 
+// handleAgentHook queues one hook event and acknowledges it. hook-ingest saves an event the
+// daemon didn't acknowledge, so the answer only goes out once the event is queued.
 func (p *SocketHandler) handleAgentHook(conn net.Conn, msg SocketMessage) {
 	encoder := json.NewEncoder(conn)
 	buf, err := json.Marshal(msg.Payload)
