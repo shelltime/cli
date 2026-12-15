@@ -341,7 +341,13 @@ func applyDoctorFixes(c *cli.Context, fixes []*doctorFix, assumeYes bool) bool {
 	for _, f := range fixes {
 		color.Cyan.Printf("\n→ %s\n", f.Label)
 		if err := f.Run(c); err != nil {
-			printError(fmt.Sprintf("Fix failed: %v", err))
+			// A fix that printed why it failed (reported) gets the status line alone
+			var marked reportedError
+			if errors.As(err, &marked) {
+				printError("Fix failed.")
+			} else {
+				printError(fmt.Sprintf("Fix failed: %v", err))
+			}
 			continue
 		}
 		printSuccess("Done.")

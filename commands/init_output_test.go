@@ -403,3 +403,16 @@ func TestCommandGC_SetupHint(t *testing.T) {
 		})
 	}
 }
+
+// doctor --fix doesn't repeat the reason a fix already printed.
+func TestApplyDoctorFixesPrintsAFailureOnce(t *testing.T) {
+	out := captureColor(t)
+	fixes := []*doctorFix{
+		{Label: "printed its own", Run: func(*cli.Context) error { return reported(errors.New("disk full")) }},
+		{Label: "plain", Run: func(*cli.Context) error { return errors.New("no route") }},
+	}
+	applyDoctorFixes(nil, fixes, true)
+	assert.Equal(t, 0, strings.Count(out.String(), "disk full"))
+	assert.Contains(t, out.String(), "✗ Fix failed.")
+	assert.Contains(t, out.String(), "✗ Fix failed: no route")
+}
