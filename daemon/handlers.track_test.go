@@ -275,3 +275,44 @@ func (s *TrackHandlerTestSuite) TestTrackPostParseError() {
 func TestTrackHandlerSuite(t *testing.T) {
 	suite.Run(t, new(TrackHandlerTestSuite))
 }
+
+// A finished command's pre and post arrive in one message, so its post is never handled
+// before its pre: with a flush due, the pair is uploaded with the shell's start and end.
+func (s *TrackHandlerTestSuite) TestTrackRunSavesPreThenPostAndSyncs() {
+	var sent model.PostTrackArgs
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&sent)
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer server.Close()
+
+	store := &fakeCommandStore{noCursorExist: true}
+	commandStore = store
+	stConfig = fakeConfigService{cfg: model.ShellTimeConfig{Token: "t", APIEndpoint: server.URL, FlushCount: 1}}
+
+	end := time.Now()
+	start := end.Add(-1500 * time.Millisecond)
+	pre := model.Command{Shell: "bash", SessionID: 1, Command: "vt set K --value=hunter2", Username: "u", Time: start}
+	post := pre
+	post.Time = end
+	post.Result = 3
+	// Through JSON, as the processor hands it over
+	raw, err := json.Marshal(TrackRunPayload{
+		Pre:  TrackEventPayload{Command: pre, RecordingTimeNano: end.UnixNano()},
+		Post: TrackEventPayload{Command: post, RecordingTimeNano: end.Add(time.Microsecond).UnixNano()},
+	})
+	require.NoError(s.T(), err)
+	var payload any
+	require.NoError(s.T(), json.Unmarshal(raw, &payload))
+	require.NoError(s.T(), handlePubSubTrackRun(context.Background(), payload))
+
+	require.Len(s.T(), store.pre, 1)
+	require.Len(s.T(), store.post, 1)
+	assert.NotContains(s.T(), store.pre[0].Command, "hunter2")
+	assert.NotContains(s.T(), store.post[0].Command, "hunter2")
+	require.Len(s.T(), sent.Data, 1)
+	assert.Equal(s.T(), start.UnixNano(), sent.Data[0].StartTimeNano)
+	assert.Equal(s.T(), end.UnixNano(), sent.Data[0].EndTimeNano)
+	assert.Equal(s.T(), 3, sent.Data[0].Result)
+	assert.NotContains(s.T(), sent.Data[0].Command, "hunter2")
+}

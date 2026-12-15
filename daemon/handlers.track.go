@@ -63,6 +63,24 @@ func handlePubSubTrackPre(ctx context.Context, payload interface{}) error {
 	return trackStore().SavePre(ctx, cmd, recordingTime)
 }
 
+// handlePubSubTrackRun persists a finished command: its pre, then its post, as
+// handlePubSubTrackPre and handlePubSubTrackPost would.
+func handlePubSubTrackRun(ctx context.Context, payload interface{}) error {
+	pb, err := json.Marshal(payload)
+	if err != nil {
+		return err
+	}
+	var run TrackRunPayload
+	if err := json.Unmarshal(pb, &run); err != nil {
+		slog.Error("Failed to parse track_run payload", slog.Any("err", err))
+		return err
+	}
+	if err := handlePubSubTrackPre(ctx, run.Pre); err != nil {
+		return err
+	}
+	return handlePubSubTrackPost(ctx, run.Post)
+}
+
 // handlePubSubTrackPost persists a post-execution command, then runs the
 // flush/sync/cursor/prune cycle against the active store — the daemon-side
 // equivalent of commands.trySyncLocalToServer.
