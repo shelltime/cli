@@ -98,6 +98,9 @@ func handlePubSubTrackPost(ctx context.Context, payload interface{}) error {
 func flushTrackedCommands(ctx context.Context, store model.CommandStore, cfg model.ShellTimeConfig) error {
 	result, err := model.BuildTrackingData(ctx, store, cfg)
 	if err != nil {
+		// The store couldn't be read (a lock held, an IO error). Look again later, also
+		// when no other command comes: the flush that failed here may be the timer's.
+		trackFlusher.retry(cfg.FlushIntervalDuration())
 		return err
 	}
 	if len(result.Data) == 0 {
@@ -107,13 +110,16 @@ func flushTrackedCommands(ctx context.Context, store model.CommandStore, cfg mod
 
 	// Nothing would be uploaded. Ack the message (a nack re-runs SavePost and
 	// duplicates the command) and leave the cursor where it is so a later
-	// authenticated sync can still send this batch. The timer looks again with a
-	// growing delay, so what is pending goes soon after a sign-in (`shelltime init`
+	// authenticated sync can still send this batch. The timer looks again within the
+	// flush interval, so what is pending goes soon after a sign-in (`shelltime init`
 	// writes the token to the config, which every flush reads again), also when no
-	// other command comes.
+	// other command comes. Being signed out is no failed upload: it doesn't grow the
+	// retry backoff, and the commands typed meanwhile don't push the timer out.
 	if cfg.Token == "" && len(cfg.Endpoints) == 0 {
 		slog.Debug("no token configured; leaving commands buffered for a later sync")
-		trackFlusher.retry(cfg.FlushIntervalDuration())
+		if interval := cfg.FlushIntervalDuration(); interval > 0 {
+			trackFlusher.arm(interval)
+		}
 		return nil
 	}
 

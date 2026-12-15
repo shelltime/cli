@@ -26,6 +26,9 @@ type fakeCommandStore struct {
 	pruneCalls     int
 
 	engine string
+
+	// readErr makes GetPreTree fail, as a store that can't be read
+	readErr error
 }
 
 func (f *fakeCommandStore) SavePre(ctx context.Context, cmd model.Command, rt time.Time) error {
@@ -44,6 +47,9 @@ func (f *fakeCommandStore) SavePost(ctx context.Context, cmd model.Command, resu
 }
 
 func (f *fakeCommandStore) GetPreTree(ctx context.Context) (map[string][]*model.Command, error) {
+	if f.readErr != nil {
+		return nil, f.readErr
+	}
 	tree := make(map[string][]*model.Command)
 	for _, c := range f.pre {
 		k := c.GetUniqueKey()

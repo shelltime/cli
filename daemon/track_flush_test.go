@@ -193,19 +193,56 @@ func TestTrackPost_BelowFlushCountArmsTheTimer(t *testing.T) {
 	assert.WithinDuration(t, before.Add(30*time.Second), due, 2*time.Second)
 }
 
-// Without a token nothing is sent, but the timer looks again later, so commands typed
-// before signing in go once the token is there, without another command.
-func TestTrackPost_NoTokenArmsARetry(t *testing.T) {
+// Without a token nothing is sent, but the timer looks again within the flush interval,
+// so commands typed before signing in go once the token is there, without another
+// command. Commands typed meanwhile neither push it out nor grow the retry backoff.
+func TestTrackPost_NoTokenArmsTheInterval(t *testing.T) {
 	store := &fakeCommandStore{cursor: time.Now().Add(-time.Hour)}
 	withTrackHandlers(t, store, model.ShellTimeConfig{FlushCount: 10, FlushInterval: 30})
 	flusher := withTrackFlusher(t, newRecordingPublisher())
 
 	start := time.Now()
-	trackPost(t, store, "ls", time.Now())
+	for _, name := range []string{"ls", "pwd", "git status", "make", "go test", "cd"} {
+		trackPost(t, store, name, time.Now())
+	}
 
 	assert.Equal(t, 0, store.cursorSetCalls)
 	due, armed := flusher.armed()
 	require.True(t, armed, "the timer looks again for a token")
+	assert.WithinDuration(t, start.Add(30*time.Second), due, 2*time.Second)
+
+	// The timer's own look, still signed out, waits the interval again, not longer
+	flusher.disarmTimerOnly()
+	again := time.Now()
+	require.NoError(t, handlePubSubTrackFlush(context.Background()))
+	due, _ = flusher.armed()
+	assert.WithinDuration(t, again.Add(30*time.Second), due, 2*time.Second)
+}
+
+// A flush by count alone (negative interval) has no timer, signed out too.
+func TestTrackPost_NoTokenCountOnlyArmsNothing(t *testing.T) {
+	store := &fakeCommandStore{cursor: time.Now().Add(-time.Hour)}
+	withTrackHandlers(t, store, model.ShellTimeConfig{FlushCount: 10, FlushInterval: -1})
+	flusher := withTrackFlusher(t, newRecordingPublisher())
+
+	trackPost(t, store, "ls", time.Now())
+
+	_, armed := flusher.armed()
+	assert.False(t, armed)
+}
+
+// A store that can't be read leaves the timer armed, so the timer's flush is tried again
+// even when no other command comes.
+func TestTrackFlush_StoreReadErrorArmsARetry(t *testing.T) {
+	store := &fakeCommandStore{cursor: time.Now().Add(-time.Hour), readErr: errors.New("store busy")}
+	withTrackHandlers(t, store, model.ShellTimeConfig{Token: "t", FlushCount: 10, FlushInterval: 30})
+	flusher := withTrackFlusher(t, newRecordingPublisher())
+	pendingCommand(t, store, "ls", time.Now().Add(-time.Minute))
+
+	start := time.Now()
+	require.Error(t, handlePubSubTrackFlush(context.Background()))
+	due, armed := flusher.armed()
+	require.True(t, armed)
 	assert.WithinDuration(t, start.Add(30*time.Second), due, 2*time.Second)
 }
 
