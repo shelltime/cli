@@ -74,9 +74,9 @@ func ranCommandExit(exitErr *exec.ExitError) int {
 }
 
 // isOutcome says err is how the command ended, not a fault of ShellTime's: the exit of a
-// command `vault run` or `q` ran, or one of the alreadyReported sentinels. Neither main's
-// log nor its error line needs it. This is the one list of them: ReportError and
-// ShouldLog both read it.
+// command `vault run` or `q` ran, a usage error, or one of the alreadyReported
+// sentinels. Neither main's log nor its error line needs it. This is the one list of
+// them: ReportError and ShouldLog both read it.
 func isOutcome(err error) bool {
 	var runExit *VaultRunExitError
 	if errors.As(err, &runExit) {
@@ -84,6 +84,10 @@ func isOutcome(err error) bool {
 	}
 	var ran commandExitError
 	if errors.As(err, &ran) {
+		return true
+	}
+	var usage usageError
+	if errors.As(err, &usage) {
 		return true
 	}
 	for _, sentinel := range alreadyReported {
@@ -95,10 +99,24 @@ func isOutcome(err error) bool {
 }
 
 // ShouldLog says whether main writes err to the log file: every failure, but not how a
-// command ended (isOutcome), which tells nothing to look into.
+// command ended (isOutcome) or a mistyped flag, which tell nothing to look into.
 func ShouldLog(err error) bool {
 	return err != nil && !isOutcome(err)
 }
+
+// hookUsageError is the OnUsageError of a command the shell hooks run: a flag it doesn't
+// know is logged, never printed, and exits 0, like any failure of a hook command.
+func hookUsageError(_ *cli.Context, err error, _ bool) error {
+	return hookError{usageError{err}}
+}
+
+// usageError is a flag or argument the command doesn't take. It is shown where it
+// happened (or, for a hook command, not at all) and is nothing to log: the logger isn't
+// even set up before a command's action runs, so a log line would land on stderr.
+type usageError struct{ err error }
+
+func (e usageError) Error() string { return e.err.Error() }
+func (e usageError) Unwrap() error { return e.err }
 
 // ExitCode is the process exit code for what a command returned: 0 without an error or
 // for a shell hook's failure, the code of the command `vault run` or `q` ran, else 1. A
@@ -145,7 +163,7 @@ func ReportError(w io.Writer, err error) {
 
 // UsageError is the OnUsageError of the app and of every command without its own: it
 // prints what urfave/cli's default prints (the error and the command's help) and returns
-// the error marked reported, so main exits 1 without printing it a second time.
+// the error as a usageError, so main exits 1 without printing or logging it again.
 func UsageError(cCtx *cli.Context, err error, isSubcommand bool) error {
 	_, _ = fmt.Fprintf(cCtx.App.Writer, "Incorrect Usage: %s\n\n", err)
 	if lineage := cCtx.Lineage(); isSubcommand && len(lineage) > 1 && cCtx.Command != nil {
@@ -153,7 +171,7 @@ func UsageError(cCtx *cli.Context, err error, isSubcommand bool) error {
 	} else {
 		_ = cli.ShowAppHelp(cCtx)
 	}
-	return reported(err)
+	return usageError{err}
 }
 
 // SetUsageErrors gives every command in cmds, subcommands included, that has no

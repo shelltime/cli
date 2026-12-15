@@ -142,8 +142,22 @@ func TestUsageErrorPrintsOnce(t *testing.T) {
 	assert.Contains(t, out.String(), "Incorrect Usage: flag provided but not defined: -bogus")
 	assert.Contains(t, out.String(), "shelltime query")
 
-	// main prints nothing more for it
+	// main prints and logs nothing more for it
 	var stderr bytes.Buffer
 	ReportError(&stderr, err)
 	assert.Empty(t, stderr.String())
+	assert.False(t, ShouldLog(err))
+}
+
+func TestHookCommandsKeepTheirUsageErrors(t *testing.T) {
+	SetUsageErrors([]*cli.Command{GCCommand, TrackCommand})
+	for _, c := range []*cli.Command{GCCommand, TrackCommand} {
+		err := c.OnUsageError(nil, errors.New("flag provided but not defined: -new"), true)
+		assert.Equal(t, 0, ExitCode(err), c.Name)
+		var out bytes.Buffer
+		ReportError(&out, err)
+		assert.Empty(t, out.String(), c.Name)
+	}
+	err := GCCommand.OnUsageError(nil, errors.New("flag provided but not defined: -new"), true)
+	assert.False(t, ShouldLog(err), "nothing is logged at every shell start")
 }
