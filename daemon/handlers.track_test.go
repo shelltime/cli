@@ -3,8 +3,10 @@ package daemon
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"testing"
 	"time"
 
@@ -25,6 +27,10 @@ type fakeCommandStore struct {
 	cursorSetCalls int
 	pruneCalls     int
 
+	// savePostErrs fail the next SavePost calls, one each; setCursorErr every SetCursor
+	savePostErrs []error
+	setCursorErr error
+
 	engine string
 }
 
@@ -36,6 +42,11 @@ func (f *fakeCommandStore) SavePre(ctx context.Context, cmd model.Command, rt ti
 }
 
 func (f *fakeCommandStore) SavePost(ctx context.Context, cmd model.Command, result int, rt time.Time) error {
+	if len(f.savePostErrs) > 0 {
+		err := f.savePostErrs[0]
+		f.savePostErrs = f.savePostErrs[1:]
+		return err
+	}
 	c := cmd
 	c.Result = result
 	c.RecordingTime = rt
@@ -65,6 +76,9 @@ func (f *fakeCommandStore) GetLastCursor(ctx context.Context) (time.Time, bool, 
 }
 
 func (f *fakeCommandStore) SetCursor(ctx context.Context, cursor time.Time) error {
+	if f.setCursorErr != nil {
+		return f.setCursorErr
+	}
 	f.cursor = cursor
 	f.cursorSetCalls++
 	return nil
@@ -315,4 +329,50 @@ func (s *TrackHandlerTestSuite) TestTrackRunSavesPreThenPostAndSyncs() {
 	assert.Equal(s.T(), end.UnixNano(), sent.Data[0].EndTimeNano)
 	assert.Equal(s.T(), 3, sent.Data[0].Result)
 	assert.NotContains(s.T(), sent.Data[0].Command, "hunter2")
+}
+
+func trackRunPayload(s *TrackHandlerTestSuite, recorded time.Time) any {
+	pre := model.Command{Shell: "bash", SessionID: 1, Command: "make", Username: "u", Time: recorded.Add(-time.Second)}
+	post := pre
+	post.Time = recorded
+	raw, err := json.Marshal(TrackRunPayload{
+		Pre:  TrackEventPayload{Command: pre, RecordingTimeNano: recorded.UnixNano()},
+		Post: TrackEventPayload{Command: post, RecordingTimeNano: recorded.Add(time.Microsecond).UnixNano()},
+	})
+	require.NoError(s.T(), err)
+	var payload any
+	require.NoError(s.T(), json.Unmarshal(raw, &payload))
+	return payload
+}
+
+// A post that fails to save nacks the message; its redelivery stores the post and not the
+// pre a second time.
+func (s *TrackHandlerTestSuite) TestTrackRunRedeliveryStoresThePreOnce() {
+	store := &fakeCommandStore{savePostErrs: []error{errors.New("disk full")}}
+	commandStore = store
+	payload := trackRunPayload(s, time.Now())
+
+	require.Error(s.T(), handlePubSubTrackRun(context.Background(), payload))
+	require.NoError(s.T(), handlePubSubTrackRun(context.Background(), payload))
+
+	assert.Len(s.T(), store.pre, 1)
+	assert.Len(s.T(), store.post, 1)
+	assert.False(s.T(), runPreSaved(strconv.FormatInt(store.pre[0].RecordingTime.UnixNano(), 10)+"|"+store.pre[0].GetUniqueKey()))
+}
+
+// Once both halves are stored, a failed sync acks the message: a redelivery would append
+// them again. They stay buffered for the next post.
+func (s *TrackHandlerTestSuite) TestTrackRunSyncFailureKeepsTheCommandOnce() {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer server.Close()
+	store := &fakeCommandStore{noCursorExist: true, setCursorErr: errors.New("disk full")}
+	commandStore = store
+	stConfig = fakeConfigService{cfg: model.ShellTimeConfig{Token: "t", APIEndpoint: server.URL, FlushCount: 1}}
+
+	require.NoError(s.T(), handlePubSubTrackRun(context.Background(), trackRunPayload(s, time.Now())))
+	assert.Len(s.T(), store.pre, 1)
+	assert.Len(s.T(), store.post, 1)
+	assert.Equal(s.T(), 0, store.pruneCalls)
 }

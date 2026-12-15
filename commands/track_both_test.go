@@ -192,3 +192,44 @@ func readStoreLines(t *testing.T, name string) []model.Command {
 	}
 	return cmds
 }
+
+// An older daemon took the pre and then went away before the post. The command is not
+// saved locally as well: the daemon would upload a pre, the local store a pair, and the
+// command would be recorded twice.
+func TestTrackBothDoesNotSaveAPairAnOlderDaemonHalfTook(t *testing.T) {
+	x3SetupTrack(t)
+	sockDir, err := os.MkdirTemp("", "st-both")
+	require.NoError(t, err)
+	t.Cleanup(func() { os.RemoveAll(sockDir) })
+	sockPath := filepath.Join(sockDir, "s.sock")
+	ln, err := net.Listen("unix", sockPath)
+	require.NoError(t, err)
+	orig := trackSocketPath
+	trackSocketPath = sockPath
+	t.Cleanup(func() { trackSocketPath = orig })
+
+	got := make(chan daemon.SocketMessageType, 4)
+	go func() {
+		defer ln.Close() // removes the socket, so the post finds no daemon
+		for range 2 {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			var msg daemon.SocketMessage
+			if json.NewDecoder(conn).Decode(&msg) == nil {
+				got <- msg.Type
+			}
+			conn.Close()
+		}
+	}()
+
+	runTrackBoth(t, time.Now())
+
+	assert.Equal(t, daemon.SocketMessageTypeTrackRun, <-got)
+	assert.Equal(t, daemon.SocketMessageTypeTrackPre, <-got)
+	for _, name := range []string{"pre.txt", "post.txt"} {
+		_, err := os.Stat(filepath.Join(model.GetCommandsStoragePath(), name))
+		assert.ErrorIs(t, err, os.ErrNotExist, name)
+	}
+}

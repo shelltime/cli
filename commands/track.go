@@ -3,6 +3,7 @@ package commands
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"time"
@@ -75,6 +76,10 @@ const trackPhaseBoth = "both"
 // trackRunFallbackGap separates a finished command's pre and post sent to a daemon
 // from before track_run, which handles each connection on its own goroutine.
 const trackRunFallbackGap = 50 * time.Millisecond
+
+// errTrackPostLost is a finished command whose pre an older daemon took and whose post
+// it then didn't.
+var errTrackPostLost = errors.New("track post not sent after its pre")
 
 // trackSocketPath is the daemon socket the fast path tries before reading any config. Tests
 // point it elsewhere, so they never hand their commands to a real daemon on this machine.
@@ -214,6 +219,12 @@ func forwardTrackToDaemon(ctx context.Context, span trace.Span, socketPath, cmdP
 		return false, nil
 	}
 	if err := sendTrackEventToDaemon(ctx, span, socketPath, cmdPhase, instance, result, end); err != nil {
+		if errors.Is(err, errTrackPostLost) {
+			// The daemon has the pre. Saving the pair here too would record the
+			// command twice; without its post it is never uploaded.
+			slog.Warn("daemon took the pre but not the post; the command is not recorded", slog.String("socket", socketPath), slog.Any("err", err))
+			return true, nil
+		}
 		slog.Warn("failed to send track event to daemon; saving locally", slog.String("socket", socketPath), slog.Any("err", err))
 		return false, nil
 	}
@@ -243,7 +254,10 @@ func sendTrackEventToDaemon(ctx context.Context, span trace.Span, socketPath, cm
 			return err
 		}
 		time.Sleep(trackRunFallbackGap)
-		return daemon.SendTrackEvent(ctx, socketPath, daemon.SocketMessageTypeTrackPost, post, time.Now())
+		if err := daemon.SendTrackEvent(ctx, socketPath, daemon.SocketMessageTypeTrackPost, post, time.Now()); err != nil {
+			return fmt.Errorf("%w: %w", errTrackPostLost, err)
+		}
+		return nil
 	case "pre":
 		span.SetAttributes(attribute.Int("phase", 0))
 		return daemon.SendTrackEvent(ctx, socketPath, daemon.SocketMessageTypeTrackPre, *instance, now)
