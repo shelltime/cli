@@ -18,6 +18,7 @@ func (c ShellTimeConfig) LogValue() slog.Value {
 		slog.String("apiEndpoint", c.APIEndpoint),
 		slog.String("webEndpoint", c.WebEndpoint),
 		slog.Int("flushCount", c.FlushCount),
+		slog.String("flushInterval", flushIntervalLogValue(c)),
 		slog.Int("gcTime", c.GCTime),
 		boolPtrAttr("dataMasking", c.DataMasking),
 		boolPtrAttr("enableMetrics", c.EnableMetrics),
@@ -84,4 +85,14 @@ func boolPtrAttr(key string, b *bool) slog.Attr {
 		return slog.Any(key, nil)
 	}
 	return slog.Bool(key, *b)
+}
+
+// flushIntervalLogValue is the interval in effect, not the raw setting: 0 is the
+// default, a small value is raised to the minimum, a negative one turns it off.
+func flushIntervalLogValue(c ShellTimeConfig) string {
+	d := c.FlushIntervalDuration()
+	if d <= 0 {
+		return "off"
+	}
+	return d.String()
 }

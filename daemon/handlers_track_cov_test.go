@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -175,8 +176,8 @@ func TestX3TrackPost_SavePostError(t *testing.T) {
 }
 
 // TestX3TrackPost_BuildTrackingDataError covers the BuildTrackingData error
-// branch: GetPostCommands errors after the post is persisted, which is only
-// logged, since a nack would store the post again on redelivery.
+// branch: GetPostCommands errors after the post is persisted. The message is acked,
+// since a nack would redeliver it and save the post again; the flush timer retries.
 func TestX3TrackPost_BuildTrackingDataError(t *testing.T) {
 	x3SwapTrackGlobals(t)
 	store := &x3TrackStore{getPostErr: errors.New("get post boom")}
@@ -243,9 +244,20 @@ func TestX3TrackPost_NoTokenLeavesCursor(t *testing.T) {
 }
 
 // TestX3TrackPost_SetCursorError covers the SetCursor error branch after a
-// successful send: logged, never a nack.
+// successful send: the message is acked (a nack would save the post again) and
+// the flush timer sends the batch again later.
 func TestX3TrackPost_SetCursorError(t *testing.T) {
+	// A negative interval (count only) still retries: the failure is acked
+	for _, interval := range []int{0, -1} {
+		t.Run(fmt.Sprintf("flushInterval %d", interval), func(t *testing.T) {
+			x3TrackSetCursorError(t, interval)
+		})
+	}
+}
+
+func x3TrackSetCursorError(t *testing.T, interval int) {
 	x3SwapTrackGlobals(t)
+	flusher := withTrackFlusher(t, newRecordingPublisher())
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
@@ -256,7 +268,7 @@ func TestX3TrackPost_SetCursorError(t *testing.T) {
 	commandStore = store
 	mc := model.NewMockConfigService(t)
 	mc.On("ReadConfigFile", mock.Anything).Return(model.ShellTimeConfig{
-		Token: "t", APIEndpoint: srv.URL, FlushCount: 1,
+		Token: "t", APIEndpoint: srv.URL, FlushCount: 1, FlushInterval: interval,
 	}, nil)
 	stConfig = mc
 
@@ -268,6 +280,8 @@ func TestX3TrackPost_SetCursorError(t *testing.T) {
 	err := handlePubSubTrackPost(context.Background(), TrackEventPayload{Command: cmd, RecordingTimeNano: now.UnixNano()})
 	require.NoError(t, err)
 	assert.Equal(t, 1, store.savePostCalls)
+	_, armed := flusher.armed()
+	assert.True(t, armed, "the batch is sent again later")
 }
 
 // TestX3TrackPost_PruneErrorStillSucceeds covers the Prune warn-only branch: a

@@ -197,9 +197,40 @@ func TestX3TrySyncLocalToServer_NotEnoughToFlush(t *testing.T) {
 		APIEndpoint: srv.URL,
 		SocketPath:  filepath.Join(t.TempDir(), "absent.sock"),
 		FlushCount:  100, // well above the single row available
+		// above the default 30 s: the seeded command is a minute old, so the default
+		// interval would flush it, which this test is not about
+		FlushInterval: 300,
 	}
 	require.NoError(t, trySyncLocalToServer(context.Background(), cfg, syncOptions{}))
 	assert.Equal(t, int32(0), atomic.LoadInt32(&calls), "should not flush below threshold")
+}
+
+// TestX3TrySyncLocalToServer_FlushIntervalPassed: below FlushCount, a command that has
+// waited the flush interval is synced anyway.
+func TestX3TrySyncLocalToServer_FlushIntervalPassed(t *testing.T) {
+	otel.SetTracerProvider(noop.NewTracerProvider())
+	SKIP_LOGGER_SETTINGS = true
+	t.Setenv("HOME", t.TempDir())
+	x3SeedPair(t) // recorded about a minute ago
+
+	store := model.NewFileStore()
+	require.NoError(t, store.SetCursor(context.Background(), time.Now().Add(-2*time.Hour)))
+
+	var calls int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&calls, 1)
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	t.Cleanup(srv.Close)
+
+	cfg := model.ShellTimeConfig{
+		Token:       "tok",
+		APIEndpoint: srv.URL,
+		SocketPath:  filepath.Join(t.TempDir(), "absent.sock"),
+		FlushCount:  100,
+	}
+	require.NoError(t, trySyncLocalToServer(context.Background(), cfg, syncOptions{}))
+	assert.Equal(t, int32(1), atomic.LoadInt32(&calls), "a command past the flush interval is synced")
 }
 
 // TestX3TrySyncLocalToServer_DryRunSkipsCursor covers the dry-run branch: data is

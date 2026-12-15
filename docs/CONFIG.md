@@ -98,11 +98,15 @@ In a Claude Code cloud environment set up with [cloud.bash](https://github.com/s
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
 | `flushCount` | integer | `10` | Commands buffered before syncing |
+| `flushInterval` | integer | `30` | Seconds a command waits for `flushCount` before it is synced anyway (minimum: 5; negative: sync by count only) |
 | `gcTime` | integer | `14` | Days to retain data on server |
 
 ```yaml
 # Sync after every 10 commands (minimum: 3)
 flushCount: 10
+
+# ...or once the oldest buffered command has waited 30 seconds
+flushInterval: 30
 
 # Keep 2 weeks of history on server
 gcTime: 14
@@ -110,7 +114,7 @@ gcTime: 14
 
 **How syncing works:**
 1. Commands are stored locally as you work
-2. When `flushCount` commands accumulate, they're synced to the server
+2. When `flushCount` commands accumulate, or the oldest has waited `flushInterval` seconds, they're synced to the server (the very first command is synced at once). The daemon syncs on time even when no further command comes; without it, the next command does
 3. Daemon mode syncs instantly with <8ms latency
 4. Direct mode syncs with ~100ms+ latency
 
@@ -548,6 +552,7 @@ webEndpoint: "https://shelltime.xyz"
 
 # --- Sync Settings ---
 flushCount: 10        # Sync every 10 commands
+flushInterval: 30     # ...or after 30 seconds
 gcTime: 14            # Keep 14 days of history
 
 # --- Privacy ---

@@ -299,8 +299,8 @@ func trySyncLocalToServer(
 
 	// no matter the flush count is, just force sync
 	if !isForceSync {
-		// allow first command to be sync with server
-		if len(result.Data) < config.FlushCount && !result.NoCursorExist {
+		// the first command, FlushCount of them, or one that waited the flush interval
+		if !result.ShouldFlush(config, time.Now()) {
 			slog.Debug("not enough data need to flush, abort", slog.Int("current", len(result.Data)))
 			return nil
 		}

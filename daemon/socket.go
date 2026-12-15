@@ -33,6 +33,9 @@ const (
 	// engine is enabled).
 	SocketMessageTypeTrackPre  SocketMessageType = "track_pre"
 	SocketMessageTypeTrackPost SocketMessageType = "track_post"
+	// SocketMessageTypeTrackFlush uploads the pending commands whatever FlushCount says.
+	// The daemon posts it to itself (trackFlushTimer); the socket never takes one.
+	SocketMessageTypeTrackFlush SocketMessageType = "track_flush"
 	// SocketMessageTypeTrackRun carries a finished command, its pre and its post
 	// (TrackRunPayload), which `track -p=both` sends once the command ended. One
 	// message keeps them in order: the daemon handles each connection on its own

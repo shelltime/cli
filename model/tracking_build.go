@@ -12,6 +12,9 @@ type TrackingBuildResult struct {
 	Data                []TrackingData
 	Meta                TrackingMetaData
 	LatestRecordingTime time.Time
+	// OldestRecordingTime is when the longest waiting command in Data was recorded,
+	// which ShouldFlush measures the flush interval from.
+	OldestRecordingTime time.Time
 	Cursor              time.Time
 	NoCursorExist       bool
 }
@@ -22,10 +25,11 @@ type TrackingBuildResult struct {
 // (previously inlined in commands.trySyncLocalToServer).
 //
 // It performs no network IO and does not advance the cursor; callers decide
-// whether to flush (FlushCount), send, then SetCursor + Prune.
+// whether to flush (ShouldFlush), send, then SetCursor + Prune.
 //
 // Meta.OS and Meta.OSVersion are left empty: reading them execs a program
-// (lsb_release, sw_vers), and most calls stop below FlushCount without sending.
+// (lsb_release, sw_vers), and most calls send nothing (below FlushCount, before the
+// flush interval).
 // Callers fill them with TrackingMetaData.WithOSInfo right before sending.
 func BuildTrackingData(ctx context.Context, store CommandStore, config ShellTimeConfig) (TrackingBuildResult, error) {
 	ctx, span := modelTracer.Start(ctx, "buildTrackingData")
@@ -157,6 +161,9 @@ func BuildTrackingData(ctx context.Context, store CommandStore, config ShellTime
 		}
 
 		trackingData = append(trackingData, td)
+		if res.OldestRecordingTime.IsZero() || recordingTime.Before(res.OldestRecordingTime) {
+			res.OldestRecordingTime = recordingTime
+		}
 	}
 
 	res.Data = trackingData

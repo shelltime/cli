@@ -69,3 +69,9 @@ func TestShellTimeConfigLogValue_EmptyConfig(t *testing.T) {
 	assert.Contains(t, out, "config.dataMasking=<nil>")
 	assert.NotContains(t, out, "config.proxy")
 }
+
+func TestFlushIntervalLogValue(t *testing.T) {
+	for seconds, want := range map[int]string{0: "30s", 1: "5s", 90: "1m30s", -1: "off"} {
+		assert.Equal(t, want, flushIntervalLogValue(ShellTimeConfig{FlushInterval: seconds}), "flushInterval %d", seconds)
+	}
+}
