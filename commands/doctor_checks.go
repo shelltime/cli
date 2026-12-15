@@ -974,10 +974,15 @@ func doctorCheckCodex(env *doctorEnv) []doctorResult {
 	// A config written by an older `codex install` lacks a managed flag (log_guardian_assessments, ...).
 	if env.codexOtel {
 		if missing, err := model.NewCodexOtelConfigService().MissingManagedKeys(); err == nil && len(missing) > 0 {
+			effect := "some session details aren't reported"
+			if len(missing) == 1 && missing[0] == "log_sse_deltas" {
+				// Nothing is lost: the daemon drops the per-chunk events Codex keeps sending.
+				effect = "Codex still sends an event for every streamed chunk"
+			}
 			results = append(results, doctorResult{
 				ID:      "codex.otel_keys",
 				Status:  doctorWarn,
-				Message: fmt.Sprintf("Codex's shelltime OTEL config is out of date (missing otel.%s), so some session details aren't reported.", strings.Join(missing, ", otel.")),
+				Message: fmt.Sprintf("Codex's shelltime OTEL config is out of date (missing otel.%s), so %s.", strings.Join(missing, ", otel."), effect),
 				Fix:     "Run `shelltime codex install` again, then restart Codex.",
 				AutoFix: fix,
 			})
