@@ -316,7 +316,11 @@ func (p *SocketHandler) handleConnection(conn net.Conn) {
 		p.handleStatus(conn)
 	case SocketMessageTypeSync, SocketMessageTypeTrackPre, SocketMessageTypeTrackPost, SocketMessageTypeTrackRun:
 		if p.publishCommandMessage(msg) && msg.Type == SocketMessageTypeTrackRun {
-			json.NewEncoder(conn).Encode(map[string]string{"status": "ok"})
+			// The command is queued whatever happens to the answer; SendTrackRun takes a
+			// read that fails with anything but a closed connection as delivered
+			if err := json.NewEncoder(conn).Encode(map[string]string{"status": "ok"}); err != nil {
+				slog.Warn("Failed to acknowledge a queued track_run", slog.Any("err", err))
+			}
 		}
 	case SocketMessageTypeHeartbeat:
 		// Only process heartbeat if codeTracking is enabled

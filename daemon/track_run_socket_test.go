@@ -63,4 +63,22 @@ func TestSendTrackRun(t *testing.T) {
 		}()
 		assert.ErrorIs(t, SendTrackRun(context.Background(), sockPath, pre, post, time.Now(), time.Now()), ErrTrackRunUnsupported)
 	})
+
+	t.Run("an answer it can't read is taken as delivered", func(t *testing.T) {
+		sockPath := filepath.Join(sockDir, "garbled.sock")
+		ln, err := net.Listen("unix", sockPath)
+		require.NoError(t, err)
+		t.Cleanup(func() { ln.Close() })
+		go func() {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			var msg SocketMessage
+			_ = decodeSocketMessage(conn, &msg)
+			_, _ = conn.Write([]byte("not json\n"))
+			conn.Close()
+		}()
+		assert.NoError(t, SendTrackRun(context.Background(), sockPath, pre, post, time.Now(), time.Now()))
+	})
 }

@@ -74,7 +74,10 @@ var TrackCommand *cli.Command = &cli.Command{
 const trackPhaseBoth = "both"
 
 // trackRunFallbackGap separates a finished command's pre and post sent to a daemon
-// from before track_run, which handles each connection on its own goroutine.
+// from before track_run, which handles each connection on its own goroutine. It is
+// best effort, as the foreground hooks always were (their pre and post are apart by
+// the command's run time, often less): a daemon busy for longer can still take the
+// post first. Only an upgrade to a daemon that knows track_run removes the race.
 const trackRunFallbackGap = 50 * time.Millisecond
 
 // errTrackPostLost is a finished command whose pre an older daemon took and whose post

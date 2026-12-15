@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"os"
 	"syscall"
@@ -137,7 +138,11 @@ func SendTrackRun(ctx context.Context, socketPath string, pre, post model.Comman
 	case errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, syscall.ECONNRESET):
 		return ErrTrackRunUnsupported
 	default:
-		return err
+		// The daemon read the message and answered something unreadable: a daemon from
+		// before track_run never answers. Sending or saving the command again could
+		// record it twice, so take it as delivered, like a timeout.
+		slog.Warn("unreadable answer to track_run; taking it as delivered", slog.Any("err", err))
+		return nil
 	}
 }
 
