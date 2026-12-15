@@ -2,6 +2,8 @@ package stloader
 
 import (
 	"bytes"
+	"io"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -263,5 +265,155 @@ func TestLoaderNoText(t *testing.T) {
 	}
 	if !found {
 		t.Error("Expected output to contain at least one spinner symbol")
+	}
+}
+
+func TestLoaderPlainPrintsEachTextOnce(t *testing.T) {
+	var frames, lines bytes.Buffer
+	plain := true
+	l := NewLoader(LoaderConfig{
+		Writer:        &frames,
+		PlainWriter:   &lines,
+		Plain:         &plain,
+		Text:          "Waiting for authentication...",
+		EnableShining: true,
+		SpinInterval:  5 * time.Millisecond,
+		ShineInterval: 1 * time.Millisecond,
+	})
+
+	l.Start()
+	time.Sleep(50 * time.Millisecond)
+	l.UpdateText("Waiting for authentication...")
+	l.UpdateText("Querying AI...")
+	time.Sleep(20 * time.Millisecond)
+	l.Stop()
+	l.UpdateText("after stop")
+
+	if frames.Len() != 0 {
+		t.Errorf("plain mode wrote to Writer: %q", frames.String())
+	}
+	want := "Waiting for authentication...\nQuerying AI...\n"
+	if lines.String() != want {
+		t.Errorf("plain output = %q, want %q", lines.String(), want)
+	}
+}
+
+func TestLoaderPlainWithoutTextPrintsNothing(t *testing.T) {
+	var lines bytes.Buffer
+	plain := true
+	l := NewLoader(LoaderConfig{Writer: &bytes.Buffer{}, PlainWriter: &lines, Plain: &plain})
+	l.Start()
+	l.Stop()
+	if lines.Len() != 0 {
+		t.Errorf("expected no output, got %q", lines.String())
+	}
+}
+
+func TestLoaderPlainWhenWriterIsNotATerminal(t *testing.T) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	defer w.Close()
+
+	var lines bytes.Buffer
+	l := NewLoader(LoaderConfig{
+		Writer:       w,
+		PlainWriter:  &lines,
+		Text:         "Searching commands...",
+		SpinInterval: 5 * time.Millisecond,
+	})
+	if !l.plain {
+		t.Fatal("a pipe should make the loader plain")
+	}
+	l.Start()
+	time.Sleep(30 * time.Millisecond)
+	l.Stop()
+	w.Close()
+
+	piped, _ := io.ReadAll(r)
+	if len(piped) != 0 {
+		t.Errorf("plain mode wrote frames or escape codes to the pipe: %q", piped)
+	}
+	if lines.String() != "Searching commands...\n" {
+		t.Errorf("plain output = %q", lines.String())
+	}
+}
+
+func TestLoaderAnimatesOnATerminal(t *testing.T) {
+	orig := isTerminal
+	isTerminal = func(io.Writer) bool { return true }
+	defer func() { isTerminal = orig }()
+
+	if l := NewLoader(LoaderConfig{Writer: os.Stdout}); l.plain {
+		t.Error("a terminal should keep the animation")
+	}
+}
+
+func TestLoaderBufferWriterKeepsAnimation(t *testing.T) {
+	if l := NewLoader(LoaderConfig{Writer: &bytes.Buffer{}}); l.plain {
+		t.Error("a writer that isn't a file should keep the animation")
+	}
+}
+
+// blockingWriter blocks every write until release is closed.
+type blockingWriter struct {
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (w *blockingWriter) Write(p []byte) (int, error) {
+	select {
+	case w.entered <- struct{}{}:
+	default:
+	}
+	<-w.release
+	return len(p), nil
+}
+
+func TestLoaderPlainStopDoesNotWaitForAStalledWriter(t *testing.T) {
+	w := &blockingWriter{entered: make(chan struct{}, 1), release: make(chan struct{})}
+	defer close(w.release)
+	plain := true
+	l := NewLoader(LoaderConfig{Writer: &bytes.Buffer{}, PlainWriter: w, Plain: &plain, Text: "Waiting..."})
+
+	go l.Start()
+	<-w.entered
+
+	stopped := make(chan struct{})
+	go func() {
+		l.Stop()
+		close(stopped)
+	}()
+	select {
+	case <-stopped:
+	case <-time.After(time.Second):
+		t.Fatal("Stop waited for a write to the plain writer")
+	}
+}
+
+func TestLoaderPlainConcurrentUpdatesDoNotRace(t *testing.T) {
+	var lines bytes.Buffer
+	plain := true
+	l := NewLoader(LoaderConfig{Writer: &bytes.Buffer{}, PlainWriter: &lines, Plain: &plain, Text: "start"})
+	l.Start()
+	done := make(chan struct{})
+	for i := 0; i < 8; i++ {
+		go func(i int) {
+			for j := 0; j < 50; j++ {
+				l.UpdateText(strings.Repeat("x", i+1))
+			}
+			done <- struct{}{}
+		}(i)
+	}
+	for i := 0; i < 8; i++ {
+		<-done
+	}
+	l.Stop()
+	for _, line := range strings.Split(strings.TrimSuffix(lines.String(), "\n"), "\n") {
+		if line != "start" && strings.Trim(line, "x") != "" {
+			t.Fatalf("interleaved line %q", line)
+		}
 	}
 }

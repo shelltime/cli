@@ -7,6 +7,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"golang.org/x/term"
 )
 
 // RGB represents an RGB color
@@ -42,11 +44,40 @@ type LoaderConfig struct {
 	// HideCursor hides the cursor while loading (default: true)
 	// Use pointer to distinguish between unset (nil, defaults to true) and explicitly false
 	HideCursor *bool
+	// Plain prints each text once as a line instead of animating. Nil means
+	// plain when Writer is a file that isn't a terminal (CI logs, pipes,
+	// scripted installs), where every frame would land as a new line of
+	// escape codes.
+	Plain *bool
+	// PlainWriter is where plain mode writes its lines (default: os.Stderr),
+	// so a status line never mixes into output a script reads from stdout.
+	PlainWriter io.Writer
+}
+
+// isTerminal reports whether w is a terminal; replaced in tests.
+var isTerminal = func(w io.Writer) bool {
+	f, ok := w.(interface{ Fd() uintptr })
+	return ok && term.IsTerminal(int(f.Fd()))
+}
+
+// writesToNonTerminalFile reports whether w is a file, pipe or other descriptor
+// that isn't a terminal. Any other writer (a buffer) is the caller's choice and
+// keeps the animation.
+func writesToNonTerminalFile(w io.Writer) bool {
+	if _, ok := w.(interface{ Fd() uintptr }); !ok {
+		return false
+	}
+	return !isTerminal(w)
 }
 
 // Loader represents a terminal spinner with optional shining text effect
 type Loader struct {
-	config         LoaderConfig
+	config      LoaderConfig
+	plain       bool
+	printedText string
+	// writeMu serializes plain lines and keeps them in order. Taken before mu
+	// and held across the write, which mu never is, so Stop never waits on it.
+	writeMu        sync.Mutex
 	mu             sync.Mutex
 	running        bool
 	stopChan       chan struct{}
@@ -76,8 +107,17 @@ func NewLoader(cfg LoaderConfig) *Loader {
 		cfg.HideCursor = &hideCursor
 	}
 
+	plain := writesToNonTerminalFile(cfg.Writer)
+	if cfg.Plain != nil {
+		plain = *cfg.Plain
+	}
+	if cfg.PlainWriter == nil {
+		cfg.PlainWriter = os.Stderr
+	}
+
 	return &Loader{
 		config: cfg,
+		plain:  plain,
 	}
 }
 
@@ -90,16 +130,25 @@ func NewLoaderWithText(text string) *Loader {
 
 // Start begins the loading animation
 func (l *Loader) Start() {
+	l.writeMu.Lock()
+	defer l.writeMu.Unlock()
 	l.mu.Lock()
 	if l.running {
 		l.mu.Unlock()
 		return
 	}
 	l.running = true
-	l.stopChan = make(chan struct{})
-	l.doneChan = make(chan struct{})
 	l.symbolIdx = 0
 	l.highlightIndex = 0
+	if l.plain {
+		l.printedText = ""
+		line := l.nextPlainLineLocked()
+		l.mu.Unlock()
+		l.writePlainLine(line)
+		return
+	}
+	l.stopChan = make(chan struct{})
+	l.doneChan = make(chan struct{})
 	l.mu.Unlock()
 
 	if *l.config.HideCursor {
@@ -119,6 +168,10 @@ func (l *Loader) Stop() {
 	l.running = false
 	l.mu.Unlock()
 
+	if l.plain {
+		return
+	}
+
 	close(l.stopChan)
 	<-l.doneChan // Wait for animation to finish
 
@@ -132,10 +185,36 @@ func (l *Loader) Stop() {
 
 // UpdateText changes the displayed text while running
 func (l *Loader) UpdateText(text string) {
+	l.writeMu.Lock()
+	defer l.writeMu.Unlock()
 	l.mu.Lock()
-	defer l.mu.Unlock()
 	l.config.Text = text
 	l.highlightIndex = 0 // Reset highlight position for new text
+	line := ""
+	if l.plain && l.running {
+		line = l.nextPlainLineLocked()
+	}
+	l.mu.Unlock()
+	l.writePlainLine(line)
+}
+
+// nextPlainLineLocked returns the text to print as a line in plain mode, or ""
+// when it is empty or already printed. The caller holds l.mu.
+func (l *Loader) nextPlainLineLocked() string {
+	text := l.config.Text
+	if text == "" || text == l.printedText {
+		return ""
+	}
+	l.printedText = text
+	return text
+}
+
+// writePlainLine writes a plain line outside mu, so a stalled stderr never
+// holds up Stop. The caller holds writeMu.
+func (l *Loader) writePlainLine(line string) {
+	if line != "" {
+		fmt.Fprintln(l.config.PlainWriter, line)
+	}
 }
 
 // animate runs the animation loop in a goroutine
