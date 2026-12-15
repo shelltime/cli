@@ -16,6 +16,7 @@ func TestExitCode(t *testing.T) {
 	assert.Equal(t, 1, ExitCode(ErrDoctorFoundProblems))
 	assert.Equal(t, 1, ExitCode(fmt.Errorf("sign in: %w", ErrAuthNotApproved)))
 	assert.Equal(t, 1, ExitCode(ErrVaultFailed))
+	assert.Equal(t, 1, ExitCode(ErrInitIncomplete))
 	assert.Equal(t, 3, ExitCode(&VaultRunExitError{Code: 3}))
 	assert.Equal(t, 130, ExitCode(fmt.Errorf("run: %w", &VaultRunExitError{Code: 130})))
 }
@@ -37,5 +38,6 @@ func TestReportError(t *testing.T) {
 	assert.Empty(t, report(ErrDoctorFoundProblems))
 	assert.Empty(t, report(fmt.Errorf("sign in: %w", ErrAuthNotApproved)))
 	assert.Empty(t, report(ErrVaultFailed))
+	assert.Empty(t, report(ErrInitIncomplete))
 	assert.Empty(t, report(&VaultRunExitError{Code: 2}))
 }

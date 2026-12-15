@@ -2,6 +2,7 @@ package commands
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"os"
 	"os/exec"
@@ -9,6 +10,10 @@ import (
 	"github.com/gookit/color"
 	"github.com/urfave/cli/v2"
 )
+
+// ErrInitIncomplete is init's error when a step failed and init went on with the others:
+// init has printed what failed and how to finish it.
+var ErrInitIncomplete = errors.New("shelltime init did not finish every step")
 
 var InitCommand *cli.Command = &cli.Command{
 	Name:  "init",
@@ -50,12 +55,13 @@ func commandInit(c *cli.Context) error {
 		printHookSummary(installShellHooks())
 	}
 
-	// Step 3: Install daemon service
-	if err := runInitStep(verbose, func() error { return commandDaemonInstall(c) }); err != nil {
-		color.Red.Printf("❌ Failed to install the daemon: %v\n", err)
-		return err
-	}
-	if !verbose {
+	// Step 3: Install daemon service. A machine that can't run it (no systemd, a container)
+	// still gets the agents' configs, so `shelltime daemon install` is all that's left once
+	// the problem is fixed.
+	daemonErr := runInitStep(verbose, func() error { return commandDaemonInstall(c) })
+	if daemonErr != nil {
+		color.Red.Printf("❌ Failed to install the daemon: %v\n", daemonErr)
+	} else if !verbose {
 		color.Green.Println("✅ Daemon installed and running")
 	}
 
@@ -80,9 +86,21 @@ func commandInit(c *cli.Context) error {
 		names[i] = a.name
 	}
 	color.Println()
+	if daemonErr != nil {
+		printInitWithoutDaemon(names)
+		return ErrInitIncomplete
+	}
 	color.Green.Println("ShellTime is ready.")
 	color.Normal.Printf("Open a new terminal to start tracking commands, and restart any running %s sessions.\n", joinWithOr(names))
 	return nil
+}
+
+// printInitWithoutDaemon closes an init whose daemon failed to install: what works without
+// it, what doesn't, and the one command that finishes the setup.
+func printInitWithoutDaemon(agents []string) {
+	color.Yellow.Println("ShellTime is set up, except for the daemon.")
+	color.Normal.Println("Commands are still tracked, a little slower, from a new terminal.")
+	color.Normal.Printf("%s activity reaches ShellTime only through the daemon: fix the problem above, then run `shelltime daemon install`.\n", joinWithAnd(agents))
 }
 
 // initLookPath finds the coding agents init sets up; replaced in tests.

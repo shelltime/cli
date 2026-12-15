@@ -223,6 +223,16 @@ func TestPrintAgentTelemetrySummary(t *testing.T) {
 	}
 }
 
+func TestPrintInitWithoutDaemon(t *testing.T) {
+	out := captureColor(t)
+	printInitWithoutDaemon([]string{"Claude Code", "Codex"})
+	assert.Contains(t, out.String(), "set up, except for the daemon")
+	assert.Contains(t, out.String(), "Commands are still tracked")
+	assert.Contains(t, out.String(), "Claude Code and Codex activity reaches ShellTime only through the daemon")
+	assert.Contains(t, out.String(), "`shelltime daemon install`")
+	assert.NotContains(t, out.String(), "ShellTime is ready")
+}
+
 func TestJoinWithOr(t *testing.T) {
 	assert.Equal(t, "", joinWithOr(nil))
 	assert.Equal(t, "Codex", joinWithOr([]string{"Codex"}))

@@ -10,7 +10,7 @@ import (
 
 // alreadyReported are the errors whose command printed why it failed; main only needs
 // their exit code.
-var alreadyReported = []error{ErrDoctorFoundProblems, ErrAuthNotApproved, ErrVaultFailed}
+var alreadyReported = []error{ErrDoctorFoundProblems, ErrAuthNotApproved, ErrVaultFailed, ErrInitIncomplete}
 
 // ExitCode is the process exit code for what a command returned: 0 without an error,
 // the code of the command `vault run` ran, else 1. A command that failed must not exit
