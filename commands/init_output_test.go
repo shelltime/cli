@@ -249,19 +249,40 @@ func TestPrintDaemonStep(t *testing.T) {
 }
 
 func TestFinishInit(t *testing.T) {
-	agents := []string{"Claude Code", "Codex"}
+	agents := func(ccErr, codexErr error) []agentSetupStep {
+		return []agentSetupStep{
+			{name: "Claude Code", retry: "shelltime cc install", err: ccErr},
+			{name: "Codex", retry: "shelltime codex install", err: codexErr},
+		}
+	}
 
 	out := captureColor(t)
-	assert.NoError(t, finishInit(nil, agents))
+	assert.NoError(t, finishInit(nil, agents(nil, nil)))
 	assert.Contains(t, out.String(), "ShellTime is ready.")
 	assert.Contains(t, out.String(), "restart any running Claude Code or Codex sessions")
 
 	out = captureColor(t)
-	err := finishInit(errors.New("no systemd"), agents)
+	err := finishInit(errors.New("no systemd"), agents(nil, nil))
 	assert.ErrorIs(t, err, ErrInitIncomplete)
 	assert.Equal(t, 1, ExitCode(err))
 	assert.Contains(t, out.String(), "set up, except for the daemon")
 	assert.NotContains(t, out.String(), "ShellTime is ready")
+	assert.NotContains(t, out.String(), "To track")
+
+	// A failed agent step fails init too, and says how to finish it
+	out = captureColor(t)
+	err = finishInit(nil, agents(errors.New("permission denied"), nil))
+	assert.ErrorIs(t, err, ErrInitIncomplete)
+	assert.Contains(t, out.String(), "set up, except for Claude Code.")
+	assert.Contains(t, out.String(), "To track Claude Code, fix the problem above, then run `shelltime cc install`.")
+	assert.NotContains(t, out.String(), "shelltime codex install")
+	assert.NotContains(t, out.String(), "ShellTime is ready")
+
+	out = captureColor(t)
+	err = finishInit(errors.New("no systemd"), agents(nil, errors.New("read-only")))
+	assert.ErrorIs(t, err, ErrInitIncomplete)
+	assert.Contains(t, out.String(), "set up, except for the daemon")
+	assert.Contains(t, out.String(), "To track Codex, fix the problem above, then run `shelltime codex install`.")
 }
 
 func TestJoinWithOr(t *testing.T) {

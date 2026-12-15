@@ -51,7 +51,7 @@ var TrackCommand *cli.Command = &cli.Command{
 			Usage: "Parent process ID of the shell (for terminal detection)",
 		},
 	},
-	Action: commandTrack,
+	Action: hookAction(commandTrack),
 	OnUsageError: func(cCtx *cli.Context, err error, isSubcommand bool) error {
 		return nil
 	},

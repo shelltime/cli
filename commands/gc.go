@@ -40,7 +40,7 @@ var GCCommand *cli.Command = &cli.Command{
 			Usage:       "skip log file creation",
 		},
 	},
-	Action: commandGC,
+	Action: hookAction(commandGC),
 }
 
 // cleanCommandFiles compacts the txt command store: synced post commands and the pre

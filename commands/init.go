@@ -68,8 +68,8 @@ func commandInit(c *cli.Context) error {
 	})
 	codexErr := runInitStep(verbose, installCodexOtelConfig)
 	agents := []agentSetupStep{
-		{name: "Claude Code", config: "Claude Code OTEL config", err: ccErr},
-		{name: "Codex", config: "Codex OTEL config", err: codexErr},
+		{name: "Claude Code", config: "Claude Code OTEL config", retry: "shelltime cc install", err: ccErr},
+		{name: "Codex", config: "Codex OTEL config", retry: "shelltime codex install", err: codexErr},
 	}
 
 	printAgentTelemetrySummary(verbose, agents)
@@ -77,11 +77,7 @@ func commandInit(c *cli.Context) error {
 	// none of, so it says how to add them on machines that have the agents
 	printProjectAgentHooksHint(initLookPath)
 
-	names := make([]string, len(agents))
-	for i, a := range agents {
-		names[i] = a.name
-	}
-	return finishInit(daemonErr, names)
+	return finishInit(daemonErr, agents)
 }
 
 // printDaemonStep reports the daemon step: its failure, or, quiet, one line that it worked.
@@ -94,16 +90,36 @@ func printDaemonStep(verbose bool, err error) {
 }
 
 // finishInit prints init's closing lines and returns its result: ErrInitIncomplete when
-// the daemon failed to install, after saying how to finish.
-func finishInit(daemonErr error, agents []string) error {
-	color.Println()
-	if daemonErr != nil {
-		printInitWithoutDaemon(agents)
-		return ErrInitIncomplete
+// the daemon or an agent's telemetry failed to install, after saying how to finish.
+func finishInit(daemonErr error, agents []agentSetupStep) error {
+	names := make([]string, 0, len(agents))
+	var failed []agentSetupStep
+	for _, a := range agents {
+		names = append(names, a.name)
+		if a.err != nil {
+			failed = append(failed, a)
+		}
 	}
-	color.Green.Println("ShellTime is ready.")
-	color.Normal.Printf("Open a new terminal to start tracking commands, and restart any running %s sessions.\n", joinWithOr(agents))
-	return nil
+	color.Println()
+	switch {
+	case daemonErr != nil:
+		printInitWithoutDaemon(names)
+	case len(failed) > 0:
+		failedNames := make([]string, len(failed))
+		for i, a := range failed {
+			failedNames[i] = a.name
+		}
+		color.Yellow.Printf("ShellTime is set up, except for %s.\n", joinWithAnd(failedNames))
+		color.Normal.Println("Commands are tracked from a new terminal.")
+	default:
+		color.Green.Println("ShellTime is ready.")
+		color.Normal.Printf("Open a new terminal to start tracking commands, and restart any running %s sessions.\n", joinWithOr(names))
+		return nil
+	}
+	for _, a := range failed {
+		color.Normal.Printf("To track %s, fix the problem above, then run `%s`.\n", a.name, a.retry)
+	}
+	return ErrInitIncomplete
 }
 
 // printInitWithoutDaemon closes an init whose daemon failed to install: what works without
@@ -121,6 +137,7 @@ var initLookPath = exec.LookPath
 type agentSetupStep struct {
 	name   string // the agent, e.g. Claude Code
 	config string // what was installed, e.g. Claude Code OTEL config
+	retry  string // the command that installs it again, e.g. shelltime cc install
 	err    error
 }
 
