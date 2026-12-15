@@ -233,6 +233,37 @@ func TestPrintInitWithoutDaemon(t *testing.T) {
 	assert.NotContains(t, out.String(), "ShellTime is ready")
 }
 
+func TestPrintDaemonStep(t *testing.T) {
+	out := captureColor(t)
+	printDaemonStep(false, nil)
+	assert.Contains(t, out.String(), "✅ Daemon installed and running")
+
+	out = captureColor(t)
+	printDaemonStep(true, nil)
+	assert.Empty(t, out.String())
+
+	out = captureColor(t)
+	printDaemonStep(false, errors.New("no systemd"))
+	assert.Contains(t, out.String(), "❌ Failed to install the daemon: no systemd")
+	assert.NotContains(t, out.String(), "✅")
+}
+
+func TestFinishInit(t *testing.T) {
+	agents := []string{"Claude Code", "Codex"}
+
+	out := captureColor(t)
+	assert.NoError(t, finishInit(nil, agents))
+	assert.Contains(t, out.String(), "ShellTime is ready.")
+	assert.Contains(t, out.String(), "restart any running Claude Code or Codex sessions")
+
+	out = captureColor(t)
+	err := finishInit(errors.New("no systemd"), agents)
+	assert.ErrorIs(t, err, ErrInitIncomplete)
+	assert.Equal(t, 1, ExitCode(err))
+	assert.Contains(t, out.String(), "set up, except for the daemon")
+	assert.NotContains(t, out.String(), "ShellTime is ready")
+}
+
 func TestJoinWithOr(t *testing.T) {
 	assert.Equal(t, "", joinWithOr(nil))
 	assert.Equal(t, "Codex", joinWithOr([]string{"Codex"}))

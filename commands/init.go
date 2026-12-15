@@ -59,11 +59,7 @@ func commandInit(c *cli.Context) error {
 	// still gets the agents' configs, so `shelltime daemon install` is all that's left once
 	// the problem is fixed.
 	daemonErr := runInitStep(verbose, func() error { return commandDaemonInstall(c) })
-	if daemonErr != nil {
-		color.Red.Printf("❌ Failed to install the daemon: %v\n", daemonErr)
-	} else if !verbose {
-		color.Green.Println("✅ Daemon installed and running")
-	}
+	printDaemonStep(verbose, daemonErr)
 
 	// Steps 4 and 5: Claude Code and Codex OTEL configuration
 	ccErr := runInitStep(verbose, func() error {
@@ -85,13 +81,28 @@ func commandInit(c *cli.Context) error {
 	for i, a := range agents {
 		names[i] = a.name
 	}
+	return finishInit(daemonErr, names)
+}
+
+// printDaemonStep reports the daemon step: its failure, or, quiet, one line that it worked.
+func printDaemonStep(verbose bool, err error) {
+	if err != nil {
+		color.Red.Printf("❌ Failed to install the daemon: %v\n", err)
+	} else if !verbose {
+		color.Green.Println("✅ Daemon installed and running")
+	}
+}
+
+// finishInit prints init's closing lines and returns its result: ErrInitIncomplete when
+// the daemon failed to install, after saying how to finish.
+func finishInit(daemonErr error, agents []string) error {
 	color.Println()
 	if daemonErr != nil {
-		printInitWithoutDaemon(names)
+		printInitWithoutDaemon(agents)
 		return ErrInitIncomplete
 	}
 	color.Green.Println("ShellTime is ready.")
-	color.Normal.Printf("Open a new terminal to start tracking commands, and restart any running %s sessions.\n", joinWithOr(names))
+	color.Normal.Printf("Open a new terminal to start tracking commands, and restart any running %s sessions.\n", joinWithOr(agents))
 	return nil
 }
 
