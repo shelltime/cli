@@ -131,7 +131,12 @@ func TestUsageErrorPrintsOnce(t *testing.T) {
 		Name:      "shelltime",
 		Writer:    &out,
 		ErrWriter: &out,
-		Commands:  []*cli.Command{{Name: "query", Action: func(*cli.Context) error { return nil }}},
+		Suggest:   true,
+		Commands: []*cli.Command{{
+			Name:   "query",
+			Flags:  []cli.Flag{&cli.BoolFlag{Name: "show-context"}},
+			Action: func(*cli.Context) error { return nil },
+		}},
 	}
 	app.OnUsageError = UsageError
 	SetUsageErrors(app.Commands)
@@ -141,6 +146,11 @@ func TestUsageErrorPrintsOnce(t *testing.T) {
 	assert.Equal(t, 1, ExitCode(err))
 	assert.Contains(t, out.String(), "Incorrect Usage: flag provided but not defined: -bogus")
 	assert.Contains(t, out.String(), "shelltime query")
+
+	// A mistyped flag gets the "Did you mean" the default handler gave
+	out.Reset()
+	require.Error(t, app.Run([]string{"shelltime", "query", "--sho-context"}))
+	assert.Contains(t, out.String(), "Did you mean \"--show-context\"?")
 
 	// main prints and logs nothing more for it
 	var stderr bytes.Buffer

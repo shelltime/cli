@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
+	"strings"
 	"syscall"
 
 	"github.com/gookit/color"
@@ -162,16 +163,37 @@ func ReportError(w io.Writer, err error) {
 }
 
 // UsageError is the OnUsageError of the app and of every command without its own: it
-// prints what urfave/cli's default prints (the error and the command's help) and returns
+// prints what urfave/cli's default prints (the error, a "Did you mean" for a mistyped
+// flag, and the command's help) and returns
 // the error as a usageError, so main exits 1 without printing or logging it again.
 func UsageError(cCtx *cli.Context, err error, isSubcommand bool) error {
 	_, _ = fmt.Fprintf(cCtx.App.Writer, "Incorrect Usage: %s\n\n", err)
+	if suggestion := suggestFlag(cCtx, err, isSubcommand); suggestion != "" {
+		_, _ = fmt.Fprintf(cCtx.App.Writer, cli.SuggestDidYouMeanTemplate+"\n\n", suggestion)
+	}
 	if lineage := cCtx.Lineage(); isSubcommand && len(lineage) > 1 && cCtx.Command != nil {
 		_ = cli.ShowCommandHelp(lineage[1], cCtx.Command.Name)
 	} else {
 		_ = cli.ShowAppHelp(cCtx)
 	}
 	return usageError{err}
+}
+
+// suggestFlag is the flag the user likely meant by an unknown one, as urfave/cli's
+// default handler suggests it while app.Suggest is on; "" for none.
+func suggestFlag(cCtx *cli.Context, err error, isSubcommand bool) string {
+	if !cCtx.App.Suggest || cli.SuggestFlag == nil {
+		return ""
+	}
+	name, ok := strings.CutPrefix(err.Error(), "flag provided but not defined: -")
+	if !ok {
+		return ""
+	}
+	flags, hideHelp := cCtx.App.Flags, cCtx.App.HideHelp
+	if isSubcommand && cCtx.Command != nil {
+		flags, hideHelp = cCtx.Command.Flags, cCtx.Command.HideHelp
+	}
+	return cli.SuggestFlag(flags, name, hideHelp)
 }
 
 // SetUsageErrors gives every command in cmds, subcommands included, that has no
