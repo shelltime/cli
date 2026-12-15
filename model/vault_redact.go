@@ -327,8 +327,7 @@ func vaultValueSpans(s, repl string, depth int) []vaultSpan {
 				if value != "" && value != "-" {
 					spans = append(spans, vaultSpan{w.start, w.end, vaultFlagPrefix(w.lit[:at]) + dashes + "value=" + repl})
 					lastValue, valueWord = len(spans)-1, k
-					_, typed, _ := strings.Cut(s[w.start:w.end], "value=")
-					valueQuoted = vaultStartsQuoted(typed)
+					valueQuoted = vaultStartsQuoted(vaultTypedValue(s[w.start:w.end]))
 				}
 				continue
 			}
@@ -356,6 +355,27 @@ func vaultValueSpans(s, repl string, depth int) []vaultSpan {
 		spans[lastValue].end = len(s)
 	}
 	return spans
+}
+
+// vaultTypedValue is the value of a --value=V word as typed: what follows the first -value=
+// whose dashes start the word or follow an assignment's =, as vaultValueFlag reads it, so a
+// prefix that holds value= itself (xvalue=--value=V) is passed over.
+func vaultTypedValue(raw string) string {
+	for from := 0; ; {
+		i := strings.Index(raw[from:], "-value=")
+		if i < 0 {
+			return ""
+		}
+		i += from
+		start := i
+		for start > 0 && raw[start-1] == '-' {
+			start--
+		}
+		if start == 0 || raw[start-1] == '=' {
+			return raw[i+len("-value="):]
+		}
+		from = i + 1
+	}
 }
 
 // vaultStartsQuoted reports whether a value as typed starts with a quote.

@@ -128,6 +128,8 @@ func TestRedactVaultValue_VaultNamedWithoutTheWord(t *testing.T) {
 		`vt set DB_PASS --value 'it's a secret, call 555-1234'`,
 		`vt set DB_PASS --value=it's a secret, call 555-1234`,
 		`shelltime vault set DB_PASS --value='it's a secret, call 555-1234'`,
+		`xvalue=--value='it's a secret, call 555-1234'`,
+		`myvar=--value='it's a secret, call 555-1234'`,
 	} {
 		got := RedactVaultValue(in)
 		assert.NotContains(t, got, "secret", in)
