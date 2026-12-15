@@ -54,14 +54,14 @@ func commandQuery(c *cli.Context) error {
 	// Check if AI service is initialized (a dry run never calls it)
 	if aiService == nil && !showContext {
 		color.Red.Println("AI service is not configured")
-		return fmt.Errorf("AI service is not available")
+		return reported(fmt.Errorf("AI service is not available"))
 	}
 
 	// Get the query from command arguments
 	args := c.Args().Slice()
 	if len(args) == 0 {
 		color.Red.Println("Please provide a query")
-		return fmt.Errorf("query is required")
+		return reported(fmt.Errorf("query is required"))
 	}
 
 	query := strings.Join(args, " ")
@@ -70,7 +70,7 @@ func commandQuery(c *cli.Context) error {
 	cfg, err := configService.ReadConfigFile(ctx)
 	if err != nil {
 		color.Red.Printf("Failed to read config: %v\n", err)
-		return fmt.Errorf("failed to read config: %w", err)
+		return reported(fmt.Errorf("failed to read config: %w", err))
 	}
 
 	endpoint := model.Endpoint{
@@ -129,7 +129,7 @@ func commandQuery(c *cli.Context) error {
 			fmt.Println()
 		}
 		color.Red.Printf("Failed to query AI: %v\n", err)
-		return err
+		return reported(err)
 	}
 
 	// Print newline after streaming
@@ -265,7 +265,7 @@ func executeCommand(ctx context.Context, command string) error {
 	// Run the command
 	if err := cmd.Run(); err != nil {
 		color.Red.Printf("\nCommand failed: %v\n", err)
-		return err
+		return reported(err)
 	}
 
 	return nil

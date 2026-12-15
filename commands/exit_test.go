@@ -40,4 +40,16 @@ func TestReportError(t *testing.T) {
 	assert.Empty(t, report(ErrVaultFailed))
 	assert.Empty(t, report(ErrInitIncomplete))
 	assert.Empty(t, report(&VaultRunExitError{Code: 2}))
+	assert.Empty(t, report(reported(errors.New("AI service is not available"))))
+	assert.Empty(t, report(fmt.Errorf("install: %w", reported(errors.New("disk full")))))
+}
+
+func TestReported(t *testing.T) {
+	assert.NoError(t, reported(nil))
+
+	cause := errors.New("permission denied")
+	err := reported(cause)
+	assert.ErrorIs(t, err, cause)
+	assert.Equal(t, "permission denied", err.Error())
+	assert.Equal(t, 1, ExitCode(err))
 }
