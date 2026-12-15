@@ -265,7 +265,6 @@ func flushTrackStore(ctx context.Context, store model.CommandStore, cfg model.Sh
 		trackFlusher.retry(cfg.FlushIntervalDuration())
 		return
 	}
-	trackFlusher.disarm()
 
 	if err := store.SetCursor(ctx, result.LatestRecordingTime); err != nil {
 		// The commands went, but the store still counts them as pending. Send them
@@ -275,6 +274,10 @@ func flushTrackStore(ctx context.Context, store model.CommandStore, cfg model.Sh
 		trackFlusher.retry(cfg.FlushIntervalDuration())
 		return
 	}
+	// Only now is the cycle done: disarming before the cursor is written would reset
+	// the failures, and a cursor that can't be written would retry at the base delay
+	// for good instead of backing off.
+	trackFlusher.disarm()
 	if err := store.Prune(ctx, result.LatestRecordingTime); err != nil {
 		slog.Warn("Failed to prune synced commands", slog.Any("err", err))
 	}

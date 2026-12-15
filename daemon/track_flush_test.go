@@ -426,6 +426,34 @@ func TestTrackPost_WaitsForTheRetryAfterAFailure(t *testing.T) {
 	assert.Equal(t, int32(2), uploads.Load())
 }
 
+func TestTrackFlush_CursorFailuresBackOff(t *testing.T) {
+	var uploads atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		uploads.Add(1)
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	t.Cleanup(server.Close)
+	store := &fakeCommandStore{cursor: time.Now().Add(-time.Hour), setCursorErr: errors.New("read-only")}
+	withTrackHandlers(t, store, model.ShellTimeConfig{Token: "t", APIEndpoint: server.URL, FlushCount: 1, FlushInterval: 30})
+	flusher := withTrackFlusher(t, newRecordingPublisher())
+	pendingCommand(t, store, "ls", time.Now().Add(-time.Minute))
+
+	// Each upload goes, each cursor write fails: the retries wait longer each time
+	var delays []time.Duration
+	for range 3 {
+		start := time.Now()
+		require.NoError(t, handlePubSubTrackFlush(context.Background()))
+		due, armed := flusher.armed()
+		require.True(t, armed)
+		delays = append(delays, due.Sub(start))
+		flusher.disarmTimerOnly()
+	}
+	assert.Equal(t, int32(3), uploads.Load())
+	assert.InDelta(t, 30*time.Second, delays[0], float64(2*time.Second))
+	assert.InDelta(t, 60*time.Second, delays[1], float64(2*time.Second))
+	assert.InDelta(t, 120*time.Second, delays[2], float64(2*time.Second))
+}
+
 func TestTrackFlushTimer_RetryReplacesASoonerTimer(t *testing.T) {
 	flusher := withTrackFlusher(t, newRecordingPublisher())
 
