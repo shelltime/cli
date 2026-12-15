@@ -32,8 +32,9 @@ type trackFlushPublisher interface {
 // trackFlushTimer uploads the commands that wait for FlushCount once the oldest of them
 // has waited the flush interval, also when no further command comes to send them. It is
 // armed by a track_post that leaves commands pending, while signed out, by a failed
-// upload, read or cursor write (retry) and once at start, and disarmed by every successful upload. Only one timer runs, for the earliest due time,
-// and nothing ticks while nothing is pending. When it fires, the processor checks the
+// upload, read or cursor write (retry) and once at start, and disarmed by every
+// successful upload. Only one timer runs, for the earliest due time, and nothing ticks
+// while nothing is pending. When it fires, the processor checks the
 // store again (ShouldFlush), so a timer that fires early only arms the next one.
 type trackFlushTimer struct {
 	pub trackFlushPublisher
@@ -62,14 +63,34 @@ func StopTrackFlushTimer() {
 	trackFlusher.stop()
 }
 
-// arm makes sure a flush is posted within d. An earlier timer is kept.
+// arm makes sure a flush is posted within d. An earlier timer is kept, and so is a
+// retry's while it waits out its backoff.
 func (t *trackFlushTimer) arm(d time.Duration) {
 	if t == nil {
 		return
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	if t.backingOffLocked() {
+		return
+	}
 	t.armLocked(d, false)
+}
+
+// backingOff reports whether a retry after failures waits to fire. Uploads then wait
+// for it, also those a new command would start: a server that is down would otherwise
+// get one per command typed. The timer's own flush runs, since firing clears it.
+func (t *trackFlushTimer) backingOff() bool {
+	if t == nil {
+		return false
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.backingOffLocked()
+}
+
+func (t *trackFlushTimer) backingOffLocked() bool {
+	return t.failures > 0 && t.timer != nil
 }
 
 // armLocked sets the timer to fire in d. Unless replace, a timer due sooner is kept.
@@ -96,7 +117,8 @@ func (t *trackFlushTimer) armLocked(d time.Duration, replace bool) {
 // retry arms the timer after a failed upload: the flush interval, doubled with every
 // failure in a row up to maxTrackFlushRetryDelay, so a daemon offline for hours tries a
 // few times an hour. It replaces a timer due sooner, which was set for the commands
-// before the failure and would hit the server again before the backoff. Count only
+// before the failure and would hit the server again before the backoff. Until it fires,
+// uploads wait for it (backingOff). Count only
 // (no interval) still retries, from model.DefaultFlushInterval: the failure is acked,
 // so nothing else would send the batch before the next command.
 func (t *trackFlushTimer) retry(interval time.Duration) {

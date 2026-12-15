@@ -245,6 +245,13 @@ func flushTrackStore(ctx context.Context, store model.CommandStore, cfg model.Sh
 		return nil
 	}
 
+	// An upload failed and its retry waits out the backoff: leave the commands to it
+	// rather than try the server again for every command typed meanwhile.
+	if trackFlusher.backingOff() {
+		slog.Debug("upload waits for the retry after a failure", slog.Int("current", len(result.Data)))
+		return nil
+	}
+
 	args := model.PostTrackArgs{
 		CursorID: result.LatestRecordingTime.UnixNano(),
 		Data:     result.Data,

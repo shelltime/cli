@@ -55,6 +55,10 @@ func withTrackFlusherStartup(t *testing.T, pub trackFlushPublisher, startup time
 	prev, prevMin, prevStartup := trackFlusher, minTrackFlushDelay, startupTrackFlushDelay
 	minTrackFlushDelay = time.Millisecond
 	startupTrackFlushDelay = startup
+	if startup == 0 {
+		// Far enough out that it can't fire before the disarm below
+		startupTrackFlushDelay = time.Hour
+	}
 	StartTrackFlushTimer(pub)
 	flusher := trackFlusher
 	if startup == 0 {
@@ -394,6 +398,34 @@ func TestTrackFlush_FailedUploadIsRetried(t *testing.T) {
 
 // A failure replaces a timer due sooner: the backoff holds even when a not-yet-due
 // flush was armed before the upload failed.
+// While a retry waits out its backoff, the commands typed meanwhile don't each try
+// the server: the retry sends them.
+func TestTrackPost_WaitsForTheRetryAfterAFailure(t *testing.T) {
+	server, uploads := failingServer(t)
+	store := &fakeCommandStore{cursor: time.Now().Add(-time.Hour)}
+	withTrackHandlers(t, store, model.ShellTimeConfig{Token: "t", APIEndpoint: server.URL, FlushCount: 1, FlushInterval: 30})
+	flusher := withTrackFlusher(t, newRecordingPublisher())
+	pendingCommand(t, store, "ls", time.Now().Add(-time.Minute))
+
+	require.NoError(t, handlePubSubTrackFlush(context.Background()))
+	require.Equal(t, int32(1), uploads.Load())
+	backoff, armed := flusher.armed()
+	require.True(t, armed)
+
+	for _, name := range []string{"pwd", "date", "whoami"} {
+		pendingCommand(t, store, name, time.Now())
+		require.NoError(t, handlePubSubTrackFlush(context.Background()))
+	}
+	assert.Equal(t, int32(1), uploads.Load(), "no upload while the retry waits")
+	due, _ := flusher.armed()
+	assert.Equal(t, backoff, due, "the backoff isn't cut short")
+
+	// The retry fires: it tries again, and backs off further
+	flusher.disarmTimerOnly()
+	require.NoError(t, handlePubSubTrackFlush(context.Background()))
+	assert.Equal(t, int32(2), uploads.Load())
+}
+
 func TestTrackFlushTimer_RetryReplacesASoonerTimer(t *testing.T) {
 	flusher := withTrackFlusher(t, newRecordingPublisher())
 
