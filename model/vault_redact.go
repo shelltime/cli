@@ -24,10 +24,15 @@ const (
 	vaultRedactMaxDepth = 8
 )
 
-// vaultRedactionMayApply is the cheap test every text takes: only one that mentions the vault
-// and a value is read.
+// vaultFlagMark is in every --value flag (any number of dashes, then value).
+const vaultFlagMark = "-value"
+
+// vaultRedactionMayApply is the cheap test every text takes: only one that holds a --value
+// flag is read. It doesn't ask for "vault" too: a vault command can be named without the word,
+// through an alias (alias vt='shelltime vault'; vt set K --value=…), a function or a variable,
+// which the line itself can't show.
 func vaultRedactionMayApply(s string) bool {
-	return strings.Contains(s, "vault") && strings.Contains(s, "value")
+	return strings.Contains(s, vaultFlagMark)
 }
 
 // RedactVaultValue hides the values a shell command line gives a --value flag: --value=V,
@@ -35,10 +40,10 @@ func vaultRedactionMayApply(s string) bool {
 // is quoted, escaped or substituted ('a b', "a \"b\"", a\ b, $(cmd …), `cmd`), also in a quoted
 // command (bash -c '…') or a substitution. Quoting that the value may have left open (an
 // apostrophe in it, with only plain words after it before the quote that doesn't close)
-// hides the rest of the line. It is cheap for every other command: only a line that mentions
-// "vault" and "value" is read, and track runs it on each one. A line that mentions the vault has every --value hidden, also
-// one given to another program: a vault command can be named through a variable
-// (V='shelltime vault set'; $V --value=…).
+// hides the rest of the line. It is cheap for every other command: only a
+// line that holds "-value" is read, and track runs it on each one. Every --value is hidden, also one given to
+// another program: a vault command can be named through an alias, a function or a variable
+// (alias vt='shelltime vault'; vt set K --value=…), which the line can't tell apart.
 func RedactVaultValue(command string) string {
 	if !vaultRedactionMayApply(command) {
 		return command
@@ -68,10 +73,10 @@ func RedactVaultMap(m map[string]any) map[string]any {
 	return m
 }
 
-// redactVaultIn hides the values in text, which mentions the vault or is part of a text that
-// does.
+// redactVaultIn hides the values in text, which holds a --value flag or is part of a text
+// that does.
 func redactVaultIn(text string, depth int) string {
-	if !strings.Contains(text, "value") {
+	if !strings.Contains(text, vaultFlagMark) {
 		return text
 	}
 	if depth < vaultRedactMaxDepth {
@@ -113,10 +118,10 @@ func vaultMarshalJSON(v any) (string, error) {
 	return strings.TrimSuffix(buf.String(), "\n"), nil
 }
 
-// vaultJSONMentions reports whether the strings in v, however deep, mention the vault and a
-// value.
+// vaultJSONMentions reports whether the strings in v, however deep, hold a --value flag (see
+// vaultRedactionMayApply for why not the vault too).
 func vaultJSONMentions(v any) bool {
-	return vaultJSONHas(v, "vault", "value")
+	return vaultJSONHas(v, vaultFlagMark)
 }
 
 // vaultJSONHas reports whether the strings in v, however deep, hold every one of words.
@@ -151,7 +156,7 @@ func vaultJSONHas(v any, words ...string) bool {
 	return walk(v)
 }
 
-// redactVaultJSON hides the values in decoded JSON from a text that mentions the vault: every
+// redactVaultJSON hides the values in decoded JSON from a text that holds a --value flag: every
 // string, and argument lists. It copies what it changes. An array or object deeper than it
 // follows is hidden whole when anything in it mentions a value.
 func redactVaultJSON(v any, depth int) (any, bool) {
@@ -309,8 +314,9 @@ func vaultValueSpans(s, repl string, depth int) []vaultSpan {
 	}
 	words, unterminated := vaultLex(s)
 	var spans []vaultSpan
-	// lastValue is the last value's span, valueWord the word that holds it
-	lastValue, valueWord := -1, -1
+	// lastValue is the last value's span, valueWord the word that holds it, valueQuoted
+	// whether the value as typed starts with a quote
+	lastValue, valueWord, valueQuoted := -1, -1, false
 	for k := 0; k < len(words); k++ {
 		w := words[k]
 		if w.op {
@@ -321,6 +327,7 @@ func vaultValueSpans(s, repl string, depth int) []vaultSpan {
 				if value != "" && value != "-" {
 					spans = append(spans, vaultSpan{w.start, w.end, vaultFlagPrefix(w.lit[:at]) + dashes + "value=" + repl})
 					lastValue, valueWord = len(spans)-1, k
+					valueQuoted = vaultStartsQuoted(vaultTypedValue(s[w.start:w.end]))
 				}
 				continue
 			}
@@ -329,6 +336,7 @@ func vaultValueSpans(s, repl string, depth int) []vaultSpan {
 				if v := words[k]; v.lit != "" && v.lit != "-" {
 					spans = append(spans, vaultSpan{v.start, v.end, repl})
 					lastValue, valueWord = len(spans)-1, k
+					valueQuoted = vaultStartsQuoted(s[v.start:v.end])
 				}
 			}
 			continue
@@ -337,11 +345,42 @@ func vaultValueSpans(s, repl string, depth int) []vaultSpan {
 			spans = append(spans, vaultNestedSpans(s, n, repl, depth)...)
 		}
 	}
-	if lastValue >= 0 && vaultValueLeftOpen(words, valueWord, unterminated) {
+	// The rest of the line goes to quoting left open only when the value may have opened it:
+	// the value was typed quoted (--value='it's a secret') or the quote opens in its own word
+	// (--value=it's). An apostrophe a few words after an unquoted value is prose (--value 5,
+	// that's it), whatever else the line mentions.
+	if lastValue >= 0 && (valueQuoted || unterminated == words[valueWord].start) &&
+		vaultValueLeftOpen(words, valueWord, unterminated) {
 		spans = spans[:lastValue+1]
 		spans[lastValue].end = len(s)
 	}
 	return spans
+}
+
+// vaultTypedValue is the value of a --value=V word as typed: what follows the first -value=
+// whose dashes start the word or follow an assignment's =, as vaultValueFlag reads it, so a
+// prefix that holds value= itself (xvalue=--value=V) is passed over.
+func vaultTypedValue(raw string) string {
+	for from := 0; ; {
+		i := strings.Index(raw[from:], "-value=")
+		if i < 0 {
+			return ""
+		}
+		i += from
+		start := i
+		for start > 0 && raw[start-1] == '-' {
+			start--
+		}
+		if start == 0 || raw[start-1] == '=' {
+			return raw[i+len("-value="):]
+		}
+		from = i + 1
+	}
+}
+
+// vaultStartsQuoted reports whether a value as typed starts with a quote.
+func vaultStartsQuoted(typed string) bool {
+	return strings.HasPrefix(typed, "'") || strings.HasPrefix(typed, `"`) || strings.HasPrefix(typed, "$'")
 }
 
 // vaultValueLeftOpen reports whether the quoting that doesn't close (the word starting at
