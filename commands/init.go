@@ -80,8 +80,13 @@ func commandInit(c *cli.Context) error {
 	return finishInit(daemonErr, agents)
 }
 
-// printDaemonStep reports the daemon step: its failure, or, quiet, one line that it worked.
+// printDaemonStep reports the daemon step: its failure, unless the step printed it in
+// its own words (reported), or, quiet, one line that it worked.
 func printDaemonStep(verbose bool, err error) {
+	var marked reportedError
+	if errors.As(err, &marked) {
+		return
+	}
 	if err != nil {
 		color.Red.Printf("❌ Failed to install the daemon: %v\n", err)
 	} else if !verbose {

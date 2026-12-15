@@ -109,3 +109,41 @@ func TestReported(t *testing.T) {
 	assert.Equal(t, "permission denied", err.Error())
 	assert.Equal(t, 1, ExitCode(err))
 }
+
+func TestSetUsageErrors(t *testing.T) {
+	own := func(*cli.Context, error, bool) error { return nil }
+	sub := &cli.Command{Name: "ls"}
+	cmds := []*cli.Command{
+		{Name: "query"},
+		{Name: "doctor", OnUsageError: own},
+		{Name: "vault", Subcommands: []*cli.Command{sub}},
+	}
+	SetUsageErrors(cmds)
+	assert.NotNil(t, cmds[0].OnUsageError)
+	assert.NotNil(t, sub.OnUsageError)
+	// A command's own handler stays
+	assert.Nil(t, cmds[1].OnUsageError(nil, nil, true))
+}
+
+func TestUsageErrorPrintsOnce(t *testing.T) {
+	var out bytes.Buffer
+	app := &cli.App{
+		Name:      "shelltime",
+		Writer:    &out,
+		ErrWriter: &out,
+		Commands:  []*cli.Command{{Name: "query", Action: func(*cli.Context) error { return nil }}},
+	}
+	app.OnUsageError = UsageError
+	SetUsageErrors(app.Commands)
+
+	err := app.Run([]string{"shelltime", "query", "--bogus"})
+	require.Error(t, err)
+	assert.Equal(t, 1, ExitCode(err))
+	assert.Contains(t, out.String(), "Incorrect Usage: flag provided but not defined: -bogus")
+	assert.Contains(t, out.String(), "shelltime query")
+
+	// main prints nothing more for it
+	var stderr bytes.Buffer
+	ReportError(&stderr, err)
+	assert.Empty(t, stderr.String())
+}

@@ -142,3 +142,27 @@ func ReportError(w io.Writer, err error) {
 	}
 	_, _ = fmt.Fprintln(w, color.Red.Sprintf("Error: %v", err))
 }
+
+// UsageError is the OnUsageError of the app and of every command without its own: it
+// prints what urfave/cli's default prints (the error and the command's help) and returns
+// the error marked reported, so main exits 1 without printing it a second time.
+func UsageError(cCtx *cli.Context, err error, isSubcommand bool) error {
+	_, _ = fmt.Fprintf(cCtx.App.Writer, "Incorrect Usage: %s\n\n", err)
+	if lineage := cCtx.Lineage(); isSubcommand && len(lineage) > 1 && cCtx.Command != nil {
+		_ = cli.ShowCommandHelp(lineage[1], cCtx.Command.Name)
+	} else {
+		_ = cli.ShowAppHelp(cCtx)
+	}
+	return reported(err)
+}
+
+// SetUsageErrors gives every command in cmds, subcommands included, that has no
+// OnUsageError of its own UsageError.
+func SetUsageErrors(cmds []*cli.Command) {
+	for _, c := range cmds {
+		if c.OnUsageError == nil {
+			c.OnUsageError = UsageError
+		}
+		SetUsageErrors(c.Subcommands)
+	}
+}

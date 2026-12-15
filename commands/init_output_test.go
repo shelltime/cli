@@ -252,6 +252,11 @@ func TestPrintDaemonStep(t *testing.T) {
 	printDaemonStep(false, errors.New("no systemd"))
 	assert.Contains(t, out.String(), "❌ Failed to install the daemon: no systemd")
 	assert.NotContains(t, out.String(), "✅")
+
+	// A failure the daemon step printed in its own words isn't repeated
+	out = captureColor(t)
+	printDaemonStep(false, reported(errors.New("shelltime-daemon binary not found")))
+	assert.Empty(t, out.String())
 }
 
 func TestFinishInit(t *testing.T) {

@@ -121,6 +121,10 @@ func run() int {
 		commands.UpdateCommand,
 		commands.VaultCommand,
 	}
+	// A mistyped flag: urfave/cli's own handler prints it and returns it, which main
+	// would print again
+	app.OnUsageError = commands.UsageError
+	commands.SetUsageErrors(app.Commands)
 	err = app.Run(os.Args)
 	// How a command ended (the exit of the command `vault run` ran, doctor's problems)
 	// is not a failure of ours to log
