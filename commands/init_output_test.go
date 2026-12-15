@@ -205,6 +205,7 @@ func TestPrintAgentTelemetrySummary(t *testing.T) {
 		{name: "claude code failed", agents: []agentSetupStep{cc(boom), codex(nil)}, want: []string{"✅ Codex telemetry configured", "Failed to install Claude Code OTEL config: boom"}},
 		{name: "all four", agents: []agentSetupStep{cc(nil), codex(nil), cursor(nil), agy(nil)}, want: []string{"✅ Claude Code, Codex, Cursor and Antigravity telemetry configured"}},
 		{name: "cursor failed", agents: []agentSetupStep{cc(nil), codex(nil), cursor(boom)}, want: []string{"✅ Claude Code and Codex telemetry configured", "Failed to install Cursor hooks: boom"}},
+		{name: "a failure printed already", agents: []agentSetupStep{cc(reported(boom)), codex(nil)}, want: []string{"✅ Codex telemetry configured"}, notWant: []string{"Failed to install Claude Code"}},
 		{name: "everything failed", agents: []agentSetupStep{cc(boom), codex(boom)}, notWant: []string{"✅"}},
 		{name: "verbose has no summary", verbose: true, agents: []agentSetupStep{cc(nil), codex(nil)}, notWant: []string{"telemetry configured"}},
 	}

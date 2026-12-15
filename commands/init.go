@@ -209,7 +209,11 @@ func printAgentTelemetrySummary(verbose bool, agents []agentSetupStep) {
 	var configured []string
 	for _, a := range agents {
 		if a.err != nil {
-			color.Red.Printf("❌ Failed to install %s: %v\n", a.config, a.err)
+			// A step that already printed why it failed (reported) isn't printed again
+			var marked reportedError
+			if !errors.As(a.err, &marked) {
+				color.Red.Printf("❌ Failed to install %s: %v\n", a.config, a.err)
+			}
 			continue
 		}
 		configured = append(configured, a.name)
