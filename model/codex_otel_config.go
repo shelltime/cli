@@ -13,12 +13,25 @@ const (
 	codexConfigFile = "config.toml"
 )
 
-// codexOtelManagedFlags are the [otel] flags `shelltime codex install` turns on. Together with
-// the exporter they are the only keys Install writes and Uninstall removes.
-var codexOtelManagedFlags = []string{
-	"log_user_prompt",
-	// Emits codex.agent_response with the final answer text.
-	"log_agent_responses",
+// codexOtelFlag is an [otel] flag `shelltime codex install` sets, and the value it sets.
+type codexOtelFlag struct {
+	key   string
+	value bool
+}
+
+// codexOtelManagedFlags are the [otel] flags `shelltime codex install` sets (codex-rs/otel). Together
+// with the exporter they are the only keys Install writes and Uninstall removes.
+var codexOtelManagedFlags = []codexOtelFlag{
+	{key: "log_user_prompt", value: true},
+	// Emits codex.agent_response with the final answer text (only to an OTLP log exporter).
+	{key: "log_agent_responses", value: true},
+	// Emits codex.guardian_assessment when an automated approval review finishes: its status,
+	// risk level and rationale.
+	{key: "log_guardian_assessments", value: true},
+	// Off: Codex then sends no codex.sse_event per streamed chunk (*.delta), which carry neither
+	// usage nor errors and which the daemon and the server drop. Completions, failures and
+	// metrics are still sent.
+	{key: "log_sse_deltas", value: false},
 }
 
 // CodexOtelConfigService handles Codex OTEL configuration
@@ -29,7 +42,7 @@ type CodexOtelConfigService interface {
 	// Endpoint returns otel.exporter.otlp-grpc.endpoint, or "" when it is not set.
 	Endpoint() (string, error)
 	// MissingManagedKeys returns the managed [otel] flags that aren't set, such as
-	// log_agent_responses in a config written by an older `shelltime codex install`.
+	// log_guardian_assessments in a config written by an older `shelltime codex install`.
 	MissingManagedKeys() ([]string, error)
 }
 
@@ -94,7 +107,7 @@ func (s *codexOtelConfigService) Install() error {
 		otel = make(map[string]interface{})
 	}
 	for _, flag := range codexOtelManagedFlags {
-		otel[flag] = true
+		otel[flag.key] = flag.value
 	}
 	// `exporter` selects exactly one exporter ("none", "statsig", {otlp-http = ...} or
 	// {otlp-grpc = ...}), so it is replaced rather than merged.
@@ -128,7 +141,7 @@ func (s *codexOtelConfigService) Uninstall() error {
 		return nil
 	}
 	for _, flag := range codexOtelManagedFlags {
-		delete(otel, flag)
+		delete(otel, flag.key)
 	}
 	if codexOtelGRPCEndpoint(otel) == AICodeOtelEndpoint {
 		delete(otel, "exporter")
@@ -171,8 +184,8 @@ func (s *codexOtelConfigService) MissingManagedKeys() ([]string, error) {
 	otel, _ := config["otel"].(map[string]interface{})
 	var missing []string
 	for _, flag := range codexOtelManagedFlags {
-		if _, ok := otel[flag]; !ok {
-			missing = append(missing, flag)
+		if _, ok := otel[flag.key]; !ok {
+			missing = append(missing, flag.key)
 		}
 	}
 	return missing, nil

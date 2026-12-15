@@ -232,3 +232,33 @@ func TestCodexSessionRootsDefault(t *testing.T) {
 		filepath.Join(home, ".codex", "archived_sessions"),
 	}, CodexSessionRoots())
 }
+
+func TestParseCodexRolloutsCacheWrites(t *testing.T) {
+	write := func(t *testing.T, usage obj) *BackfillParseResult {
+		t.Helper()
+		home := t.TempDir()
+		writeJSONL(t, filepath.Join(home, "sessions", "rollout-2026-09-10T10-00-00-"+codexSessionA+".jsonl"),
+			codexLine(codexTS(10, 0, 0), "session_meta", obj{"id": codexSessionA, "cwd": "/tmp/codex", "cli_version": "0.130.0"}),
+			codexLine(codexTS(10, 0, 1), "turn_context", obj{"cwd": "/tmp/codex", "model": "gpt-5.5"}),
+			codexTokens(codexTS(10, 0, 2), usage, usage),
+		)
+		res, err := ParseCodexRollouts([]string{filepath.Join(home, "sessions")}, BackfillOptions{})
+		require.NoError(t, err)
+		return res
+	}
+
+	// Codex's input_tokens holds the cache reads and the cache writes (100 = 40 + 60).
+	withWrites := codexUsageObj(100, 40, 10, 5, 110)
+	withWrites["cache_write_input_tokens"] = 60
+	tokens := eventsOfType(sessionByID(t, write(t, withWrites), codexSessionA), AICodeEventSSEEvent)
+	require.Len(t, tokens, 1)
+	assert.Equal(t, 100, *tokens[0].InputTokens, "input keeps Codex's meaning")
+	assert.Equal(t, 40, *tokens[0].CacheReadTokens)
+	require.NotNil(t, tokens[0].CacheCreationTokens)
+	assert.Equal(t, 60, *tokens[0].CacheCreationTokens)
+
+	without := eventsOfType(sessionByID(t, write(t, codexUsageObj(100, 40, 10, 5, 110)), codexSessionA), AICodeEventSSEEvent)
+	require.Len(t, without, 1)
+	assert.Nil(t, without[0].CacheCreationTokens, "rollouts without cache writes send none")
+	assert.Equal(t, without[0].EventID, tokens[0].EventID, "cache writes don't change the event id of a count uploaded before")
+}

@@ -584,6 +584,98 @@ func TestParseLogRecord_CodexSpecEvents(t *testing.T) {
 			},
 		},
 		{
+			name: "agent_response from a spawned subagent",
+			record: codexRecord("agent_response",
+				kv("agent.type", strVal("subagent")),
+				kv("turn.id", strVal("turn-9")),
+				kv("item.id", strVal("msg_9")),
+				kv("parent.conversation.id", strVal("conv-parent")),
+				kv("parent.turn.id", strVal("turn-3")),
+				kv("root.turn.id", strVal("turn-1")),
+				kv("initiating.agent.path", strVal("main/reviewer")),
+				kv("response", strVal("Found two issues")),
+				kv("response_length", intVal(70000)),
+				kv("response_truncated", boolVal(true)),
+			),
+			check: func(t *testing.T, ev *model.AICodeOtelEvent) {
+				assert.Equal(t, "Found two issues", ev.Response)
+				assert.Equal(t, model.IntRef(70000), ev.ResponseLength, "the length before Codex's 64 KB cap")
+				assert.Equal(t, "subagent", ev.Attributes["agent.type"])
+				assert.Equal(t, "conv-parent", ev.Attributes["parent.conversation.id"])
+				assert.Equal(t, "turn-3", ev.Attributes["parent.turn.id"])
+				assert.Equal(t, "turn-1", ev.Attributes["root.turn.id"])
+				assert.Equal(t, "main/reviewer", ev.Attributes["initiating.agent.path"])
+				assert.Equal(t, true, ev.Attributes["response_truncated"])
+			},
+		},
+		{
+			name: "guardian_assessment",
+			record: codexRecord("guardian_assessment",
+				kv("review.id", strVal("rev-1")),
+				kv("turn.id", strVal("turn-2")),
+				kv("item.id", strVal("call_rm")),
+				kv("status", strVal("denied")),
+				kv("outcome", strVal("deny")),
+				kv("risk_level", strVal("high")),
+				kv("user_authorization", strVal("low")),
+				kv("started_at_ms", intVal(1_791_446_400_000)),
+				kv("completed_at_ms", intVal(1_791_446_401_500)),
+				kv("rationale", strVal(strings.Repeat("Deletes files outside the workspace. ", 200))),
+				kv("rationale_length", intVal(7400)),
+				kv("rationale_truncated", boolVal(false)),
+			),
+			check: func(t *testing.T, ev *model.AICodeOtelEvent) {
+				assert.Equal(t, model.AICodeEventGuardianAssessment, ev.EventType)
+				assert.Equal(t, "denied", ev.Attributes["status"])
+				assert.Equal(t, "deny", ev.Attributes["outcome"])
+				assert.Equal(t, "high", ev.Attributes["risk_level"])
+				assert.Equal(t, "low", ev.Attributes["user_authorization"])
+				assert.Equal(t, "rev-1", ev.Attributes["review.id"])
+				assert.Equal(t, "call_rm", ev.Attributes["item.id"])
+				rationale, _ := ev.Attributes["rationale"].(string)
+				assert.Len(t, rationale, 7400, "the rationale is kept past the catch-all's 2 KB")
+				assert.Equal(t, int64(7400), ev.Attributes["rationale_length"])
+			},
+		},
+		{
+			name: "skill_invocation",
+			record: codexRecord("skill_invocation",
+				kv("turn.id", strVal("turn-4")),
+				kv("user.id", strVal("user-123")),
+				kv("skill.name", strVal("release-notes")),
+				kv("skill.scope", strVal("repo")),
+				kv("skill.plugin_id", strVal("acme-tools")),
+				kv("skill.invocation_type", strVal("implicit")),
+			),
+			check: func(t *testing.T, ev *model.AICodeOtelEvent) {
+				assert.Equal(t, model.AICodeEventSkillInvocation, ev.EventType)
+				assert.Equal(t, "release-notes", ev.Attributes["skill.name"])
+				assert.Equal(t, "repo", ev.Attributes["skill.scope"])
+				assert.Equal(t, "acme-tools", ev.Attributes["skill.plugin_id"])
+				assert.Equal(t, "implicit", ev.Attributes["skill.invocation_type"])
+				assert.Equal(t, "user-123", ev.UserID)
+			},
+		},
+		{
+			name: "sse_event response.completed with cache writes",
+			record: codexRecord("sse_event",
+				kv("event.kind", strVal("response.completed")),
+				kv("input_token_count", strVal("100")),
+				kv("cached_token_count", strVal("40")),
+				kv("cache_write_token_count", strVal("60")),
+				kv("output_token_count", strVal("10")),
+				kv("reasoning_token_count", strVal("5")),
+				kv("tool_token_count", strVal("110")),
+			),
+			check: func(t *testing.T, ev *model.AICodeOtelEvent) {
+				// Raw meanings are kept: the server takes the reads and writes out of input.
+				assert.Equal(t, model.IntRef(100), ev.InputTokens)
+				assert.Equal(t, model.IntRef(40), ev.CacheReadTokens)
+				assert.Equal(t, model.IntRef(60), ev.CacheCreationTokens)
+				assert.Equal(t, int64(110), ev.Attributes["total_token_count"])
+			},
+		},
+		{
 			name:   "user_prompt redacted",
 			record: codexRecord("user_prompt", kv("prompt_length", strVal("15")), kv("prompt", strVal("[REDACTED]"))),
 			check: func(t *testing.T, ev *model.AICodeOtelEvent) {
@@ -672,6 +764,33 @@ func TestParseLogRecord_EventNameAndBodyFallback(t *testing.T) {
 
 	plainLog := &logsv1.LogRecord{TimeUnixNano: v2TestTimeNano, Body: strVal("an ordinary log line")}
 	assert.Nil(t, p.parseLogRecord(plainLog, res, ""))
+}
+
+func TestParseLogRecord_DropsUnusedCodexSSEEvents(t *testing.T) {
+	testCases := []struct {
+		name   string
+		record *logsv1.LogRecord
+		kept   bool
+	}{
+		{"completed", codexRecord("sse_event", kv("event.kind", strVal("response.completed")), kv("input_token_count", intVal(10))), true},
+		{"completed that failed", codexRecord("sse_event", kv("event.kind", strVal("response.completed")), kv("error.message", strVal("rate limited"))), true},
+		{"failure without a kind", codexRecord("sse_event", kv("error.message", strVal("idle timeout waiting for SSE"))), true},
+		{"lifecycle step", codexRecord("sse_event", kv("event.kind", strVal("response.created")), kv("duration_ms", intVal(3))), false},
+		{"output item", codexRecord("sse_event", kv("event.kind", strVal("response.output_item.done"))), false},
+		{"delta", codexRecord("sse_event", kv("event.kind", strVal("response.output_text.delta"))), false},
+		{"delta with an error", codexRecord("sse_event", kv("event.kind", strVal("response.output_text.delta")), kv("error.message", strVal("bad chunk"))), false},
+		{"other events with a kind", codexRecord("websocket_request", kv("event.kind", strVal("response.created"))), true},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			ev := parseTestRecord(t, codexTestResource(), tc.record)
+			if tc.kept {
+				assert.NotNil(t, ev)
+			} else {
+				assert.Nil(t, ev, "the server never stores it")
+			}
+		})
+	}
 }
 
 func TestProcessLogs_DropListIsNotForwarded(t *testing.T) {

@@ -630,8 +630,20 @@ func TestDoctorCheckCodex(t *testing.T) {
 	outdated := findDoctorResult(t, results, "codex.otel_keys")
 	assert.Equal(t, doctorWarn, outdated.Status)
 	assert.Contains(t, outdated.Message, "otel.log_agent_responses")
+	assert.Contains(t, outdated.Message, "otel.log_guardian_assessments")
+	assert.Contains(t, outdated.Message, "session details aren't reported")
 	require.NotNil(t, outdated.AutoFix)
 	assert.Equal(t, "codex.install", outdated.AutoFix.Key)
+
+	// Missing only log_sse_deltas loses nothing: Codex just keeps sending per-chunk events.
+	onlyDeltas := "[otel]\nlog_user_prompt = true\nlog_agent_responses = true\nlog_guardian_assessments = true\n\n" +
+		"[otel.exporter.otlp-grpc]\nendpoint = \"" + model.AICodeOtelEndpoint + "\"\n"
+	require.NoError(t, os.WriteFile(configPath, []byte(onlyDeltas), 0644))
+	outdated = findDoctorResult(t, doctorCheckCodex(env), "codex.otel_keys")
+	assert.Equal(t, doctorWarn, outdated.Status)
+	assert.Contains(t, outdated.Message, "otel.log_sse_deltas")
+	assert.Contains(t, outdated.Message, "every streamed chunk")
+	assert.NotContains(t, outdated.Message, "session details")
 
 	require.NoError(t, os.Remove(configPath))
 	env.codexOtel = false

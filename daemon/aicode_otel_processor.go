@@ -876,6 +876,9 @@ func (p *AICodeOtelProcessor) parseLogRecord(lr *logsv1.LogRecord, res *otelReso
 		applyEventAttribute(event, &fallbacks, attr.GetKey(), attr.GetValue())
 	}
 	fallbacks.apply(event, res.attrs)
+	if isUnusedCodexSSEEvent(event) {
+		return nil
+	}
 	unfillRepository(event.Attributes, res, has && !had && !namesRepository(lr.GetAttributes()), event.Pwd)
 
 	if event.SessionID == "" && event.ConversationID != "" {
@@ -886,6 +889,21 @@ func (p *AICodeOtelProcessor) parseLogRecord(lr *logsv1.LogRecord, res *otelReso
 	}
 
 	return event
+}
+
+// isUnusedCodexSSEEvent reports whether a Codex sse_event carries neither usage nor an error, which
+// the server never stores (handler/ccotel.go isDroppableCCEvent): one per streamed chunk (*.delta,
+// dropped even with an error) and per lifecycle step. Usage comes only from response.completed.
+// `shelltime codex install` turns the chunks off at the source (otel.log_sse_deltas = false); this
+// covers configs from before it, and the lifecycle steps.
+func isUnusedCodexSSEEvent(event *model.AICodeOtelEvent) bool {
+	if event.EventType != model.AICodeEventSSEEvent {
+		return false
+	}
+	if strings.HasSuffix(event.EventKind, ".delta") {
+		return true
+	}
+	return event.EventKind != model.AICodeSSEEventKindCompleted && event.Error == ""
 }
 
 // applyEventAttribute maps one log record attribute onto the event. Attributes without a field
@@ -1010,6 +1028,10 @@ func applyEventAttribute(event *model.AICodeOtelEvent, f *eventFallbacks, key st
 		}
 	case "response_length":
 		event.ResponseLength = optInt(value)
+	case "rationale":
+		// Codex guardian_assessment: the reviewer's reasoning, up to 64 KB from Codex. It stays in
+		// the attributes, where clients read it, with more room than the catch-all gives.
+		event.Attributes = setTextAttribute(event.Attributes, key, anyString(value), model.AICodeOtelMaxLongAttributeBytes)
 
 	// API requests
 	case "status_code", "http.response.status_code":
@@ -1401,7 +1423,18 @@ func anyValueToGo(v *commonv1.AnyValue) any {
 // capped at AICodeOtelMaxAttributeBytes and at most AICodeOtelMaxAttributes keys are kept.
 // Empty values are skipped. It returns the (possibly new) map.
 func setAttribute(attrs map[string]any, key string, value any) map[string]any {
-	value = capAttributeValue(value, 0)
+	return putAttribute(attrs, key, capAttributeValue(value, 0))
+}
+
+// setTextAttribute stores a long text attribute capped at maxBytes instead of
+// AICodeOtelMaxAttributeBytes.
+func setTextAttribute(attrs map[string]any, key, value string, maxBytes int) map[string]any {
+	return putAttribute(attrs, key, model.CapAICodeText(value, maxBytes))
+}
+
+// putAttribute stores an already capped value, skipping empty ones and new keys past
+// AICodeOtelMaxAttributes.
+func putAttribute(attrs map[string]any, key string, value any) map[string]any {
 	if value == nil || value == "" || key == "" {
 		return attrs
 	}

@@ -21,7 +21,7 @@ const codexFallbackModel = "gpt-5"
 // codexResponseCompleted is the event kind the live Codex OTEL pipeline
 // attaches to the sse_event carrying a response's final token counts; the
 // server only sums tokens of Codex events with this kind.
-const codexResponseCompleted = "response.completed"
+const codexResponseCompleted = AICodeSSEEventKindCompleted
 
 // CodexSessionRoots returns the directories holding Codex rollouts: the
 // sessions and archived_sessions folders of each CODEX_HOME entry (comma
@@ -64,16 +64,20 @@ type codexTurnContext struct {
 	SandboxPolicy  json.RawMessage `json:"sandbox_policy"`
 }
 
+// codexUsage is Codex's TokenUsage (codex-rs/protocol): input_tokens includes the cached
+// (cache read) and cache write tokens, output_tokens the reasoning tokens.
 type codexUsage struct {
 	InputTokens           int `json:"input_tokens"`
 	CachedInputTokens     int `json:"cached_input_tokens"`
+	CacheWriteInputTokens int `json:"cache_write_input_tokens"`
 	OutputTokens          int `json:"output_tokens"`
 	ReasoningOutputTokens int `json:"reasoning_output_tokens"`
 	TotalTokens           int `json:"total_tokens"`
 }
 
 func (u codexUsage) isZero() bool {
-	return u.InputTokens == 0 && u.CachedInputTokens == 0 && u.OutputTokens == 0 && u.ReasoningOutputTokens == 0
+	return u.InputTokens == 0 && u.CachedInputTokens == 0 && u.CacheWriteInputTokens == 0 &&
+		u.OutputTokens == 0 && u.ReasoningOutputTokens == 0
 }
 
 // minus returns u - prev with every field clamped at zero.
@@ -81,6 +85,7 @@ func (u codexUsage) minus(prev codexUsage) codexUsage {
 	return codexUsage{
 		InputTokens:           max(u.InputTokens-prev.InputTokens, 0),
 		CachedInputTokens:     max(u.CachedInputTokens-prev.CachedInputTokens, 0),
+		CacheWriteInputTokens: max(u.CacheWriteInputTokens-prev.CacheWriteInputTokens, 0),
 		OutputTokens:          max(u.OutputTokens-prev.OutputTokens, 0),
 		ReasoningOutputTokens: max(u.ReasoningOutputTokens-prev.ReasoningOutputTokens, 0),
 		TotalTokens:           max(u.TotalTokens-prev.TotalTokens, 0),
@@ -418,7 +423,8 @@ func (p *codexParser) handleTokenCount(st *codexFileState, msg *codexEventMsg, r
 	}
 
 	// The model is left out of the key: a forked rollout may copy a count
-	// before the turn context that names its model.
+	// before the turn context that names its model. So are cache writes, which
+	// older rollouts lack: the key names the event id, which must not change.
 	naturalKey := fmt.Sprintf("tokens:%s|%d|%d|%d|%d|%d", rawTs,
 		usage.InputTokens, usage.CachedInputTokens, usage.OutputTokens, usage.ReasoningOutputTokens, usage.TotalTokens)
 	if !p.keep(naturalKey) {
@@ -428,9 +434,12 @@ func (p *codexParser) handleTokenCount(st *codexFileState, msg *codexEventMsg, r
 	e := newBackfillEvent(AICodeClientCodex, AICodeEventSSEEvent, naturalKey, st.sessionID, ts)
 	e.EventKind = codexResponseCompleted
 	e.Model = model
-	// Same semantics as the live pipeline: input includes cached tokens.
+	// Same semantics as the live pipeline: input includes cache reads and writes.
 	e.InputTokens = IntRef(usage.InputTokens)
 	e.CacheReadTokens = IntRef(usage.CachedInputTokens)
+	if usage.CacheWriteInputTokens > 0 {
+		e.CacheCreationTokens = IntRef(usage.CacheWriteInputTokens)
+	}
 	e.OutputTokens = IntRef(usage.OutputTokens)
 	e.ReasoningTokens = IntRef(usage.ReasoningOutputTokens)
 	st.events = append(st.events, e)

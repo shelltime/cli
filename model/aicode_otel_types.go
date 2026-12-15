@@ -245,6 +245,10 @@ const (
 	AICodeOtelMaxTextBytes = 64 << 10
 	// AICodeOtelMaxAttributeBytes caps each string value in the attributes catch-all.
 	AICodeOtelMaxAttributeBytes = 2 << 10
+	// AICodeOtelMaxLongAttributeBytes caps the few long texts kept in the attributes (a Codex
+	// guardian_assessment rationale). The server keeps an event's attributes only while their
+	// JSON is within 64 KB, so this leaves room for the rest.
+	AICodeOtelMaxLongAttributeBytes = 16 << 10
 	// AICodeOtelMaxAttributes caps the number of keys in the attributes catch-all.
 	AICodeOtelMaxAttributes = 64
 	// AICodeOtelMaxRequestBytes bounds the JSON body of one POST /api/v1/cc/otel request.
@@ -299,11 +303,18 @@ const (
 	AICodeEventExecCommand        = "exec_command"        // Codex: shell command execution
 	AICodeEventConversationStarts = "conversation_starts" // Codex: conversation/session start
 	AICodeEventSSEEvent           = "sse_event"           // Codex: SSE streaming event
+	AICodeEventGuardianAssessment = "guardian_assessment" // Codex: automated approval review (opt-in)
+	AICodeEventSkillInvocation    = "skill_invocation"    // Codex: skill injected or used
 
 	AICodeEventAssistantResponse = "assistant_response" // Claude: assistant response text
 	AICodeEventAgentResponse     = "agent_response"     // Codex: final agent response text
 	AICodeEventTurnCost          = "turn_cost"          // Codex: estimated cost of a turn
 )
+
+// AICodeSSEEventKindCompleted is the kind of the Codex sse_event that carries one model response's
+// usage: input_token_count (cache reads and writes included), cached_token_count,
+// cache_write_token_count, output_token_count (reasoning included), reasoning_token_count.
+const AICodeSSEEventKindCompleted = "response.completed"
 
 // Token types for AICodeMetricTokenUsage
 const (

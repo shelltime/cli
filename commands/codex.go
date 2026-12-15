@@ -58,9 +58,10 @@ func installCodexOtelConfig() error {
 // printCodexPrivacyNote says what the installed config sends beyond token counts.
 func printCodexPrivacyNote() {
 	color.Gray.Println("Privacy: besides usage, Codex now sends your prompts, tool details (shell commands, patches")
-	color.Gray.Println("and other tool arguments, truncated tool output, tool errors) and its final responses to your")
-	color.Gray.Println("ShellTime account. To keep prompts or responses out, set otel.log_user_prompt or")
-	color.Gray.Println("otel.log_agent_responses to false in ~/.codex/config.toml (re-running install resets them).")
+	color.Gray.Println("and other tool arguments, truncated tool output, tool errors), its final responses and the")
+	color.Gray.Println("rationale of its automated approval reviews to your ShellTime account. To keep any of them out,")
+	color.Gray.Println("set otel.log_user_prompt, otel.log_agent_responses or otel.log_guardian_assessments to false")
+	color.Gray.Println("in ~/.codex/config.toml (re-running install resets them).")
 }
 
 func commandCodexUninstall(c *cli.Context) error {
