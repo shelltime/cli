@@ -315,11 +315,18 @@ func (p *SocketHandler) handleConnection(conn net.Conn) {
 	case SocketMessageTypeStatus:
 		p.handleStatus(conn)
 	case SocketMessageTypeSync, SocketMessageTypeTrackPre, SocketMessageTypeTrackPost, SocketMessageTypeTrackRun:
-		if p.publishCommandMessage(msg) && msg.Type == SocketMessageTypeTrackRun {
-			// The command is queued whatever happens to the answer; SendTrackRun takes a
-			// read that fails with anything but a closed connection as delivered
-			if err := json.NewEncoder(conn).Encode(map[string]string{"status": "ok"}); err != nil {
-				slog.Warn("Failed to acknowledge a queued track_run", slog.Any("err", err))
+		taken := p.publishCommandMessage(msg)
+		if msg.Type == SocketMessageTypeTrackRun {
+			// A command it couldn't queue is answered too, so the CLI saves it itself
+			// instead of taking the silence for a daemon from before track_run. One it
+			// queued stays queued whatever happens to the answer; SendTrackRun takes a
+			// read that fails with anything but a closed connection as delivered.
+			status := "ok"
+			if !taken {
+				status = "failed"
+			}
+			if err := json.NewEncoder(conn).Encode(map[string]string{"status": status}); err != nil {
+				slog.Warn("Failed to answer a track_run", slog.String("status", status), slog.Any("err", err))
 			}
 		}
 	case SocketMessageTypeHeartbeat:

@@ -175,17 +175,19 @@ func TestX3TrackPost_SavePostError(t *testing.T) {
 }
 
 // TestX3TrackPost_BuildTrackingDataError covers the BuildTrackingData error
-// branch: GetPostCommands errors after the post is persisted.
+// branch: GetPostCommands errors after the post is persisted, which is only
+// logged, since a nack would store the post again on redelivery.
 func TestX3TrackPost_BuildTrackingDataError(t *testing.T) {
 	x3SwapTrackGlobals(t)
-	commandStore = &x3TrackStore{getPostErr: errors.New("get post boom")}
+	store := &x3TrackStore{getPostErr: errors.New("get post boom")}
+	commandStore = store
 	mc := model.NewMockConfigService(t)
 	mc.On("ReadConfigFile", mock.Anything).Return(model.ShellTimeConfig{}, nil)
 	stConfig = mc
 
 	err := handlePubSubTrackPost(context.Background(), x3TrackPayload("ls"))
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "get post boom")
+	require.NoError(t, err)
+	assert.Equal(t, 1, store.savePostCalls)
 }
 
 // TestX3TrackPost_SendErrorLeavesCursor covers the send-failure branch: the
@@ -241,7 +243,7 @@ func TestX3TrackPost_NoTokenLeavesCursor(t *testing.T) {
 }
 
 // TestX3TrackPost_SetCursorError covers the SetCursor error branch after a
-// successful send.
+// successful send: logged, never a nack.
 func TestX3TrackPost_SetCursorError(t *testing.T) {
 	x3SwapTrackGlobals(t)
 
@@ -262,9 +264,10 @@ func TestX3TrackPost_SetCursorError(t *testing.T) {
 	cmd := model.Command{Shell: "bash", SessionID: 1, Command: "ls", Username: "u", Hostname: "h", Time: now}
 	require.NoError(t, store.SavePre(context.Background(), cmd, now))
 
+	// The post is stored, so the message is acked: a nack would store it again
 	err := handlePubSubTrackPost(context.Background(), TrackEventPayload{Command: cmd, RecordingTimeNano: now.UnixNano()})
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "cursor boom")
+	require.NoError(t, err)
+	assert.Equal(t, 1, store.savePostCalls)
 }
 
 // TestX3TrackPost_PruneErrorStillSucceeds covers the Prune warn-only branch: a

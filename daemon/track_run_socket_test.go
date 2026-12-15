@@ -81,4 +81,17 @@ func TestSendTrackRun(t *testing.T) {
 		}()
 		assert.NoError(t, SendTrackRun(context.Background(), sockPath, pre, post, time.Now(), time.Now()))
 	})
+
+	t.Run("a command it couldn't queue is answered as failed", func(t *testing.T) {
+		ch := NewGoChannel(PubSubConfig{}, nil)
+		sockPath := filepath.Join(sockDir, "closed.sock")
+		handler := NewSocketHandler(&model.ShellTimeConfig{SocketPath: sockPath}, ch)
+		require.NoError(t, handler.Start())
+		t.Cleanup(handler.Stop)
+		require.NoError(t, ch.Close()) // Publish fails from here on
+
+		err := SendTrackRun(context.Background(), sockPath, pre, post, time.Now(), time.Now())
+		require.Error(t, err, "the CLI must save the command itself")
+		assert.NotErrorIs(t, err, ErrTrackRunUnsupported, "it must not be sent again as halves")
+	})
 }

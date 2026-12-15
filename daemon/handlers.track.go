@@ -191,7 +191,12 @@ func handlePubSubTrackPost(ctx context.Context, payload interface{}) error {
 	if err := store.SavePost(ctx, cmd, cmd.Result, recordingTime); err != nil {
 		return err
 	}
-	return flushTrackStore(ctx, store, cfg)
+	// The post is stored: a nack from here on would store it again on redelivery.
+	// What wasn't synced stays buffered for the next post.
+	if err := flushTrackStore(ctx, store, cfg); err != nil {
+		slog.Warn("Failed to sync after track_post; commands stay buffered", slog.Any("err", err))
+	}
+	return nil
 }
 
 // flushTrackStore runs the flush/sync/cursor/prune cycle against store.
