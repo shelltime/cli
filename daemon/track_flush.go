@@ -116,6 +116,16 @@ func (t *trackFlushTimer) retry(interval time.Duration) {
 	t.armLocked(min(d, maxTrackFlushRetryDelay), true)
 }
 
+// resetFailures starts the retry backoff over without touching the timer.
+func (t *trackFlushTimer) resetFailures() {
+	if t == nil {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.failures = 0
+}
+
 // disarm drops the pending flush: an upload has just sent what it was for.
 func (t *trackFlushTimer) disarm() {
 	if t == nil {

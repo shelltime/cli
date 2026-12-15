@@ -451,6 +451,24 @@ func TestTrackFlushTimer_RetryBackoff(t *testing.T) {
 	assert.WithinDuration(t, before.Add(model.DefaultFlushInterval), due, time.Second)
 }
 
+// Signing out ends a run of failures: the next sign-in's failure starts from the interval.
+func TestTrackFlush_SignOutResetsTheBackoff(t *testing.T) {
+	store := &fakeCommandStore{cursor: time.Now().Add(-time.Hour)}
+	withTrackHandlers(t, store, model.ShellTimeConfig{FlushCount: 10, FlushInterval: 30})
+	flusher := withTrackFlusher(t, newRecordingPublisher())
+	pendingCommand(t, store, "ls", time.Now().Add(-time.Minute))
+	for range 3 {
+		flusher.retry(30 * time.Second)
+	}
+
+	require.NoError(t, handlePubSubTrackFlush(context.Background()))
+	flusher.disarmTimerOnly()
+	before := time.Now()
+	flusher.retry(30 * time.Second)
+	due, _ := flusher.armed()
+	assert.WithinDuration(t, before.Add(30*time.Second), due, time.Second)
+}
+
 // A failure is acked, so with count only (flushInterval < 0) the timer is still what
 // sends the batch again: nothing else would before the next command.
 func TestTrackFlush_CountOnlyFailuresAreRetried(t *testing.T) {

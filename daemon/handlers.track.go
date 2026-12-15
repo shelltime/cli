@@ -120,6 +120,8 @@ func flushTrackedCommands(ctx context.Context, store model.CommandStore, cfg mod
 	// retry backoff, and the commands typed meanwhile don't push the timer out.
 	if cfg.Token == "" && len(cfg.Endpoints) == 0 {
 		slog.Debug("no token configured; leaving commands buffered for a later sync")
+		// Signing out breaks a run of failures: the next sign-in starts the backoff over
+		trackFlusher.resetFailures()
 		if interval := cfg.FlushIntervalDuration(); interval > 0 {
 			trackFlusher.arm(interval)
 		}
