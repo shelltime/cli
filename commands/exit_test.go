@@ -152,6 +152,14 @@ func TestUsageErrorPrintsOnce(t *testing.T) {
 	require.Error(t, app.Run([]string{"shelltime", "query", "--sho-context"}))
 	assert.Contains(t, out.String(), "Did you mean \"--show-context\"?")
 
+	// A command that hides its help gets none, as with the default handler
+	app.Commands[0].HideHelp = true
+	out.Reset()
+	require.Error(t, app.Run([]string{"shelltime", "query", "--bogus"}))
+	assert.Contains(t, out.String(), "Incorrect Usage")
+	assert.NotContains(t, out.String(), "USAGE")
+	app.Commands[0].HideHelp = false
+
 	// main prints and logs nothing more for it
 	var stderr bytes.Buffer
 	ReportError(&stderr, err)
@@ -168,6 +176,8 @@ func TestHookCommandsKeepTheirUsageErrors(t *testing.T) {
 		ReportError(&out, err)
 		assert.Empty(t, out.String(), c.Name)
 	}
-	err := GCCommand.OnUsageError(nil, errors.New("flag provided but not defined: -new"), true)
-	assert.False(t, ShouldLog(err), "nothing is logged at every shell start")
+	for _, c := range []*cli.Command{GCCommand, TrackCommand} {
+		err := c.OnUsageError(nil, errors.New("flag provided but not defined: -new"), true)
+		assert.False(t, ShouldLog(err), "nothing is logged at every shell start: %s", c.Name)
+	}
 }

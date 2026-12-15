@@ -51,10 +51,8 @@ var TrackCommand *cli.Command = &cli.Command{
 			Usage: "Parent process ID of the shell (for terminal detection)",
 		},
 	},
-	Action: hookAction(commandTrack),
-	OnUsageError: func(cCtx *cli.Context, err error, isSubcommand bool) error {
-		return nil
-	},
+	Action:       hookAction(commandTrack),
+	OnUsageError: hookUsageError,
 }
 
 // trackSocketPath is the daemon socket the fast path tries before reading any config. Tests

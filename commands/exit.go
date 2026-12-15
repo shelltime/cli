@@ -166,7 +166,7 @@ func ReportError(w io.Writer, err error) {
 
 // UsageError is the OnUsageError of the app and of every command without its own: it
 // prints what urfave/cli's default prints (the error, a "Did you mean" for a mistyped
-// flag, and the command's help) and returns
+// flag, and the command's help unless it hides it) and returns
 // the error as a usageError, so main exits 1 without printing or logging it again.
 func UsageError(cCtx *cli.Context, err error, isSubcommand bool) error {
 	_, _ = fmt.Fprintf(cCtx.App.Writer, "Incorrect Usage: %s\n\n", err)
@@ -174,8 +174,10 @@ func UsageError(cCtx *cli.Context, err error, isSubcommand bool) error {
 		_, _ = fmt.Fprintf(cCtx.App.Writer, cli.SuggestDidYouMeanTemplate+"\n\n", suggestion)
 	}
 	if lineage := cCtx.Lineage(); isSubcommand && len(lineage) > 1 && cCtx.Command != nil {
-		_ = cli.ShowCommandHelp(lineage[1], cCtx.Command.Name)
-	} else {
+		if !cCtx.Command.HideHelp {
+			_ = cli.ShowCommandHelp(lineage[1], cCtx.Command.Name)
+		}
+	} else if !cCtx.App.HideHelp {
 		_ = cli.ShowAppHelp(cCtx)
 	}
 	return usageError{err}
