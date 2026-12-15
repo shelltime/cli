@@ -128,9 +128,10 @@ func flushTrackedCommands(ctx context.Context, store model.CommandStore, cfg mod
 		return nil
 	}
 
-	if !result.ShouldFlush(cfg, time.Now()) {
+	now := time.Now()
+	if !result.ShouldFlush(cfg, now) {
 		slog.Debug("not enough data to flush", slog.Int("current", len(result.Data)), slog.Int("flushCount", cfg.FlushCount))
-		if due := result.FlushDueIn(cfg, time.Now()); due >= 0 {
+		if due := result.FlushDueIn(cfg, now); due >= 0 {
 			trackFlusher.arm(due)
 		}
 		return nil
