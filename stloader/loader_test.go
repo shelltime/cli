@@ -356,3 +356,39 @@ func TestLoaderBufferWriterKeepsAnimation(t *testing.T) {
 		t.Error("a writer that isn't a file should keep the animation")
 	}
 }
+
+// blockingWriter blocks every write until release is closed.
+type blockingWriter struct {
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (w *blockingWriter) Write(p []byte) (int, error) {
+	select {
+	case w.entered <- struct{}{}:
+	default:
+	}
+	<-w.release
+	return len(p), nil
+}
+
+func TestLoaderPlainStopDoesNotWaitForAStalledWriter(t *testing.T) {
+	w := &blockingWriter{entered: make(chan struct{}, 1), release: make(chan struct{})}
+	defer close(w.release)
+	plain := true
+	l := NewLoader(LoaderConfig{Writer: &bytes.Buffer{}, PlainWriter: w, Plain: &plain, Text: "Waiting..."})
+
+	go l.Start()
+	<-w.entered
+
+	stopped := make(chan struct{})
+	go func() {
+		l.Stop()
+		close(stopped)
+	}()
+	select {
+	case <-stopped:
+	case <-time.After(time.Second):
+		t.Fatal("Stop waited for a write to the plain writer")
+	}
+}

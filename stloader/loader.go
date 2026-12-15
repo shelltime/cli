@@ -133,16 +133,17 @@ func (l *Loader) Start() {
 		return
 	}
 	l.running = true
-	l.stopChan = make(chan struct{})
-	l.doneChan = make(chan struct{})
 	l.symbolIdx = 0
 	l.highlightIndex = 0
 	if l.plain {
 		l.printedText = ""
-		l.printPlainLocked()
+		line := l.nextPlainLineLocked()
 		l.mu.Unlock()
+		l.writePlainLine(line)
 		return
 	}
+	l.stopChan = make(chan struct{})
+	l.doneChan = make(chan struct{})
 	l.mu.Unlock()
 
 	if *l.config.HideCursor {
@@ -180,23 +181,33 @@ func (l *Loader) Stop() {
 // UpdateText changes the displayed text while running
 func (l *Loader) UpdateText(text string) {
 	l.mu.Lock()
-	defer l.mu.Unlock()
 	l.config.Text = text
 	l.highlightIndex = 0 // Reset highlight position for new text
+	line := ""
 	if l.plain && l.running {
-		l.printPlainLocked()
+		line = l.nextPlainLineLocked()
 	}
+	l.mu.Unlock()
+	l.writePlainLine(line)
 }
 
-// printPlainLocked writes the text as one line, unless it is empty or the line
-// already printed. The caller holds l.mu.
-func (l *Loader) printPlainLocked() {
+// nextPlainLineLocked returns the text to print as a line in plain mode, or ""
+// when it is empty or already printed. The caller holds l.mu.
+func (l *Loader) nextPlainLineLocked() string {
 	text := l.config.Text
 	if text == "" || text == l.printedText {
-		return
+		return ""
 	}
 	l.printedText = text
-	fmt.Fprintln(l.config.PlainWriter, text)
+	return text
+}
+
+// writePlainLine writes a plain line outside the lock, so a stalled stderr
+// never holds up Stop or UpdateText.
+func (l *Loader) writePlainLine(line string) {
+	if line != "" {
+		fmt.Fprintln(l.config.PlainWriter, line)
+	}
 }
 
 // animate runs the animation loop in a goroutine
