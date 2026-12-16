@@ -82,9 +82,13 @@ type ReproRow struct {
 
 // StartupRow is one startup scenario, in milliseconds.
 type StartupRow struct {
-	Name  string
-	C     Comparison
-	Chart template.HTML
+	Name string
+	// Measured is whether both sides have execs to compare. A scenario that
+	// stopped early still compares the execs it has.
+	Measured bool
+	C        Comparison
+	Chart    template.HTML
+	Error    string
 }
 
 // DiffLine is one line of a unified diff.
@@ -123,8 +127,13 @@ func newView(r *Results, htmlName string) *View {
 	v.repro(r)
 
 	for _, s := range r.Startup {
-		c := compareSamples(scale(s.Base, 1000), scale(s.Head, 1000))
-		v.Startup = append(v.Startup, StartupRow{Name: s.Name, C: c, Chart: rangeChart(c)})
+		row := StartupRow{Name: s.Name, Error: s.Error}
+		if len(s.Base) > 0 && len(s.Head) > 0 {
+			row.Measured = true
+			row.C = compareSamples(scale(s.Base, 1000), scale(s.Head, 1000))
+			row.Chart = rangeChart(row.C)
+		}
+		v.Startup = append(v.Startup, row)
 	}
 	for _, f := range r.Features {
 		if f.Changed() {
@@ -277,14 +286,17 @@ func (v *View) cards() {
 			Tone:   t,
 		})
 	}
+	// The CLI's startup is the headline; the daemon's is in its section.
 	for _, s := range v.Startup {
+		if s.Name != scenarios[0].name || !s.Measured {
+			continue
+		}
 		v.Cards = append(v.Cards, Card{
 			Label:  "`" + s.Name + "`",
 			Value:  fmtMillis(s.C.Head.Median),
 			Detail: fmt.Sprintf("%s vs %s on base · %s", fmtSignedPercent(s.C.Percent), fmtMillis(s.C.Base.Median), fmtP(s.C.P)),
 			Tone:   tone(s.C.Percent, s.C.Significant(), true),
 		})
-		break // the CLI's; the daemon's is in its section
 	}
 	if !r.Head.Check.OK {
 		v.Cards = append([]Card{{Label: "goreleaser check", Value: "failed", Detail: "on head", Tone: "bad"}}, v.Cards...)
@@ -494,6 +506,10 @@ func (v *View) markdown() string {
 			v.ReproBase, v.ReproBaseTotal, v.ReproHead, v.ReproHeadTotal)
 	}
 	for _, s := range v.Startup {
+		if !s.Measured {
+			fmt.Fprintf(&b, "| `%s` | not measured | | %s |\n", s.Name, oneLine(s.Error))
+			continue
+		}
 		fmt.Fprintf(&b, "| `%s` (median of %d) | %s | %s | %s (%s) |\n", s.Name, s.C.N(),
 			fmtMillis(s.C.Base.Median), fmtMillis(s.C.Head.Median), fmtSignedPercent(s.C.Percent), fmtP(s.C.P))
 	}

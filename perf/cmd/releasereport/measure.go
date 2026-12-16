@@ -336,7 +336,9 @@ var scenarios = []struct {
 }
 
 // timeStartup execs each scenario runs times per side, in alternating blocks
-// so drift hits both alike, after a few unmeasured warm-up runs.
+// so drift hits both alike, after a few unmeasured warm-up runs. An exec that
+// fails stops its scenario: the scenario keeps the execs before it and says
+// why in Error. Only a setup failure is returned as an error.
 func timeStartup(ctx context.Context, base, head map[string]string, runs int) ([]StartupScenario, error) {
 	home, err := os.MkdirTemp("", "release-check-home-")
 	if err != nil {
@@ -353,14 +355,17 @@ func timeStartup(ctx context.Context, base, head map[string]string, runs int) ([
 			continue
 		}
 		s := StartupScenario{Name: sc.name}
+	warmup:
 		for _, bin := range []string{a, b} {
 			for range 3 {
 				if _, err := execOnce(ctx, bin, sc.args, env); err != nil {
-					return nil, fmt.Errorf("%s: %w", sc.name, err)
+					s.Error = "warm-up: " + err.Error()
+					break warmup
 				}
 			}
 		}
-		for done, i := 0, 0; done < runs; i++ {
+	measure:
+		for done, i := 0, 0; s.Error == "" && done < runs; i++ {
 			n := min(block, runs-done)
 			order := []bool{false, true} // false = base
 			if i%2 == 1 {
@@ -374,7 +379,8 @@ func timeStartup(ctx context.Context, base, head map[string]string, runs int) ([
 				for range n {
 					d, err := execOnce(ctx, bin, sc.args, env)
 					if err != nil {
-						return nil, fmt.Errorf("%s: %w", sc.name, err)
+						s.Error = err.Error()
+						break measure
 					}
 					if isHead {
 						s.Head = append(s.Head, d.Seconds())

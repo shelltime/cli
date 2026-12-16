@@ -93,6 +93,8 @@ table.features td:nth-child(4)::before{content:"head  ";color:var(--faint);font-
 
 {{- with .R.Head.Error}}<div class="alert"><b>The head release did not build.</b><pre>{{.}}</pre></div>{{end}}
 {{- if not .R.Head.Check.OK}}<div class="alert"><b><code>goreleaser check</code> fails on head.</b><pre>{{.R.Head.Check.Output}}</pre></div>{{end}}
+{{- with .R.Head.ArtifactsError}}<div class="alert"><b>The head release built, but its <code>dist/artifacts.json</code> could not be read</b>, so assets, binaries, reproducibility and startup are missing.<pre>{{.}}</pre></div>{{end}}
+{{- with .R.Base.ArtifactsError}}<div class="alert"><b>The base release built, but its <code>dist/artifacts.json</code> could not be read</b>, so its assets can't be compared.<pre>{{.}}</pre></div>{{end}}
 {{- with .R.Base.Error}}<div class="alert"><b>The base could not be measured</b>, so there is nothing to compare against.<pre>{{.}}</pre></div>{{end}}
 
 <div class="cards">
@@ -239,6 +241,8 @@ table.features td:nth-child(4)::before{content:"head  ";color:var(--faint);font-
 <p class="muted">Wall time of one exec of the linux binaries each side built, in a fresh <code>$HOME</code>: {{$r.StartupRuns}} execs per side, alternating in blocks of 10 after 3 unmeasured warm-ups. The bar runs from the fastest exec to the 95th percentile; the tick is the median.</p>
 {{- range .Startup}}
 <h3><code>{{.Name}}</code></h3>
+{{- with .Error}}<div class="alert"><b>Stopped early</b>: an exec failed. The execs before it are kept.<pre>{{.}}</pre></div>{{end}}
+{{- if .Measured}}
 <div class="chart">{{.Chart}}</div>
 <div class="scroll"><table>
   <thead><tr><th></th><th class="num">median</th><th class="num">mean ± sd</th><th class="num">95% CI of mean</th><th class="num">min</th><th class="num">p95</th><th class="num">max</th></tr></thead>
@@ -248,6 +252,7 @@ table.features td:nth-child(4)::before{content:"head  ";color:var(--faint);font-
   </tbody>
 </table></div>
 <p>Median <b class="{{sign .C.Delta}}">{{pct .C.Percent}}</b>, Welch's t-test {{p .C.P}}{{if not .C.Significant}}: no measurable difference{{end}}.</p>
+{{- end}}
 {{- end}}
 {{- end}}
 

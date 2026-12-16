@@ -4,6 +4,8 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -171,7 +173,7 @@ release:
 	for _, r := range rows {
 		byID[r.ID] = r
 	}
-	for _, id := range []string{"preflight", "reproducible-builds", "reproducible-archives", "main-package", "sbom",
+	for _, id := range []string{"reproducible-builds", "reproducible-archives", "main-package", "sbom",
 		"attest", "notarize-timeout", "changelog", "cask-zap", "report-sizes"} {
 		r, ok := byID[id]
 		if !ok {
@@ -181,6 +183,9 @@ release:
 		if r.Head == "" || !r.Changed() {
 			t.Errorf("%s: base %q → head %q, want it turned on", id, r.Base, r.Head)
 		}
+	}
+	if r := byID["preflight"]; r.Base != "warn only" || r.Head != "abort on failure" {
+		t.Errorf("preflight: %q → %q, want warn only → abort on failure", r.Base, r.Head)
 	}
 	if r := byID["action"]; !strings.Contains(r.Head, "v7") || !strings.Contains(r.Head, "v2.20") {
 		t.Errorf("action: %q", r.Head)
@@ -326,5 +331,111 @@ func TestNiceScale(t *testing.T) {
 	}
 	if got := fmtAxisSeconds(150); got != "2m 30s" {
 		t.Errorf("fmtAxisSeconds(150) = %q", got)
+	}
+}
+
+// script writes an executable that exits 0 for its first ok runs, then 1.
+func script(t *testing.T, dir, name string, ok int) string {
+	t.Helper()
+	path := filepath.Join(dir, name)
+	count := path + ".count"
+	body := "#!/bin/sh\nn=$(cat '" + count + "' 2>/dev/null || echo 0)\nn=$((n+1))\necho $n >'" + count + "'\n[ $n -le " + strconv.Itoa(ok) + " ]\n"
+	if err := os.WriteFile(path, []byte(body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestTimeStartupKeepsExecsBeforeAFailure(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("needs /bin/sh")
+	}
+	dir := t.TempDir()
+	base := map[string]string{
+		"shelltime":        script(t, dir, "base-cli", 1000),
+		"shelltime-daemon": script(t, dir, "base-daemon", 1000),
+	}
+	head := map[string]string{
+		// 3 warm-ups, the first block of 10, then 2 more execs: the second
+		// block runs head first (ABBA), so base stops at its first 10.
+		"shelltime":        script(t, dir, "head-cli", 15),
+		"shelltime-daemon": script(t, dir, "head-daemon", 1),
+	}
+	got, err := timeStartup(t.Context(), base, head, 40)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 {
+		t.Fatalf("scenarios = %d, want both", len(got))
+	}
+	cli, daemon := got[0], got[1]
+	if cli.Error == "" || len(cli.Base) != 10 || len(cli.Head) != 12 {
+		t.Errorf("cli: error %q, %d base and %d head execs; want an error after 10 and 12",
+			cli.Error, len(cli.Base), len(cli.Head))
+	}
+	if !strings.Contains(daemon.Error, "warm-up") || len(daemon.Base)+len(daemon.Head) != 0 {
+		t.Errorf("daemon: error %q, %d+%d execs; want a warm-up error and none",
+			daemon.Error, len(daemon.Base), len(daemon.Head))
+	}
+
+	r := sampleResults()
+	r.Startup = got
+	v := newView(r, "report.html")
+	if !v.Startup[0].Measured || v.Startup[1].Measured {
+		t.Errorf("measured = %v, %v", v.Startup[0].Measured, v.Startup[1].Measured)
+	}
+	page, err := renderHTML(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(string(page), "Stopped early") != 2 {
+		t.Error("the report does not say both scenarios stopped early")
+	}
+	if md := v.markdown(); !strings.Contains(md, "| `shelltime-daemon --version` | not measured |") {
+		t.Errorf("markdown lacks the unmeasured scenario:\n%s", md)
+	}
+}
+
+func TestArtifactsErrorIsReportedNotFatal(t *testing.T) {
+	r := sampleResults()
+	r.Head.Artifacts = nil
+	r.Head.ArtifactsError = "open dist/artifacts.json: no such file or directory"
+	v := newView(r, "report.html")
+	if f := v.headFailure(); f != "" {
+		t.Errorf("an unreadable artifacts.json fails the check: %s", f)
+	}
+	page, err := renderHTML(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(page), "could not be read") {
+		t.Error("the report does not mention the unreadable artifacts")
+	}
+}
+
+func TestReproducibleArchivesChecksEveryArchive(t *testing.T) {
+	detect := func(goreleaser string) string {
+		for _, f := range features {
+			if f.id == "reproducible-archives" {
+				return f.detect(writeConfig(t, goreleaser, ""))
+			}
+		}
+		t.Fatal("no reproducible-archives detector")
+		return ""
+	}
+	// The first archive fixes its binaries but not its files; the second
+	// fixes nothing, which makes the release not reproducible at all.
+	if got := detect(`archives:
+  - builds_info: {mtime: "{{ .CommitDate }}"}
+    files: [{src: LICENSE}]
+  - files: [{src: LICENSE}]
+`); got != "" {
+		t.Errorf("one archive without builds_info: %q, want off", got)
+	}
+	if got := detect(`archives:
+  - builds_info: {mtime: "{{ .CommitDate }}"}
+    files: [{src: LICENSE}]
+`); got != "binaries only" {
+		t.Errorf("files without info: %q, want binaries only", got)
 	}
 }

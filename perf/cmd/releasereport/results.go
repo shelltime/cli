@@ -56,6 +56,9 @@ type Side struct {
 	Check CheckResult `json:"check"`
 	// Error says why the side has no measurements, if it has none.
 	Error string `json:"error,omitempty"`
+	// ArtifactsError says why dist/artifacts.json of a release that built
+	// could not be read: the side has build times but no assets.
+	ArtifactsError string `json:"artifacts_error,omitempty"`
 }
 
 // CheckResult is the outcome of `goreleaser check`.
@@ -99,6 +102,8 @@ type StartupScenario struct {
 	Name string    `json:"name"` // e.g. "shelltime --version"
 	Base []float64 `json:"base"` // seconds per exec
 	Head []float64 `json:"head"`
+	// Error is why the scenario stopped early; the execs before it are kept.
+	Error string `json:"error,omitempty"`
 }
 
 // FeatureRow is one release feature and what each side's configuration says

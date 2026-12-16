@@ -65,14 +65,13 @@ var features = []feature{
 		id: "preflight", title: "Release preflight", since: "v2.18",
 		docs: docsBase + "publish/scm/",
 		what: "Before building anything, checks that GITHUB_TOKEN can reach the repository and that the " +
-			"tag's release is not immutable (an immutable release takes no new assets). With fail_on_error a " +
-			"bad token or release fails in seconds, not after the builds and Apple notarization.",
+			"tag's release is not immutable (an immutable release takes no new assets). v2.18+ always runs it; " +
+			"with fail_on_error a bad token or release fails in seconds, not after the builds and Apple " +
+			"notarization, and without it the failure is only a warning.",
 		detect: func(rc releaseConfig) string {
 			switch dig(rc.cfg, "release", "preflight", "fail_on_error") {
 			case true, "true":
 				return "abort on failure"
-			case nil:
-				return ""
 			default:
 				return "warn only"
 			}
@@ -127,10 +126,14 @@ var features = []feature{
 			if len(archives) == 0 {
 				return ""
 			}
+			// Any archive without a fixed time for its binaries is not
+			// reproducible at all; check every one before the extra files.
 			for _, a := range archives {
 				if dig(a, "builds_info", "mtime") == nil {
 					return ""
 				}
+			}
+			for _, a := range archives {
 				for _, f := range list(dig(a, "files")) {
 					if dig(f, "info", "mtime") == nil {
 						return "binaries only"

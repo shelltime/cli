@@ -227,7 +227,9 @@ func measure(ctx context.Context, o options, log io.Writer) *Results {
 		}
 		arts, err := readArtifacts(s.src)
 		if err != nil {
-			s.side.Error = "reading its artifacts: " + err.Error()
+			// The release built: this loses the assets, not the build times,
+			// and is reported without failing the check.
+			s.side.ArtifactsError = err.Error()
 			continue
 		}
 		s.side.Artifacts = arts
@@ -239,6 +241,11 @@ func measure(ctx context.Context, o options, log io.Writer) *Results {
 		if err != nil {
 			fmt.Fprintf(log, "startup: %v\n", err)
 		}
+		for _, s := range startup {
+			if s.Error != "" {
+				fmt.Fprintf(log, "startup: %s: %s\n", s.Name, s.Error)
+			}
+		}
 		r.Startup = startup
 	}
 	r.CaskDiff = gitDiff(ctx, caskPath(o.baseSrc), caskPath(o.headSrc), "base/shelltime.rb", "head/shelltime.rb")
@@ -246,7 +253,7 @@ func measure(ctx context.Context, o options, log io.Writer) *Results {
 	// The twins build last, from another directory, minutes after the
 	// timed builds: anything that records a path or a clock shows up.
 	for _, s := range sides {
-		if s.side.Error != "" || ctx.Err() != nil {
+		if s.side.Error != "" || s.side.ArtifactsError != "" || ctx.Err() != nil {
 			continue
 		}
 		fmt.Fprintf(log, "%s: second build from %s\n", s.name, s.twin)
