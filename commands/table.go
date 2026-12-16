@@ -12,7 +12,9 @@ import (
 // table draws rows in a box, the way the CLI's listings looked when they were
 // drawn by tablewriter with its defaults: headers centered, split at
 // camelCase, upper-cased; cells left aligned, trimmed, one line per line of
-// text. It replaces tablewriter, whose package init alone was ~40% of the
+// text. Widths are measured per grapheme cluster, as a terminal draws them
+// (tablewriter added up code points, so flags and ZWJ emoji came out too wide).
+// It replaces tablewriter, whose package init alone was ~40% of the
 // startup cost the Dec 2026 upgrade added to every `shelltime track`.
 type table struct {
 	w      io.Writer

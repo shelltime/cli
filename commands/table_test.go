@@ -12,7 +12,8 @@ import (
 // The tables are drawn the way tablewriter drew them with its defaults; this
 // test draws each case both ways (tablewriter is only linked into the test).
 // Tabs are left out: tablewriter took their width from the environment and
-// .editorconfig, the table always uses 4 spaces.
+// .editorconfig, the table always uses 4 spaces. Emoji made of several code
+// points are left out too, on purpose (TestTableMeasuresGraphemes).
 func TestTableMatchesTablewriter(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -55,5 +56,20 @@ func TestTableMatchesTablewriter(t *testing.T) {
 			tb.Render()
 			assert.Equal(t, want.String(), got.String())
 		})
+	}
+}
+
+// tablewriter added up the width of every code point, so a flag, a skin tone
+// or a ZWJ family took 4 to 6 columns in its sums and the cell's border came
+// out too far right in a terminal, which draws each as one 2-column glyph.
+// The table measures them as the terminal does.
+func TestTableMeasuresGraphemes(t *testing.T) {
+	for _, s := range []string{"🇺🇸", "👍🏽", "👨\u200d👩\u200d👧", "❤️"} {
+		var got bytes.Buffer
+		tb := newTable(&got)
+		tb.Header([]string{"H"})
+		tb.Append([]string{s})
+		tb.Render()
+		assert.Equal(t, "┌────┐\n│ H  │\n├────┤\n│ "+s+" │\n└────┘\n", got.String(), "%q", s)
 	}
 }
