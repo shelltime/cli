@@ -1,0 +1,218 @@
+name: Release Check
+
+# Builds snapshot releases of the base and the head with GoReleaser, in
+# alternating rounds on one runner (perf/release.sh), and reports what the
+# change does to the release: features, build time per pipe, the assets and
+# their sizes, whether the builds reproduce, the binaries' startup time and
+# the Homebrew cask. The full report is one self-contained HTML file,
+# uploaded as an unzipped artifact so it opens in the browser; the PR gets a
+# sticky comment with the summary and a link to it.
+#
+# It runs when the release configuration or the module changes. A head whose
+# configuration is invalid or whose snapshot release fails fails the check;
+# a slower build is only reported.
+
+on:
+  pull_request:
+    branches:
+      - main
+    types:
+      - opened
+      - synchronize
+      - reopened
+    paths:
+      - .goreleaser.yaml
+      - .github/workflows/release.yaml
+      - .github/workflows/release-check.yaml
+      - perf/release.sh
+      - perf/cmd/releasereport/**
+      - go.mod
+      - go.sum
+  workflow_dispatch:
+    inputs:
+      base:
+        description: Commit to compare against (default the merge base with main)
+        required: false
+        default: ""
+      rounds:
+        description: Warm snapshot releases per side
+        required: false
+        default: "5"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-check-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  release-check:
+    name: GoReleaser release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      pull-requests: write # sticky comment; read-only on fork PRs, which get the summary only
+    env:
+      GOTOOLCHAIN: local
+      ROUNDS: ${{ inputs.rounds || '5' }}
+      COLD_ROUNDS: "1"
+      STARTUP_RUNS: "200"
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0 # tags for the snapshot version, and the base commit
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            perf/go.sum
+
+      - name: Test the report tool
+        run: |
+          go -C perf vet ./cmd/releasereport/...
+          go -C perf test ./cmd/releasereport/...
+
+      - name: Install GoReleaser
+        uses: goreleaser/goreleaser-action@v7
+        with:
+          distribution: goreleaser
+          version: "~> v2.20"
+          install-only: true
+
+      - name: Install Syft
+        id: syft
+        uses: anchore/sbom-action/download-syft@v0
+
+      - name: Put Syft on PATH
+        env:
+          SYFT: ${{ steps.syft.outputs.cmd }}
+        run: dirname "$SYFT" >> "$GITHUB_PATH"
+
+      - name: Pick the base commit
+        id: base
+        env:
+          EVENT: ${{ github.event_name }}
+          INPUT_BASE: ${{ inputs.base }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [[ $EVENT == pull_request ]]; then
+            # pull_request checks out the merge commit: its first parent is
+            # exactly the base the PR is being merged onto.
+            base=$(git rev-parse HEAD^1)
+            base_label=$GITHUB_BASE_REF
+            head_label="#$PR_NUMBER"
+            head_short=${PR_HEAD::7}
+          else
+            base=$INPUT_BASE
+            if [[ -z $base ]]; then
+              base=$(git merge-base origin/main HEAD)
+              [[ $base == $(git rev-parse HEAD) ]] && base=$(git rev-parse HEAD^1)
+            fi
+            base_label=${base::7}
+            head_label=$GITHUB_REF_NAME
+            head_short=$(git rev-parse --short=7 HEAD)
+          fi
+          base=$(git rev-parse --verify "$base^{commit}")
+          sha=$(git rev-parse --short=7 HEAD)
+          echo "OUT=$RUNNER_TEMP/release" >>"$GITHUB_ENV"
+          {
+            echo "sha=$base"
+            echo "base_label=$base_label"
+            echo "head_label=$head_label"
+            echo "head_short=$head_short"
+            # The unzipped artifact is named after its file, and a re-run
+            # can't replace an artifact of the same name.
+            echo "html_name=release-check-$sha-$GITHUB_RUN_ATTEMPT.html"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Render the PR description
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BODY: ${{ github.event.pull_request.body }}
+        run: |
+          mkdir -p "$OUT"
+          if [[ -n $BODY ]]; then
+            # GitHub's own renderer sanitizes it, as on the PR page.
+            gh api markdown -f text="$BODY" -f mode=gfm -f context="$GITHUB_REPOSITORY" >"$OUT/notes.html" ||
+              rm -f "$OUT/notes.html"
+          fi
+
+      - name: Build and compare the releases
+        env:
+          BASE_SHA: ${{ steps.base.outputs.sha }}
+          BASE_LABEL: ${{ steps.base.outputs.base_label }}
+          HEAD_LABEL: ${{ steps.base.outputs.head_label }}
+          HEAD_SHORT: ${{ steps.base.outputs.head_short }}
+          HTML_NAME: ${{ steps.base.outputs.html_name }}
+        run: |
+          NOTES_HTML=$OUT/notes.html perf/release.sh "$BASE_SHA" HEAD "$OUT"
+
+      - name: Find the HTML report
+        id: report
+        if: always()
+        env:
+          HTML_NAME: ${{ steps.base.outputs.html_name }}
+        run: |
+          if [[ -n $HTML_NAME && -s $OUT/$HTML_NAME ]]; then
+            echo "html=true" >>"$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload the HTML report
+        id: html
+        if: always() && steps.report.outputs.html == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          path: ${{ env.OUT }}/${{ steps.base.outputs.html_name }}
+          # One file, not zipped: GitHub serves it as is, so the link opens
+          # the report in the browser.
+          archive: false
+
+      - name: Upload the raw numbers and logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-check-data-${{ github.run_attempt }}
+          path: |
+            ${{ env.OUT }}/results.json
+            ${{ env.OUT }}/report.md
+            ${{ env.OUT }}/config.diff
+            ${{ env.OUT }}/logs/
+          if-no-files-found: ignore
+
+      - name: Write the summary
+        id: summary
+        if: always()
+        env:
+          URL: ${{ steps.html.outputs.artifact-url }}
+        run: |
+          report=$OUT/report.md
+          [[ -f $report ]] || exit 0
+          {
+            head -n 1 "$report"
+            if [[ -n $URL ]]; then
+              echo
+              echo "**[📄 Open the full HTML report]($URL)**: every build, pipe, asset, hash and startup run, with charts and the configuration and cask diffs."
+            fi
+            tail -n +2 "$report"
+          } >"$OUT/comment.md"
+          tail -n +2 "$OUT/comment.md" >>"$GITHUB_STEP_SUMMARY"
+
+      - name: Comment on the PR
+        if: >-
+          always() &&
+          github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          [[ -f $OUT/comment.md ]] || exit 0
+          perf/comment.sh "$PR_NUMBER" "$OUT/comment.md"
