@@ -153,9 +153,9 @@ func writeConfig(t *testing.T, goreleaser, workflow string) releaseConfig {
 }
 
 func TestDetectFeatures(t *testing.T) {
-	// The repository's own configuration is the head: everything this change
-	// turns on must be read as on.
-	head, err := loadReleaseConfig(filepath.Join("..", "..", ".."))
+	// testdata/head is a copy of the release configuration that turned these
+	// features on, so later edits to the real one don't fail this test.
+	head, err := loadReleaseConfig(filepath.Join("testdata", "head"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,14 +166,14 @@ builds:
     binary: shelltime
 release:
   github: {owner: shelltime, name: cli}
-`, "      - uses: goreleaser/goreleaser-action@v6\n        with:\n          version: \"~> v2\"\n")
+`, "      - run: mockery\n      - uses: goreleaser/goreleaser-action@v6\n        with:\n          version: \"~> v2\"\n")
 
 	rows := detectFeatures(base, head)
 	byID := map[string]FeatureRow{}
 	for _, r := range rows {
 		byID[r.ID] = r
 	}
-	for _, id := range []string{"reproducible-builds", "reproducible-archives", "main-package", "sbom",
+	for _, id := range []string{"committed-tree", "reproducible-builds", "reproducible-archives", "main-package", "sbom",
 		"attest", "notarize-timeout", "changelog", "cask-zap", "report-sizes"} {
 		r, ok := byID[id]
 		if !ok {
@@ -183,6 +183,9 @@ release:
 		if r.Head == "" || !r.Changed() {
 			t.Errorf("%s: base %q → head %q, want it turned on", id, r.Base, r.Head)
 		}
+	}
+	if r := byID["committed-tree"]; r.Base != "mockery's mocks compiled in" || r.Head != "ignored files removed" {
+		t.Errorf("committed-tree: %q → %q", r.Base, r.Head)
 	}
 	if r := byID["preflight"]; r.Base != "warn only" || r.Head != "abort on failure" {
 		t.Errorf("preflight: %q → %q, want warn only → abort on failure", r.Base, r.Head)

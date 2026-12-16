@@ -1,0 +1,240 @@
+# yaml-language-server: $schema=https://goreleaser.com/static/schema.json
+#
+# Needs GoReleaser v2.20 or later: release.yaml installs "~> v2.20". The
+# features each block relies on name the version that introduced them.
+#
+# Builds are reproducible: one commit gives byte-identical Linux and Windows
+# binaries and archives wherever and whenever it is built (macOS binaries are
+# signed and notarized, which stamps them). So nothing here may read the clock
+# or the checkout path: every time comes from the commit ({{ .CommitDate }},
+# {{ .CommitTimestamp }}) and -trimpath drops the path. The Release Check
+# workflow builds each commit twice and reports any artifact that differs.
+version: 2
+
+# The metadata files (metadata.json, artifacts.json) carry the commit's time too.
+metadata:
+  mod_timestamp: "{{ .CommitTimestamp }}"
+
+# Logs every binary's and archive's size and records it in dist/artifacts.json,
+# which the Release Check report compares between base and head.
+report_sizes: true
+
+builds:
+  # The four builds differ only in id, binary, main and goos: the rest comes
+  # from this first one through the YAML merge key.
+  - &build
+    id: mt-common
+    binary: shelltime
+    main: ./cmd/cli
+    goos:
+      - windows
+      - linux
+    goarch:
+      - amd64
+      - arm64
+    env:
+      - CGO_ENABLED=0
+    flags:
+      - -trimpath
+    # The binaries' mtime, which archives would otherwise copy.
+    mod_timestamp: "{{ .CommitTimestamp }}"
+    ldflags:
+      - -s -w -X main.version={{ .Version }} -X main.commit={{ .Commit }} -X main.date={{ .CommitDate }} -X main.builtBy=goreleaser -X main.uptraceDsn={{ .Env.UPTRACE_DSN }}
+  - <<: *build
+    id: mt-mac
+    goos:
+      - darwin
+  - <<: *build
+    id: mt-daemon-linux
+    binary: shelltime-daemon
+    main: ./cmd/daemon
+    goos:
+      - linux
+  - <<: *build
+    id: mt-daemon-mac
+    binary: shelltime-daemon
+    main: ./cmd/daemon
+    goos:
+      - darwin
+
+archives:
+  - id: mt-common
+    ids:
+      - mt-common
+      - mt-daemon-linux
+    formats: [tar.gz]
+    # Windows has no daemon, so its archive holds one binary.
+    allow_different_binary_count: true
+    # The OS and arch read like `uname` output. The install script
+    # (https://shelltime.xyz/i) and the Homebrew cask download these names.
+    name_template: &archive_name >-
+      {{ .ProjectName }}_
+      {{- title .Os }}_
+      {{- if eq .Arch "amd64" }}x86_64
+      {{- else if eq .Arch "386" }}i386
+      {{- else }}{{ .Arch }}{{ end }}
+      {{- if .Arm }}v{{ .Arm }}{{ end }}
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    # Fixed owner, group and time for every entry, so the archive's bytes
+    # depend on the commit alone, not on who built it or when.
+    builds_info: &entry_info
+      owner: root
+      group: root
+      mtime: "{{ .CommitDate }}"
+    files: &archive_files
+      - src: LICENSE
+        info: &file_info
+          <<: *entry_info
+          mode: 0644
+      - src: README.md
+        info: *file_info
+      - src: CHANGELOG.md
+        info: *file_info
+  # macOS gets zip archives of the notarized binaries, which the cask installs.
+  - id: mac
+    ids:
+      - mt-mac
+      - mt-daemon-mac
+    formats: [zip]
+    allow_different_binary_count: true
+    name_template: *archive_name
+    builds_info: *entry_info
+    files: *archive_files
+
+# A Software Bill of Materials (SPDX JSON, by Syft) for every archive, uploaded
+# next to it as <archive>.sbom.json. release.yaml installs syft.
+sboms:
+  - artifacts: archive
+
+checksum:
+  name_template: "checksums.txt"
+
+snapshot:
+  version_template: "{{ incpatch .Version }}-next"
+
+changelog:
+  # The compare API links each commit to its GitHub author: the format adds
+  # their @login (and co-authors' with a GitHub noreply address, v2.14).
+  use: github
+  sort: asc
+  format: "{{ .SHA }} {{ .Message }}{{ if .Logins }} ({{ .Logins | englishJoin }}){{ end }}"
+  # The sections release-please uses in CHANGELOG.md.
+  groups:
+    - title: Features
+      regexp: '^feat(\([^)]+\))?!?:'
+      order: 0
+    - title: Bug Fixes
+      regexp: '^fix(\([^)]+\))?!?:'
+      order: 1
+    - title: Performance Improvements
+      regexp: '^perf(\([^)]+\))?!?:'
+      order: 2
+    - title: Other Changes
+      order: 999
+  filters:
+    exclude:
+      # release-please's own version bump.
+      - '^chore\(main\): release '
+      - '^(docs|test)(\([^)]+\))?!?:'
+
+release:
+  github:
+    owner: shelltime
+    name: cli
+  # Checks before anything is built that GITHUB_TOKEN can reach the repository
+  # and that the tag's release is not an immutable one, which could take no
+  # assets (v2.18). Without fail_on_error a failed check is only a warning.
+  preflight:
+    fail_on_error: true
+  draft: false
+  replace_existing_draft: false
+  target_commitish: "{{ .Commit }}"
+  prerelease: "false"
+  # release-please creates the release first; this replaces its notes.
+  mode: replace
+  header: |
+    ## shelltime.xyz CLI ({{ .Date }})
+    Welcome to the latest release! Install or upgrade the CLI by running:
+    ```bash
+    curl -sSL https://shelltime.xyz/i | bash
+    ```
+  footer: |
+    ## Thanks!
+
+    That's everything in {{ .Tag }} — thanks for using ShellTime!
+  name_template: "v{{.Version}}"
+  disable: false
+  skip_upload: false
+  include_meta: true
+
+notarize:
+  macos:
+    - enabled: '{{ isEnvSet "QUILL_SIGN_P12" }}'
+      ids:
+        - mt-mac
+        - mt-daemon-mac
+      sign:
+        certificate: "{{.Env.QUILL_SIGN_P12}}"
+        password: "{{.Env.QUILL_SIGN_PASSWORD}}"
+      notarize:
+        issuer_id: "{{.Env.QUILL_NOTARY_ISSUER}}"
+        key_id: "{{.Env.QUILL_NOTARY_KEY_ID}}"
+        key: "{{.Env.QUILL_NOTARY_KEY}}"
+        wait: true
+        # Apple's queue sometimes takes longer than the 10m default. 20m is
+        # the most GoReleaser allows: the App Store Connect token it signs
+        # lasts that long (v2.18).
+        timeout: 20m
+
+# Homebrew Casks are macOS-only; Linux users install via the curl script.
+homebrew_casks:
+  - name: shelltime
+    ids:
+      - mac
+    binaries:
+      - shelltime
+      - shelltime-daemon
+    repository:
+      owner: shelltime
+      name: homebrew-tap
+      token: "{{ .Env.HOMEBREW_TAP_GITHUB_TOKEN }}"
+    directory: Casks
+    homepage: "https://shelltime.xyz"
+    description: "Track and analyze your shell usage - ShellTime CLI"
+    license: "MIT"
+    commit_author:
+      name: shelltime-bot
+      email: bot@shelltime.xyz
+    # brew swaps the binaries on disk but never touches the running daemon,
+    # so restart it after install/upgrade to pick up the new version.
+    # No-op when the daemon service isn't installed. install_steps is
+    # Homebrew's declarative postflight (v2.19).
+    hooks:
+      post:
+        install_steps: |
+          run "/bin/sh",
+              args:         ["-c", "/bin/launchctl kickstart -k gui/$(/usr/bin/id -u)/xyz.shelltime.daemon 2>/dev/null || true"],
+              must_succeed: false,
+              print_stderr: false
+    # `brew uninstall --zap shelltime` also stops the daemon and removes what
+    # `shelltime init` set up. Without a zap stanza GoReleaser v2.20 writes
+    # `zap :not_required`, which tells Homebrew there is nothing to clean up
+    # (and needs Homebrew 7.0.11 or later to read).
+    zap:
+      launchctl:
+        - xyz.shelltime.daemon
+      trash:
+        - ~/Library/LaunchAgents/xyz.shelltime.daemon.plist
+        - ~/.shelltime
+    caveats: |
+      Get started with a single command:
+        shelltime init
+
+      Or set things up manually:
+        shelltime auth
+        shelltime hooks install
+        shelltime daemon install
+
+      Learn more at https://shelltime.xyz

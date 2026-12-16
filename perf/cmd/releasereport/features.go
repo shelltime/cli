@@ -197,6 +197,22 @@ var features = []feature{
 		},
 	},
 	{
+		id: "committed-tree", title: "Builds the tree as committed", since: "",
+		what: "The release job runs mockery for its tests, which writes mocks into model/ (gitignored). " +
+			"Left there, they are compiled into the binaries, which then link testify and differ from any " +
+			"clean rebuild of the tag; `git clean -fdX` before GoReleaser removes them.",
+		detect: func(rc releaseConfig) string {
+			switch {
+			case regexp.MustCompile(`git clean\s+-\w*X`).MatchString(rc.workflow):
+				return "ignored files removed"
+			case strings.Contains(rc.workflow, "mockery"):
+				return "mockery's mocks compiled in"
+			default:
+				return ""
+			}
+		},
+	},
+	{
 		id: "notarize-timeout", title: "Notarization timeout", since: "v2.18",
 		docs: docsBase + "sign/notarize/",
 		what: "How long GoReleaser waits for Apple to notarize the macOS binaries. The default is 10m; " +

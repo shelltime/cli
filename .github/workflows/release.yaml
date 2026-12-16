@@ -68,6 +68,13 @@ jobs:
         uses: codecov/codecov-action@v5.4.3
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
+      # The tests need the mocks mockery writes into model/ (gitignored), but
+      # the release must build the tag as committed: with the mocks the
+      # binaries link testify, and no clean rebuild of the tag would give the
+      # released bytes. Drop every ignored file before GoReleaser runs.
+      - name: Remove generated files
+        if: ${{ steps.publish.outputs.tag != '' }}
+        run: git clean -fdX
       # .goreleaser.yaml's sboms run syft on every archive.
       - uses: anchore/sbom-action/download-syft@v0
         id: syft

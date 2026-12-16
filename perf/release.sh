@@ -76,5 +76,5 @@ go -C "$root/perf" run ./cmd/releasereport \
 	-rounds "${ROUNDS:-3}" -cold-rounds "${COLD_ROUNDS:-1}" -startup-runs "${STARTUP_RUNS:-200}" \
 	-base-label "${BASE_LABEL:-${base_sha::7}}" -head-label "${HEAD_LABEL:-${head_sha::7}}" \
 	-base-ref "${BASE_SHORT:-${base_sha::7}}" -head-ref "${HEAD_SHORT:-${head_sha::7}}" \
-	-config-diff "$out/config.diff" "${notes[@]}" \
+	-config-diff "$out/config.diff" ${notes[@]+"${notes[@]}"} \
 	-html "${HTML_NAME:-report.html}" -out "$out" ${GITHUB_ACTIONS:+-github}
