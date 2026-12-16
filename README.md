@@ -341,7 +341,7 @@ For Codex, Claude Code sessions without the mod, and Cursor or Antigravity calls
 
 ## Development
 
-Requires Go 1.27.1 (see `go.mod`). Common local commands:
+Requires Go 1.27.5 (see `go.mod`). Common local commands:
 
 ```bash
 go build -o shelltime ./cmd/cli/main.go
