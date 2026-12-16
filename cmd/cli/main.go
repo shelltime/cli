@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"runtime/debug"
 	"time"
 
 	"github.com/malamtime/cli/commands"
@@ -22,6 +23,14 @@ var (
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "track" {
+		// track runs in the shell hook on every command and exits within
+		// milliseconds, so a garbage collection only adds latency. Package init
+		// alone allocates about half of Go's 4 MB starting heap goal, and the
+		// direct (daemon-less) post path used to cross it and pay for a
+		// collection: raise the goal to 16 MB for this command only.
+		debug.SetGCPercent(400)
+	}
 	os.Exit(run())
 }
 

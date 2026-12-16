@@ -10,7 +10,7 @@ import (
 
 	"github.com/malamtime/cli/agenthook"
 	"github.com/stretchr/testify/require"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v3"
 )
 
 func TestCloudSessionIDFromEnv(t *testing.T) {

@@ -34,7 +34,7 @@ Keep new code inside the existing package boundary. Do not mix CLI wiring, daemo
 - `go -C perf test -run '^$' -bench . -benchtime 50x -count 5`: benchmark `shelltime track` latency on the current tree (`perf/` is its own module; see `perf/README.md`)
 - `perf/compare.sh origin/main`: compare `track` latency of a base commit and the working tree, as the `Track Perf` workflow does on every PR and push to `main`
 
-Use Go 1.27.1, as declared in `go.mod`.
+Use Go 1.27.5, as declared in `go.mod`.
 
 ## Coding Style & Naming Conventions
 Use standard Go conventions and keep code `gofmt`-clean.

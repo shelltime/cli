@@ -1,11 +1,11 @@
 module github.com/malamtime/cli/perf
 
-go 1.27.1
+go 1.27.5
 
 tool golang.org/x/perf/cmd/benchstat
 
 require (
-	github.com/aclements/go-moremath v0.0.0-20210112150236-f10218a38794
-	golang.org/x/perf v0.0.0-20260929162123-406019bb8b68
+	github.com/aclements/go-moremath v0.0.0-20241023150245-c8bbc672ef66
+	golang.org/x/perf v0.0.0-20261209194708-331cfee220ce
 	gopkg.in/yaml.v3 v3.0.1
 )

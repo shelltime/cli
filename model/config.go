@@ -11,7 +11,7 @@ import (
 	"sync"
 
 	"github.com/pelletier/go-toml/v2"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v3"
 )
 
 // ErrConfigNotFound means there is no config file yet: shelltime is installed, but
