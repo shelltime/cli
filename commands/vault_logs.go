@@ -9,7 +9,6 @@ import (
 
 	"github.com/gookit/color"
 	"github.com/malamtime/cli/model"
-	"github.com/olekukonko/tablewriter"
 	"github.com/urfave/cli/v2"
 	"go.opentelemetry.io/otel/trace"
 )
@@ -84,7 +83,7 @@ func commandVaultLogs(c *cli.Context) error {
 			vaultPrintAccessDetails(e)
 		}
 	} else {
-		w := tablewriter.NewWriter(vaultStdout)
+		w := newTable(vaultStdout)
 		w.Header([]string{"TIME", "ITEM", "ACTION", "CHANNEL", "CLIENT", "AGENT", "HOST", "FROM"})
 		for _, e := range page.Items {
 			w.Append([]string{

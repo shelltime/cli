@@ -10,7 +10,6 @@ import (
 
 	"github.com/gookit/color"
 	"github.com/malamtime/cli/model"
-	"github.com/olekukonko/tablewriter"
 	"github.com/urfave/cli/v2"
 	"go.opentelemetry.io/otel/trace"
 )
@@ -175,7 +174,7 @@ func commandVaultHistory(c *cli.Context) error {
 		color.Fprintf(vaultStdout, "<yellow>%s has no earlier versions.</>\n", name)
 		return nil
 	}
-	w := tablewriter.NewWriter(vaultStdout)
+	w := newTable(vaultStdout)
 	w.Header([]string{"VERSION", "TYPE", "VALUE", "SAVED", "REPLACED", "BY"})
 	for _, v := range versions {
 		w.Append([]string{
@@ -272,7 +271,7 @@ func commandVaultDeleted(c *cli.Context) error {
 		color.Fprintln(vaultStdout, "<yellow>No deleted vault items to restore.</>")
 		return nil
 	}
-	w := tablewriter.NewWriter(vaultStdout)
+	w := newTable(vaultStdout)
 	w.Header([]string{"NAME", "TYPE", "LAST VALUE", "DELETED", "VERSIONS"})
 	for _, d := range items {
 		name := d.Name

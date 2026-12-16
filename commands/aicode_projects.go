@@ -10,7 +10,6 @@ import (
 
 	"github.com/gookit/color"
 	"github.com/malamtime/cli/model"
-	"github.com/olekukonko/tablewriter"
 	"github.com/urfave/cli/v2"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
@@ -81,7 +80,7 @@ func commandAICodeProjects(c *cli.Context) error {
 		return nil
 	}
 	if len(result.Linked) > 0 {
-		w := tablewriter.NewWriter(os.Stdout)
+		w := newTable(os.Stdout)
 		w.Header([]string{"FOLDER", "REPOSITORY"})
 		for _, p := range result.Linked {
 			w.Append([]string{p.Pwd, p.Repository})

@@ -17,7 +17,6 @@ import (
 
 	"github.com/gookit/color"
 	"github.com/malamtime/cli/model"
-	"github.com/olekukonko/tablewriter"
 	"github.com/urfave/cli/v2"
 	"go.opentelemetry.io/otel/trace"
 	"golang.org/x/term"
@@ -426,7 +425,7 @@ func commandVaultList(c *cli.Context) error {
 		return nil
 	}
 
-	w := tablewriter.NewWriter(vaultStdout)
+	w := newTable(vaultStdout)
 	w.Header([]string{"NAME", "TYPE", "VALUE", "TAGS", "DESCRIPTION", "UPDATED"})
 	for _, it := range items {
 		w.Append([]string{

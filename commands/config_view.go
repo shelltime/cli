@@ -9,7 +9,6 @@ import (
 
 	"github.com/gookit/color"
 	"github.com/malamtime/cli/model"
-	"github.com/olekukonko/tablewriter"
 	"github.com/urfave/cli/v2"
 	"go.opentelemetry.io/otel/trace"
 )
@@ -64,7 +63,7 @@ func outputConfigJSON(cfg model.ShellTimeConfig) error {
 }
 
 func outputConfigTable(cfg model.ShellTimeConfig) error {
-	w := tablewriter.NewWriter(os.Stdout)
+	w := newTable(os.Stdout)
 	w.Header([]string{"KEY", "VALUE"})
 
 	pairs := flattenConfig(cfg, "")
