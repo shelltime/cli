@@ -1,0 +1,286 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<base target="_blank">
+<title>Release check · {{.R.Base.Label}} → {{.R.Head.Label}}</title>
+<style>
+:root{--bg:#0b1020;--panel:#111827;--panel2:#0f172a;--line:#1f2937;--text:#e5e7eb;--muted:#94a3b8;--faint:#64748b;
+--base:#94a3b8;--head:#38bdf8;--good:#34d399;--bad:#f87171;--warn:#fbbf24;--add:rgba(52,211,153,.13);--del:rgba(248,113,113,.13);--hunk:rgba(56,189,248,.12);--link:#38bdf8}
+@media (prefers-color-scheme: light){:root{--bg:#f8fafc;--panel:#ffffff;--panel2:#f1f5f9;--line:#e2e8f0;--text:#0f172a;--muted:#475569;--faint:#64748b;
+--good:#059669;--bad:#dc2626;--warn:#b45309;--add:rgba(5,150,105,.10);--del:rgba(220,38,38,.09);--hunk:rgba(2,132,199,.10);--link:#0369a1}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.55 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:1080px;margin:0 auto;padding:40px 24px 80px}
+h1{font-size:28px;line-height:1.2;margin:0 0 6px;letter-spacing:-.01em}
+h2{font-size:19px;margin:48px 0 6px;padding-top:8px;border-top:1px solid var(--line)}
+h3{font-size:15px;margin:24px 0 8px}
+p{margin:6px 0 12px}
+a{color:var(--link)}
+code,pre,.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12.5px}
+code{background:var(--panel2);padding:1px 5px;border-radius:4px}
+.lead{color:var(--muted);margin:0 0 18px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 0}
+.chip{background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:3px 10px;font-size:12.5px;color:var(--muted)}
+.chip b{color:var(--text);font-weight:600}
+.legend{display:inline-flex;gap:14px;font-size:12.5px;color:var(--muted);margin:4px 0 8px}
+.dot{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;margin:26px 0 6px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.card .label{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--faint)}
+.card .value{font-size:24px;font-weight:650;margin:4px 0 2px;font-variant-numeric:tabular-nums}
+.card .detail{font-size:12.5px;color:var(--muted)}
+.card.good{border-color:color-mix(in srgb,var(--good) 45%,var(--line))}.card.good .value{color:var(--good)}
+.card.bad{border-color:color-mix(in srgb,var(--bad) 45%,var(--line))}.card.bad .value{color:var(--bad)}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin:12px 0}
+.notes{background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--head);border-radius:12px;padding:6px 20px;margin:24px 0}
+.notes h1,.notes h2,.notes h3{border:0;margin:18px 0 6px;font-size:16px}
+.notes table{font-size:13.5px}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--faint);font-weight:600}
+td.num,th.num{text-align:right;white-space:nowrap}
+tr.changed td{background:color-mix(in srgb,var(--head) 6%,transparent)}
+.up{color:var(--bad)}.down{color:var(--good)}.flat{color:var(--muted)}
+.muted{color:var(--muted)}.faint{color:var(--faint)}
+.tag{display:inline-block;font-size:11px;font-weight:600;border-radius:999px;padding:1px 8px;border:1px solid var(--line);color:var(--muted);white-space:nowrap}
+.tag.new{color:var(--good);border-color:color-mix(in srgb,var(--good) 50%,var(--line))}
+.tag.removed{color:var(--bad);border-color:color-mix(in srgb,var(--bad) 50%,var(--line))}
+.tag.since{color:var(--head);border-color:color-mix(in srgb,var(--head) 45%,var(--line))}
+.yes{color:var(--good);font-weight:600;white-space:nowrap}.no{color:var(--bad);font-weight:600;white-space:nowrap}
+.feature-title{font-weight:600}
+.feature-what{color:var(--muted);font-size:13.5px;margin-top:4px}
+.val{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px}
+.val.off{color:var(--faint)}
+.arrow{color:var(--faint);padding:0 4px}
+.diff{background:var(--panel2);border:1px solid var(--line);border-radius:10px;overflow:auto;margin:8px 0}
+.diff pre{margin:0;padding:10px 0}
+.diff span{display:block;padding:0 14px;white-space:pre}
+.diff .add{background:var(--add)}.diff .del{background:var(--del)}.diff .hunk{background:var(--hunk);color:var(--muted)}.diff .meta{color:var(--faint)}
+details{margin:10px 0}
+summary{cursor:pointer;color:var(--muted)}
+.alert{border:1px solid color-mix(in srgb,var(--bad) 50%,var(--line));background:color-mix(in srgb,var(--bad) 8%,transparent);border-radius:12px;padding:12px 16px;margin:16px 0}
+.alert pre{white-space:pre-wrap;margin:8px 0 0}
+.chart{margin:6px 0 4px;color:var(--text)}
+footer{margin-top:56px;color:var(--faint);font-size:13px}
+.scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.card .label code{background:none;padding:0;font-size:inherit}
+@media (max-width:640px){main{padding:28px 14px 60px}h1{font-size:24px}
+table.features,table.features tbody,table.features tr,table.features td{display:block;width:100%}
+table.features thead{display:none}
+table.features tr{border-bottom:1px solid var(--line);padding:8px 0}
+table.features td{border:0;padding:3px 10px}
+table.features td.arrow{display:none}
+table.features td:nth-child(2)::before{content:"base  ";color:var(--faint);font-size:11px;text-transform:uppercase;letter-spacing:.05em}
+table.features td:nth-child(4)::before{content:"head  ";color:var(--faint);font-size:11px;text-transform:uppercase;letter-spacing:.05em}}
+</style>
+</head>
+<body>
+<main>
+{{- $r := .R}}
+<h1>Release check</h1>
+<p class="lead">What this change does to the GoReleaser release of <b>shelltime</b> and <b>shelltime-daemon</b>: measured by building snapshot releases of both commits, alternately, on one machine.</p>
+<div class="chips">
+  <span class="chip">base <b>{{$r.Base.Label}}</b>{{if and $r.Base.Ref (ne $r.Base.Ref $r.Base.Label)}} · <span class="mono">{{$r.Base.Ref}}</span>{{end}}</span>
+  <span class="chip">head <b>{{$r.Head.Label}}</b>{{if and $r.Head.Ref (ne $r.Head.Ref $r.Head.Label)}} · <span class="mono">{{$r.Head.Ref}}</span>{{end}}</span>
+  <span class="chip">GoReleaser <b>{{or $r.GoReleaser "unknown"}}</b></span>
+  <span class="chip"><b>{{$r.Go}}</b></span>
+  <span class="chip">{{$r.Host.OS}}/{{$r.Host.Arch}} · <b>{{$r.Host.CPUs}} CPUs</b>{{with $r.Host.CPU}} · {{.}}{{end}}</span>
+  <span class="chip">{{$r.Generated.Format "2006-01-02 15:04 MST"}}</span>
+</div>
+
+{{- with .R.Head.Error}}<div class="alert"><b>The head release did not build.</b><pre>{{.}}</pre></div>{{end}}
+{{- if not .R.Head.Check.OK}}<div class="alert"><b><code>goreleaser check</code> fails on head.</b><pre>{{.R.Head.Check.Output}}</pre></div>{{end}}
+{{- with .R.Head.ArtifactsError}}<div class="alert"><b>The head release built, but its <code>dist/artifacts.json</code> could not be read</b>, so assets, binaries, reproducibility and startup are missing.<pre>{{.}}</pre></div>{{end}}
+{{- with .R.Base.ArtifactsError}}<div class="alert"><b>The base release built, but its <code>dist/artifacts.json</code> could not be read</b>, so its assets can't be compared.<pre>{{.}}</pre></div>{{end}}
+{{- with .R.Base.Error}}<div class="alert"><b>The base could not be measured</b>, so there is nothing to compare against.<pre>{{.}}</pre></div>{{end}}
+
+<div class="cards">
+{{- range .Cards}}
+  <div class="card {{.Tone}}"><div class="label">{{code .Label}}</div><div class="value">{{.Value}}</div><div class="detail">{{.Detail}}</div></div>
+{{- end}}
+</div>
+
+{{- if .Notes}}
+<section class="notes">{{.Notes}}</section>
+{{- end}}
+
+<h2 id="features">What changes in the release</h2>
+<p class="muted">Read from each side's <code>.goreleaser.yaml</code> and <code>.github/workflows/release.yaml</code>. The tag is the GoReleaser version that introduced the feature.</p>
+{{- if .ChangedFeatures}}
+<div class="scroll"><table class="features">
+  <thead><tr><th style="width:42%">Feature</th><th>base</th><th></th><th>head</th></tr></thead>
+  <tbody>
+  {{- range .ChangedFeatures}}
+  <tr class="changed">
+    <td><div class="feature-title">{{if .Docs}}<a href="{{.Docs}}">{{.Title}}</a>{{else}}{{.Title}}{{end}} {{with .Since}}<span class="tag since">{{.}}</span>{{end}}</div>
+        <div class="feature-what">{{code .What}}</div></td>
+    <td><span class="val{{if not .Base}} off{{end}}">{{orOff .Base}}</span></td>
+    <td class="arrow">→</td>
+    <td><span class="val{{if not .Head}} off{{end}}">{{orOff .Head}}</span></td>
+  </tr>
+  {{- end}}
+  </tbody>
+</table></div>
+{{- else}}
+<p>The two sides configure the same release features.</p>
+{{- end}}
+{{- if .SameFeatures}}
+<details><summary>{{len .SameFeatures}} features unchanged</summary>
+<div class="scroll"><table><tbody>
+{{- range .SameFeatures}}
+  <tr><td><div class="feature-title">{{if .Docs}}<a href="{{.Docs}}">{{.Title}}</a>{{else}}{{.Title}}{{end}} {{with .Since}}<span class="tag since">{{.}}</span>{{end}}</div><div class="feature-what">{{code .What}}</div></td>
+      <td><span class="val{{if not .Head}} off{{end}}">{{orOff .Head}}</span></td></tr>
+{{- end}}
+</tbody></table></div>
+</details>
+{{- end}}
+
+<h2 id="build-time">Build time</h2>
+<p class="muted"><code>goreleaser release --snapshot --clean</code>: every build, archive, SBOM, checksum and the cask, without publishing or notarizing. {{$r.Rounds}} warm round{{if ne $r.Rounds 1}}s{{end}} per side in ABBA order after an untimed warm-up{{if $r.ColdRounds}}, and {{$r.ColdRounds}} round{{if ne $r.ColdRounds 1}}s{{end}} with an empty Go build cache (modules already downloaded), close to a release runner without a cache hit{{end}}.</p>
+<div class="legend"><span><span class="dot" style="background:#94a3b8"></span>base</span><span><span class="dot" style="background:#38bdf8"></span>head</span></div>
+<div class="chart">{{.WarmChart}}</div>
+{{- with .ColdChart}}
+<div class="chart">{{.}}</div>
+{{- end}}
+{{- if .Warm}}
+<div class="scroll"><table>
+  <thead><tr><th></th><th class="num">runs</th><th class="num">median</th><th class="num">mean ± sd</th><th class="num">95% CI of mean</th><th class="num">min</th><th class="num">max</th></tr></thead>
+  <tbody>
+  {{- with .Cold}}
+  <tr><td>base · cold</td><td class="num">{{.Base.N}}</td><td class="num">{{secs .Base.Median}}</td><td class="num">{{secs .Base.Mean}} ± {{secs .Base.SD}}</td><td class="num">{{secs .Base.CILow}} – {{secs .Base.CIHigh}}</td><td class="num">{{secs .Base.Min}}</td><td class="num">{{secs .Base.Max}}</td></tr>
+  <tr><td>head · cold</td><td class="num">{{.Head.N}}</td><td class="num">{{secs .Head.Median}}</td><td class="num">{{secs .Head.Mean}} ± {{secs .Head.SD}}</td><td class="num">{{secs .Head.CILow}} – {{secs .Head.CIHigh}}</td><td class="num">{{secs .Head.Min}}</td><td class="num">{{secs .Head.Max}}</td></tr>
+  {{- end}}
+  {{- with .Warm}}
+  <tr><td>base · warm</td><td class="num">{{.Base.N}}</td><td class="num">{{secs .Base.Median}}</td><td class="num">{{secs .Base.Mean}} ± {{secs .Base.SD}}</td><td class="num">{{secs .Base.CILow}} – {{secs .Base.CIHigh}}</td><td class="num">{{secs .Base.Min}}</td><td class="num">{{secs .Base.Max}}</td></tr>
+  <tr><td>head · warm</td><td class="num">{{.Head.N}}</td><td class="num">{{secs .Head.Median}}</td><td class="num">{{secs .Head.Mean}} ± {{secs .Head.SD}}</td><td class="num">{{secs .Head.CILow}} – {{secs .Head.CIHigh}}</td><td class="num">{{secs .Head.Min}}</td><td class="num">{{secs .Head.Max}}</td></tr>
+  {{- end}}
+  </tbody>
+</table></div>
+<p>Warm median: <b class="{{sign .Warm.Delta}}">{{ssecs .Warm.Delta}} ({{pct .Warm.Percent}})</b>, Welch's t-test {{p .Warm.P}}.{{with .Cold}} Cold: <b class="{{sign .Delta}}">{{ssecs .Delta}} ({{pct .Percent}})</b>.{{end}}</p>
+{{- end}}
+
+{{- if .Pipes}}
+<h3>Where the time goes</h3>
+<p class="muted">Median time of each GoReleaser pipe over the warm rounds, from the timestamps of its log lines.</p>
+<div class="chart">{{.PipeChart}}</div>
+<div class="scroll"><table>
+  <thead><tr><th>Pipe</th><th class="num">base</th><th class="num">head</th><th class="num">change</th></tr></thead>
+  <tbody>
+  {{- range .Pipes}}
+  <tr><td>{{.Name}}</td>
+      <td class="num">{{if lt .Base 0.0}}<span class="faint">not run</span>{{else}}{{secs .Base}}{{end}}</td>
+      <td class="num">{{if lt .Head 0.0}}<span class="faint">not run</span>{{else}}{{secs .Head}}{{end}}</td>
+      <td class="num">{{if and (ge .Base 0.0) (ge .Head 0.0)}}<span class="{{sign (subf .Head .Base)}}">{{ssecs (subf .Head .Base)}}</span>{{else if lt .Base 0.0}}<span class="tag new">new</span>{{else}}<span class="tag removed">gone</span>{{end}}</td></tr>
+  {{- end}}
+  </tbody>
+</table></div>
+{{- end}}
+
+<details><summary>Every timed build</summary>
+<div class="scroll"><table>
+  <thead><tr><th>side</th><th>cache</th><th class="num">round</th><th class="num">time</th><th>result</th></tr></thead>
+  <tbody>
+  {{- range $r.Base.Builds}}<tr><td>base</td><td>{{if .Cold}}cold{{else}}warm{{end}}</td><td class="num">{{.Round}}</td><td class="num">{{secs .Seconds}}</td><td>{{if .OK}}ok{{else}}<span class="no">failed</span> <span class="mono">{{.Error}}</span>{{end}}</td></tr>{{end}}
+  {{- range $r.Head.Builds}}<tr><td>head</td><td>{{if .Cold}}cold{{else}}warm{{end}}</td><td class="num">{{.Round}}</td><td class="num">{{secs .Seconds}}</td><td>{{if .OK}}ok{{else}}<span class="no">failed</span> <span class="mono">{{.Error}}</span>{{end}}</td></tr>{{end}}
+  </tbody>
+</table></div>
+</details>
+
+{{- if .Assets}}
+<h2 id="assets">Release assets</h2>
+<p class="muted">The files the GitHub release gets: archives, SBOMs, the checksum file and <code>metadata.json</code>.</p>
+<div class="chart">{{.AssetChart}}</div>
+<div class="scroll"><table>
+  <thead><tr><th>Asset</th><th>type</th><th class="num">base</th><th class="num">head</th><th class="num">change</th><th class="num"></th></tr></thead>
+  <tbody>
+  {{- range .Assets}}
+  <tr><td class="mono">{{.Name}} {{with .Status}}<span class="tag {{.}}">{{.}}</span>{{end}}</td><td class="muted">{{.Type}}</td>
+      <td class="num">{{bytes .Base}}</td><td class="num">{{bytes .Head}}</td>
+      <td class="num">{{if and (ge .Base 0) (ge .Head 0)}}{{sbytes .Base .Head}}{{end}}</td>
+      <td class="num">{{if and (ge .Base 0) (ge .Head 0)}}{{pctOf .Base .Head}}{{end}}</td></tr>
+  {{- end}}
+  <tr><td><b>Total</b></td><td class="muted">{{.AssetTotal.BaseCount}} → {{.AssetTotal.HeadCount}} files</td><td class="num"><b>{{bytes .AssetTotal.Base}}</b></td><td class="num"><b>{{bytes .AssetTotal.Head}}</b></td><td class="num"><b>{{sbytes .AssetTotal.Base .AssetTotal.Head}}</b></td><td class="num">{{pctOf .AssetTotal.Base .AssetTotal.Head}}</td></tr>
+  </tbody>
+</table></div>
+{{- end}}
+
+{{- if .Binaries}}
+<h2 id="binaries">Binaries</h2>
+<p class="muted">Uncompressed size of every binary GoReleaser builds (<code>-s -w</code>, <code>CGO_ENABLED=0</code>).</p>
+<div class="scroll"><table>
+  <thead><tr><th>Binary</th><th>target</th><th class="num">base</th><th class="num">head</th><th class="num">change</th><th class="num"></th></tr></thead>
+  <tbody>
+  {{- range .Binaries}}
+  <tr><td class="mono">{{.Name}}</td><td class="mono muted">{{.Target}}</td><td class="num">{{bytes .Base}}</td><td class="num">{{bytes .Head}}</td>
+      <td class="num">{{if and (ge .Base 0) (ge .Head 0)}}{{sbytes .Base .Head}}{{end}}</td><td class="num">{{if and (ge .Base 0) (ge .Head 0)}}{{pctOf .Base .Head}}{{end}}</td></tr>
+  {{- end}}
+  </tbody>
+</table></div>
+{{- end}}
+
+{{- if .Repro}}
+<h2 id="reproducibility">Reproducibility</h2>
+<p class="muted">Each commit was built a second time from another directory, minutes later. An artifact is reproducible when both builds give the same SHA-256. Release builds sign and notarize the macOS binaries, which stamps them; snapshots don't, so the macOS rows show what the build itself does. SBOMs carry Syft's timestamp and document id, and <code>metadata.json</code> the release date: those never match and are listed for completeness, as is <code>checksums.txt</code>, which lists the SBOMs.</p>
+<div class="scroll"><table>
+  <thead><tr><th>Artifact</th><th>type</th><th>base</th><th>head</th><th>head SHA-256</th></tr></thead>
+  <tbody>
+  {{- range .Repro}}
+  <tr><td class="mono">{{.Name}}</td><td class="muted">{{.Type}}</td>
+      <td>{{template "repro" .Base}}</td><td>{{template "repro" .Head}}</td>
+      <td class="mono faint">{{short .HeadSHA}}{{if and .HeadTwinSHA (ne .HeadSHA .HeadTwinSHA)}} ≠ {{short .HeadTwinSHA}}{{end}}</td></tr>
+  {{- end}}
+  </tbody>
+</table></div>
+{{- end}}
+
+{{- if .Startup}}
+<h2 id="startup">Startup of the built binaries</h2>
+<p class="muted">Wall time of one exec of the linux binaries each side built, in a fresh <code>$HOME</code>: {{$r.StartupRuns}} execs per side, alternating in blocks of 10 after 3 unmeasured warm-ups. The bar runs from the fastest exec to the 95th percentile; the tick is the median.</p>
+{{- range .Startup}}
+<h3><code>{{.Name}}</code></h3>
+{{- with .Error}}<div class="alert"><b>Stopped early</b>: an exec failed. The execs before it are kept.<pre>{{.}}</pre></div>{{end}}
+{{- if .Measured}}
+<div class="chart">{{.Chart}}</div>
+<div class="scroll"><table>
+  <thead><tr><th></th><th class="num">median</th><th class="num">mean ± sd</th><th class="num">95% CI of mean</th><th class="num">min</th><th class="num">p95</th><th class="num">max</th></tr></thead>
+  <tbody>
+  <tr><td>base</td><td class="num">{{ms .C.Base.Median}}</td><td class="num">{{ms .C.Base.Mean}} ± {{ms .C.Base.SD}}</td><td class="num">{{ms .C.Base.CILow}} – {{ms .C.Base.CIHigh}}</td><td class="num">{{ms .C.Base.Min}}</td><td class="num">{{ms .C.Base.P95}}</td><td class="num">{{ms .C.Base.Max}}</td></tr>
+  <tr><td>head</td><td class="num">{{ms .C.Head.Median}}</td><td class="num">{{ms .C.Head.Mean}} ± {{ms .C.Head.SD}}</td><td class="num">{{ms .C.Head.CILow}} – {{ms .C.Head.CIHigh}}</td><td class="num">{{ms .C.Head.Min}}</td><td class="num">{{ms .C.Head.P95}}</td><td class="num">{{ms .C.Head.Max}}</td></tr>
+  </tbody>
+</table></div>
+<p>Median <b class="{{sign .C.Delta}}">{{pct .C.Percent}}</b>, Welch's t-test {{p .C.P}}{{if not .C.Significant}}: no measurable difference{{end}}.</p>
+{{- end}}
+{{- end}}
+{{- end}}
+
+{{- if .CaskDiff}}
+<h2 id="cask">Homebrew cask</h2>
+<p class="muted">The <code>Casks/shelltime.rb</code> each side generates ({{diffstat .CaskDiff}}). Snapshot casks point at the previous tag's URLs.</p>
+<div class="diff"><pre>{{range .CaskDiff}}<span class="{{.Kind}}">{{.Text}}</span>{{end}}</pre></div>
+{{- end}}
+
+{{- if .ConfigDiff}}
+<h2 id="config">Configuration diff</h2>
+<p class="muted"><code>git diff</code> of the release configuration ({{diffstat .ConfigDiff}}).</p>
+<div class="diff"><pre>{{range .ConfigDiff}}<span class="{{.Kind}}">{{.Text}}</span>{{end}}</pre></div>
+{{- end}}
+
+<h2 id="check">Configuration check</h2>
+<p class="muted"><code>goreleaser check</code> on each side's <code>.goreleaser.yaml</code>, with any deprecation it reports.</p>
+<div class="scroll"><table>
+  <tbody>
+  <tr><td>base</td><td>{{if .R.Base.Check.OK}}<span class="yes">valid</span>{{else}}<span class="no">invalid</span>{{end}}{{range .R.Base.Check.Deprecated}}<div class="mono faint">{{.}}</div>{{end}}</td></tr>
+  <tr><td>head</td><td>{{if .R.Head.Check.OK}}<span class="yes">valid</span>{{else}}<span class="no">invalid</span>{{end}}{{range .R.Head.Check.Deprecated}}<div class="mono faint">{{.}}</div>{{end}}</td></tr>
+  </tbody>
+</table></div>
+
+<footer>
+  Made by <code>perf/release.sh</code> (<code>perf/cmd/releasereport</code>). Medians are robust to the odd slow run; the t-test compares means, and with a handful of rounds only a clear difference reaches p &lt; 0.05. The raw numbers are in <code>results.json</code> in the workflow run's artifacts. Snapshot builds skip publishing, the release notes and Apple notarization, which a real release adds on top.
+</footer>
+</main>
+</body>
+</html>
+{{- define "repro"}}{{if eq . "yes"}}<span class="yes">✓ identical</span>{{else if eq . "no"}}<span class="no">✗ differs</span>{{else if eq . "?"}}<span class="faint">not rebuilt</span>{{else}}<span class="faint">—</span>{{end}}{{end}}

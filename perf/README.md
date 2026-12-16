@@ -89,3 +89,79 @@ A regression never fails the check. It shows up as ⚠️ in the report and as a
 warning annotation on the run. Rerun the job if you suspect noise, or reproduce
 it locally with `compare.sh`. To tune the gate, change `THRESHOLD` in the
 workflow, or `-min-delta` in `cmd/perfreport`.
+
+# Release check
+
+`perf/release.sh` compares the GoReleaser release of two commits:
+
+```sh
+perf/release.sh origin/main                     # the base against HEAD (committed changes only)
+ROUNDS=1 COLD_ROUNDS=0 STARTUP_RUNS=20 perf/release.sh origin/main HEAD /tmp/release   # quick
+```
+
+It needs `goreleaser` (v2.20+) and `syft` on `PATH`. Each commit is checked out
+twice, at different paths, in temporary worktrees. `cmd/releasereport` then:
+
+1. runs `goreleaser check` on both configurations and reads which release
+   features each one turns on (`features.go`: a detector per feature, with the
+   GoReleaser version that introduced it and its docs link);
+2. runs one untimed `goreleaser release --snapshot --clean` per side, then
+   `COLD_ROUNDS` timed ones with an empty Go build cache and `ROUNDS` with a
+   warm one, alternating base and head in ABBA order. Each build's log lines
+   are timestamped, which gives the time of every GoReleaser pipe (building
+   binaries, archives, SBOMs, ...);
+3. reads `dist/artifacts.json` of the last build: every binary, archive, SBOM,
+   checksum file and the Homebrew cask, with sizes and SHA-256s;
+4. builds each commit again from its second checkout and compares the hashes:
+   an artifact that comes out byte-identical is reproducible;
+5. execs the binaries built for the host (`shelltime --version`,
+   `shelltime-daemon --version`) `STARTUP_RUNS` times per side, in alternating
+   blocks, in a fresh `$HOME`;
+6. writes `report.html` (one self-contained file: inline CSS and SVG charts, no
+   scripts, dark and light), `report.md` (the summary), `results.json` (every
+   number; `releasereport -render results.json -out DIR` redraws the report
+   without building again) and every GoReleaser log under `logs/`.
+
+Snapshot builds publish nothing, skip the release notes and never notarize, so
+release secrets are never needed: the check sets the ones the configuration
+reads to empty values or dummies. Build times and the startup numbers are
+compared with medians and Welch's t-test; with a handful of rounds only a clear
+difference is significant. The check fails only when the head's configuration
+is invalid or its snapshot release fails.
+
+## In CI
+
+`.github/workflows/release-check.yaml` runs on pull requests that touch the
+release configuration (`.goreleaser.yaml`, `release.yaml`), the module
+(`go.mod`, `go.sum`) or the check itself, and on demand. It installs GoReleaser
+with `goreleaser-action` and Syft, renders the PR description through GitHub's
+markdown API (shown at the top of the report), runs `release.sh` with 5 warm
+rounds, and publishes the HTML report in two places:
+
+- the PR's **Artifacts** tab, as the HTML artifact *Release check*
+  (`perf/pr-artifact.sh`, `PUT /repos/{owner}/{repo}/pulls/{n}/artifacts/{name}`
+  with `type: embedded_html`; see GitHub's
+  [pull request artifacts](https://docs.github.com/en/pull-requests/how-tos/review-pull-requests/adding-artifacts-to-a-pull-request)).
+  Each run adds a version of the same artifact, tied to the PR's head commit,
+  so the tab shows the report for the head under review. Pull request artifacts
+  are a public preview: a reader enables *Pull Request Artifacts* under Feature
+  preview to see the tab, and a refused publish is a warning, not a failure.
+  The report opens its links in a new tab, since the Artifacts tab shows it
+  embedded;
+- an **unzipped workflow artifact** (`actions/upload-artifact@v7` with
+  `archive: false`), which GitHub serves as is, so its link opens the report in
+  the browser for everyone. Its name carries the commit and the run attempt,
+  since a re-run can't replace an artifact of the same name.
+
+`results.json`, the summary, the configuration diff and the logs go to a
+regular zipped artifact. The summary, with the link to the report, goes to the
+job summary and to a sticky PR comment (`perf/comment.sh`, found by its first
+line). Fork pull requests get a read-only token, so they get neither the PR
+artifact nor the comment, only the summary and the workflow artifacts.
+
+To publish a report by hand (for example one drawn again with
+`releasereport -render results.json -notes notes.html -out DIR`):
+
+```sh
+GITHUB_REPOSITORY=shelltime/cli perf/pr-artifact.sh 123 "Release check" DIR/report.html "$(git rev-parse HEAD)"
+```

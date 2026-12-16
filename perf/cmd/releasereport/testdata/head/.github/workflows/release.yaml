@@ -1,0 +1,112 @@
+name: Release
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: write # to create release commit (google-github-actions/release-please-action)
+  pull-requests: write # to create release PR (google-github-actions/release-please-action)
+  issues: write # to create release issue (google-github-actions/release-please-action)
+  id-token: write # actions/attest signs the provenance with the workflow's OIDC identity
+  attestations: write # actions/attest stores the attestation on the repository
+
+jobs:
+  goreleaser:
+    # runs-on: blacksmith-2vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
+    environment: CI
+    steps:
+      - uses: googleapis/release-please-action@v4
+        id: release
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - run: git fetch --force --tags
+      # release-please reports release_created only on the run that tags the
+      # release. If goreleaser then fails (v0.1.97: Apple notarization), a
+      # re-run of this workflow would skip it and leave the release without
+      # binaries, so a re-run publishes the tag on HEAD while its release has
+      # no assets.
+      - name: Find release to publish
+        id: publish
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_CREATED: ${{ steps.release.outputs.release_created }}
+          RELEASE_TAG: ${{ steps.release.outputs.tag_name }}
+        run: |
+          if [ "$RELEASE_CREATED" = "true" ]; then
+            echo "tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          tag=$(git tag --points-at HEAD --list 'v*' --sort=-v:refname | head -n 1)
+          if [ -z "$tag" ]; then
+            exit 0
+          fi
+          # A separate assignment, so a failing gh fails the step instead of
+          # quietly skipping goreleaser.
+          assets=$(gh release view "$tag" --json assets --jq '.assets | length')
+          if [ "$assets" = "0" ]; then
+            echo "Release $tag has no assets, publishing it again"
+            echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Generate
+        run: |
+          echo "GH_TAG=$(echo $GITHUB_REF | awk -F / '{print $3}')" >> $GITHUB_ENV
+          go install github.com/vektra/mockery/v3@v3.7.4
+          mockery
+      - name: Test
+        run: go test -timeout 3m -coverprofile=coverage.txt -covermode=atomic ./...
+      - name: Upload coverage to Codecov
+        uses: codecov/codecov-action@v5.4.3
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+      # The tests need the mocks mockery writes into model/ (gitignored), but
+      # the release must build the tag as committed: with the mocks the
+      # binaries link testify, and no clean rebuild of the tag would give the
+      # released bytes. Drop every ignored file before GoReleaser runs.
+      - name: Remove generated files
+        if: ${{ steps.publish.outputs.tag != '' }}
+        run: git clean -fdX
+      # .goreleaser.yaml's sboms run syft on every archive.
+      - uses: anchore/sbom-action/download-syft@v0
+        id: syft
+        if: ${{ steps.publish.outputs.tag != '' }}
+      - name: Put syft on PATH
+        if: ${{ steps.publish.outputs.tag != '' }}
+        env:
+          SYFT: ${{ steps.syft.outputs.cmd }}
+        run: dirname "$SYFT" >> "$GITHUB_PATH"
+      # v7 runs on Node 24. The config needs GoReleaser v2.20 or later (see the
+      # top of .goreleaser.yaml); v2.18+ also writes the release summary to
+      # this job's summary page.
+      - uses: goreleaser/goreleaser-action@v7
+        if: ${{ steps.publish.outputs.tag != '' }}
+        with:
+          distribution: goreleaser
+          version: "~> v2.20"
+          args: release --clean
+        env:
+          VERSION: ${{ steps.publish.outputs.tag }}
+          UPTRACE_DSN: ${{ secrets.UPTRACE_DSN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          QUILL_SIGN_P12: ${{ secrets.QUILL_SIGN_P12 }}
+          QUILL_SIGN_PASSWORD: ${{ secrets.QUILL_SIGN_PASSWORD }}
+          QUILL_NOTARY_KEY: ${{ secrets.QUILL_NOTARY_KEY }}
+          QUILL_NOTARY_KEY_ID: ${{ secrets.QUILL_NOTARY_KEY_ID }}
+          QUILL_NOTARY_ISSUER: ${{ secrets.QUILL_NOTARY_ISSUER }}
+          HOMEBREW_TAP_GITHUB_TOKEN: ${{ secrets.HOMEBREW_TAP_GITHUB_TOKEN }}
+      # Signed SLSA build provenance for every file in checksums.txt: the
+      # archives and their SBOMs. Check a download with
+      #   gh attestation verify cli_Linux_x86_64.tar.gz --repo shelltime/cli
+      - uses: actions/attest@v4
+        if: ${{ steps.publish.outputs.tag != '' }}
+        with:
+          subject-checksums: ./dist/checksums.txt

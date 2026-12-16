@@ -172,6 +172,11 @@ Follow Conventional Commits with scope: `fix(daemon): ...`, `feat(cli): ...`, `r
 
 Releases use Release-Please (always-bump-patch) + Goreleaser. macOS builds include code signing/notarization via Quill when credentials are present. CI config in `.github/workflows/`.
 
+- `.goreleaser.yaml` needs GoReleaser v2.20+ (`release.yaml` pins `~> v2.20`): release preflight (`fail_on_error`), the cask's `install_steps` hook and `zap` stanza, and the notarize `timeout`. Builds and archives are reproducible (`-trimpath`, `mod_timestamp` and `main.date` from the commit, archive entries owned by root at the commit time), so a commit rebuilt anywhere gives the same bytes; keep new builds and archive files on the shared anchors (`*build`, `*entry_info`, `*file_info`). Every archive gets a Syft SBOM, and `release.yaml` attests the provenance of everything in `checksums.txt` (`actions/attest`; `gh attestation verify <file> --repo shelltime/cli`).
+- `main.date` is the commit date, not the build time.
+- `release.yaml` runs `mockery` for its tests, which writes `model/mock_*.go` (gitignored, compiled into the binaries if left there), then `git clean -fdX` before GoReleaser, so the release builds the tag as committed. Keep that order for anything a release step generates into the tree.
+- The Release Check workflow (`perf/release.sh`, `perf/cmd/releasereport`; see `perf/README.md`) builds snapshot releases of the base and the head of a PR that touches the release configuration, and writes a self-contained HTML report (features, build time per pipe, assets, reproducibility, startup, cask and config diffs). It publishes the report to the PR's Artifacts tab (`perf/pr-artifact.sh`, GitHub's pull request artifacts, a feature preview) and as an unzipped workflow artifact, and links it from a PR comment. A new release feature gets a detector in `perf/cmd/releasereport/features.go`.
+
 ## Important Notes
 
 - Daemon is optional but recommended (<8ms latency vs ~100ms+ direct)
