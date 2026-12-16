@@ -12,7 +12,6 @@ import (
 	"github.com/gookit/color"
 	"github.com/malamtime/cli/model"
 	"github.com/malamtime/cli/stloader"
-	"github.com/olekukonko/tablewriter"
 	"github.com/urfave/cli/v2"
 	"go.opentelemetry.io/otel/trace"
 )
@@ -287,7 +286,7 @@ func outputGrepJSON(commands []model.SearchCommandEdge, totalCount int) error {
 }
 
 func outputGrepTable(commands []model.SearchCommandEdge, totalCount, limit int) error {
-	w := tablewriter.NewWriter(os.Stdout)
+	w := newTable(os.Stdout)
 	w.Header([]string{"ID", "COMMAND", "SHELL", "TIME", "DURATION(ms)", "STATUS", "USER", "HOST"})
 
 	var lastID int

@@ -9,6 +9,7 @@ require (
 	github.com/gookit/color v1.6.3
 	github.com/invopop/jsonschema v0.14.0
 	github.com/lithammer/shortuuid/v4 v4.3.0
+	github.com/mattn/go-runewidth v0.0.33
 	github.com/olekukonko/tablewriter v1.1.5
 	github.com/pelletier/go-toml/v2 v2.4.3
 	github.com/pkg/browser v0.0.0-20240102092130-5ac0b6a4141c
@@ -60,7 +61,6 @@ require (
 	github.com/lithammer/shortuuid/v3 v3.0.7 // indirect
 	github.com/mattn/go-colorable v0.1.16 // indirect
 	github.com/mattn/go-isatty v0.0.24 // indirect
-	github.com/mattn/go-runewidth v0.0.33 // indirect
 	github.com/ncruces/go-strftime v1.2.1 // indirect
 	github.com/oklog/ulid v1.3.1 // indirect
 	github.com/olekukonko/cat v0.0.0-20250911104152-50322a0618f6 // indirect

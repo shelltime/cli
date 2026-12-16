@@ -13,7 +13,6 @@ import (
 
 	"github.com/gookit/color"
 	"github.com/malamtime/cli/model"
-	"github.com/olekukonko/tablewriter"
 	"github.com/urfave/cli/v2"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
@@ -379,7 +378,7 @@ func countBackfillEvents(sessions []*model.BackfillSession) int {
 }
 
 func printBackfillPlan(plan backfillPlan, active int) {
-	w := tablewriter.NewWriter(os.Stdout)
+	w := newTable(os.Stdout)
 	w.Header([]string{"SESSIONS", "COUNT", "EVENTS"})
 	rows := []struct {
 		label    string
@@ -439,7 +438,7 @@ func printBackfillDays(clientType string, sessions []*model.BackfillSession) {
 	}
 	sort.Strings(keys)
 
-	w := tablewriter.NewWriter(os.Stdout)
+	w := newTable(os.Stdout)
 	w.Header([]string{"DAY", "SESSIONS", "PROMPTS", "REQUESTS", "TOKENS"})
 	for _, k := range keys {
 		d := days[k]

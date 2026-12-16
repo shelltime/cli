@@ -11,7 +11,6 @@ import (
 	"github.com/gookit/color"
 	"github.com/malamtime/cli/daemon"
 	"github.com/malamtime/cli/model"
-	"github.com/olekukonko/tablewriter"
 	"github.com/urfave/cli/v2"
 	"go.opentelemetry.io/otel/trace"
 )
@@ -93,7 +92,7 @@ func outputJSON(commands interface{}) error {
 }
 
 func outputTable(commands []model.ListedCommand) error {
-	w := tablewriter.NewWriter(os.Stdout)
+	w := newTable(os.Stdout)
 	w.Header([]string{"COMMAND", "SHELL", "START TIME", "END TIME", "DURATION(ms)", "STATUS", "USER", "HOST"})
 
 	for _, cmd := range commands {
