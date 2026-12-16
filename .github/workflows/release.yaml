@@ -8,6 +8,8 @@ permissions:
   contents: write # to create release commit (google-github-actions/release-please-action)
   pull-requests: write # to create release PR (google-github-actions/release-please-action)
   issues: write # to create release issue (google-github-actions/release-please-action)
+  id-token: write # actions/attest signs the provenance with the workflow's OIDC identity
+  attestations: write # actions/attest stores the attestation on the repository
 
 jobs:
   goreleaser:
@@ -66,11 +68,23 @@ jobs:
         uses: codecov/codecov-action@v5.4.3
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
-      - uses: goreleaser/goreleaser-action@v6
+      # .goreleaser.yaml's sboms run syft on every archive.
+      - uses: anchore/sbom-action/download-syft@v0
+        id: syft
+        if: ${{ steps.publish.outputs.tag != '' }}
+      - name: Put syft on PATH
+        if: ${{ steps.publish.outputs.tag != '' }}
+        env:
+          SYFT: ${{ steps.syft.outputs.cmd }}
+        run: dirname "$SYFT" >> "$GITHUB_PATH"
+      # v7 runs on Node 24. The config needs GoReleaser v2.20 or later (see the
+      # top of .goreleaser.yaml); v2.18+ also writes the release summary to
+      # this job's summary page.
+      - uses: goreleaser/goreleaser-action@v7
         if: ${{ steps.publish.outputs.tag != '' }}
         with:
           distribution: goreleaser
-          version: "~> v2"
+          version: "~> v2.20"
           args: release --clean
         env:
           VERSION: ${{ steps.publish.outputs.tag }}
@@ -82,3 +96,10 @@ jobs:
           QUILL_NOTARY_KEY_ID: ${{ secrets.QUILL_NOTARY_KEY_ID }}
           QUILL_NOTARY_ISSUER: ${{ secrets.QUILL_NOTARY_ISSUER }}
           HOMEBREW_TAP_GITHUB_TOKEN: ${{ secrets.HOMEBREW_TAP_GITHUB_TOKEN }}
+      # Signed SLSA build provenance for every file in checksums.txt: the
+      # archives and their SBOMs. Check a download with
+      #   gh attestation verify cli_Linux_x86_64.tar.gz --repo shelltime/cli
+      - uses: actions/attest@v4
+        if: ${{ steps.publish.outputs.tag != '' }}
+        with:
+          subject-checksums: ./dist/checksums.txt
