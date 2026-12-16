@@ -136,15 +136,32 @@ release configuration (`.goreleaser.yaml`, `release.yaml`), the module
 (`go.mod`, `go.sum`) or the check itself, and on demand. It installs GoReleaser
 with `goreleaser-action` and Syft, renders the PR description through GitHub's
 markdown API (shown at the top of the report), runs `release.sh` with 5 warm
-rounds, and uploads:
+rounds, and publishes the HTML report in two places:
 
-- the HTML report as an **unzipped artifact** (`actions/upload-artifact@v7`
-  with `archive: false`), which GitHub serves as is, so its link opens the
-  report in the browser. Its name carries the commit and the run attempt, since
-  a re-run can't replace an artifact of the same name;
-- `results.json`, the summary, the configuration diff and the logs as a regular
-  zipped artifact.
+- the PR's **Artifacts** tab, as the HTML artifact *Release check*
+  (`perf/pr-artifact.sh`, `PUT /repos/{owner}/{repo}/pulls/{n}/artifacts/{name}`
+  with `type: embedded_html`; see GitHub's
+  [pull request artifacts](https://docs.github.com/en/pull-requests/how-tos/review-pull-requests/adding-artifacts-to-a-pull-request)).
+  Each run adds a version of the same artifact, tied to the PR's head commit,
+  so the tab shows the report for the head under review. Pull request artifacts
+  are a public preview: a reader enables *Pull Request Artifacts* under Feature
+  preview to see the tab, and a refused publish is a warning, not a failure.
+  The report opens its links in a new tab, since the Artifacts tab shows it
+  embedded;
+- an **unzipped workflow artifact** (`actions/upload-artifact@v7` with
+  `archive: false`), which GitHub serves as is, so its link opens the report in
+  the browser for everyone. Its name carries the commit and the run attempt,
+  since a re-run can't replace an artifact of the same name.
 
-The summary, with the link to the report, goes to the job summary and to a
-sticky PR comment (`perf/comment.sh`, found by its first line). Fork pull
-requests get a read-only token, so they only get the summary.
+`results.json`, the summary, the configuration diff and the logs go to a
+regular zipped artifact. The summary, with the link to the report, goes to the
+job summary and to a sticky PR comment (`perf/comment.sh`, found by its first
+line). Fork pull requests get a read-only token, so they get neither the PR
+artifact nor the comment, only the summary and the workflow artifacts.
+
+To publish a report by hand (for example one drawn again with
+`releasereport -render results.json -notes notes.html -out DIR`):
+
+```sh
+GITHUB_REPOSITORY=shelltime/cli perf/pr-artifact.sh 123 "Release check" DIR/report.html "$(git rev-parse HEAD)"
+```

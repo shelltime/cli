@@ -118,6 +118,9 @@ func runRelease(ctx context.Context, goreleaser, src, logPath string, extraEnv .
 	cmd.Env = filteredEnv(extraEnv...)
 	pr, pw := io.Pipe()
 	cmd.Stdout, cmd.Stderr = pw, pw
+	// Cancelling kills goreleaser, but a go or syft it started can keep the
+	// output pipe open; stop waiting for it after a while.
+	cmd.WaitDelay = 10 * time.Second
 
 	var (
 		lines []logLine

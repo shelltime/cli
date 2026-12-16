@@ -86,6 +86,14 @@ func run(ctx context.Context, args []string, stdout io.Writer) error {
 		if r, err = readResults(o.render); err != nil {
 			return err
 		}
+		// A redraw can put the change's description on top, as CI does.
+		if o.notes != "" {
+			data, err := os.ReadFile(o.notes)
+			if err != nil {
+				return err
+			}
+			r.NotesHTML = string(data)
+		}
 	} else {
 		for _, f := range []string{o.baseSrc, o.baseTwin, o.headSrc, o.headTwin} {
 			if f == "" {

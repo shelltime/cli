@@ -4,9 +4,11 @@ name: Release Check
 # alternating rounds on one runner (perf/release.sh), and reports what the
 # change does to the release: features, build time per pipe, the assets and
 # their sizes, whether the builds reproduce, the binaries' startup time and
-# the Homebrew cask. The full report is one self-contained HTML file,
-# uploaded as an unzipped artifact so it opens in the browser; the PR gets a
-# sticky comment with the summary and a link to it.
+# the Homebrew cask. The full report is one self-contained HTML file. It is
+# published to the PR's Artifacts tab (pull request artifacts, a GitHub
+# feature preview) and uploaded as an unzipped workflow artifact, which opens
+# in the browser for everyone; the PR gets a sticky comment with the summary
+# and a link to it.
 #
 # It runs when the release configuration or the module changes. A head whose
 # configuration is invalid or whose snapshot release fails fails the check;
@@ -25,7 +27,11 @@ on:
       - .github/workflows/release.yaml
       - .github/workflows/release-check.yaml
       - perf/release.sh
+      - perf/comment.sh
+      - perf/pr-artifact.sh
       - perf/cmd/releasereport/**
+      - perf/go.mod
+      - perf/go.sum
       - go.mod
       - go.sum
   workflow_dispatch:
@@ -53,7 +59,7 @@ jobs:
     timeout-minutes: 60
     permissions:
       contents: read
-      pull-requests: write # sticky comment; read-only on fork PRs, which get the summary only
+      pull-requests: write # sticky comment and PR artifact; read-only on fork PRs, which get the summary only
     env:
       GOTOOLCHAIN: local
       ROUNDS: ${{ inputs.rounds || '5' }}
@@ -175,6 +181,29 @@ jobs:
           # the report in the browser.
           archive: false
 
+      - name: Publish the report to the PR's Artifacts tab
+        id: pr-artifact
+        if: >-
+          always() &&
+          steps.report.outputs.html == 'true' &&
+          github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          # The PR's own head, not the merge commit that was built: the tab
+          # shows the version that matches the PR's current head.
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          HTML_NAME: ${{ steps.base.outputs.html_name }}
+        run: |
+          # A public preview: a refusal is a warning, the workflow artifact
+          # below still carries the report.
+          if number=$(perf/pr-artifact.sh "$PR_NUMBER" "Release check" "$OUT/$HTML_NAME" "$PR_HEAD"); then
+            echo "number=$number" >>"$GITHUB_OUTPUT"
+          else
+            echo "::warning title=Release check::Could not publish the report to the PR's Artifacts tab"
+          fi
+
       - name: Upload the raw numbers and logs
         if: always()
         uses: actions/upload-artifact@v7
@@ -192,6 +221,8 @@ jobs:
         if: always()
         env:
           URL: ${{ steps.html.outputs.artifact-url }}
+          PR_ARTIFACT: ${{ steps.pr-artifact.outputs.number }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           report=$OUT/report.md
           [[ -f $report ]] || exit 0
@@ -200,6 +231,10 @@ jobs:
             if [[ -n $URL ]]; then
               echo
               echo "**[📄 Open the full HTML report]($URL)**: every build, pipe, asset, hash and startup run, with charts and the configuration and cask diffs."
+            fi
+            if [[ -n $PR_ARTIFACT ]]; then
+              echo
+              echo "It is also in this PR's **Artifacts** tab as *Release check*, for commit \`${PR_HEAD::7}\` (pull request artifacts are a feature preview: enable *Pull Request Artifacts* under Feature preview to see the tab)."
             fi
             tail -n +2 "$report"
           } >"$OUT/comment.md"
