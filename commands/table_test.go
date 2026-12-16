@@ -2,6 +2,7 @@ package commands
 
 import (
 	"bytes"
+	"strings"
 	"testing"
 
 	"github.com/olekukonko/tablewriter"
@@ -10,6 +11,8 @@ import (
 
 // The tables are drawn the way tablewriter drew them with its defaults; this
 // test draws each case both ways (tablewriter is only linked into the test).
+// Tabs are left out: tablewriter took their width from the environment and
+// .editorconfig, the table always uses 4 spaces.
 func TestTableMatchesTablewriter(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -27,6 +30,12 @@ func TestTableMatchesTablewriter(t *testing.T) {
 		{"no rows", []string{"NAME", "TYPE"}, nil},
 		{"wide", []string{"NAME", "NOTE"}, [][]string{{"日本語", "测试"}, {"emoji 🎉", "ok"}}},
 		{"ansi", []string{"A", "B"}, [][]string{{"\x1b[31mred\x1b[0m", "x"}}},
+		{"ansi multi-line", []string{"A", "B"}, [][]string{{"\x1b[31mred\nmore\x1b[0m", "x"}}},
+		{"hyperlink", []string{"A", "B"}, [][]string{{"\x1b]8;;https://x\x1b\\link\x1b]8;;\x07", "x"}}},
+		{"unterminated escape", []string{"A", "B"}, [][]string{{"\x1b]8;;open", "\x1b[31"}}},
+		{"carriage returns", []string{"A", "B"}, [][]string{{"a\r\nbb", "c\rd"}}},
+		{"long cell", []string{"A", "B"}, [][]string{{strings.Repeat("word ", 60), "x"}}},
+		{"header shorter than rows", []string{"A"}, [][]string{{"a", "b", "c"}}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

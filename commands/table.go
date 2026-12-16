@@ -29,25 +29,54 @@ func (t *table) Append(cells []string) { t.rows = append(t.rows, cells) }
 // tableTab is what a tab in a cell turns into.
 const tableTab = "    "
 
-// tableWidth is how many columns s takes in a terminal, leaving out ANSI
-// color sequences (ESC [ … final byte).
+// tableWidth is how many columns s takes in a terminal, leaving out the
+// escape sequences tablewriter left out: CSI (ESC [ params final, colors)
+// and OSC (ESC ] … BEL or ESC \, hyperlinks).
 func tableWidth(s string) int {
 	if strings.IndexByte(s, 0x1b) < 0 {
 		return runewidth.StringWidth(s)
 	}
 	var b strings.Builder
 	for i := 0; i < len(s); i++ {
-		if s[i] == 0x1b && i+1 < len(s) && s[i+1] == '[' {
-			j := i + 2
-			for j < len(s) && (s[j] < '@' || s[j] > '~') {
-				j++
-			}
-			i = j
+		if n := tableEscapeLen(s[i:]); n > 0 {
+			i += n - 1
 			continue
 		}
 		b.WriteByte(s[i])
 	}
 	return runewidth.StringWidth(b.String())
+}
+
+// tableEscapeLen is the length of the CSI or OSC sequence s starts with, or 0.
+func tableEscapeLen(s string) int {
+	if len(s) < 2 || s[0] != 0x1b {
+		return 0
+	}
+	switch s[1] {
+	case '[':
+		j := 2
+		for j < len(s) && s[j] >= 0x30 && s[j] <= 0x3f {
+			j++
+		}
+		for j < len(s) && s[j] >= 0x20 && s[j] <= 0x2f {
+			j++
+		}
+		if j < len(s) && s[j] >= 0x40 && s[j] <= 0x7e {
+			return j + 1
+		}
+	case ']':
+		for j := 2; j < len(s); j++ {
+			switch {
+			case s[j] == 0x07:
+				return j + 1
+			case s[j] == 0x1b && j+1 < len(s) && s[j+1] == '\\':
+				return j + 2
+			case s[j] == '\n':
+				return 0
+			}
+		}
+	}
+	return 0
 }
 
 func tableLines(cell string, header bool) []string {
