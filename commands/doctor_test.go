@@ -48,6 +48,7 @@ func setupDoctorTest(t *testing.T) (string, *model.MockConfigService) {
 	configService = mc
 
 	origLookPath, origDial, origLatest := doctorLookPath, doctorDialTCP, doctorFetchLatestVersion
+	origSearchDirs := doctorHookSearchDirs
 	origResolve, origCodexStatus, origService := doctorResolveDaemonBinary, doctorCodexInstallationStatus, doctorDaemonServiceCheck
 	origDaemonInstall, origCCInstall, origCodexInstall := doctorRunDaemonInstall, doctorRunCCInstall, doctorRunCodexInstall
 	origCursorInstall, origAgyInstall := doctorRunCursorInstall, doctorRunAgyInstall
@@ -55,6 +56,7 @@ func setupDoctorTest(t *testing.T) (string, *model.MockConfigService) {
 	t.Cleanup(func() {
 		configService = origConfig
 		doctorLookPath, doctorDialTCP, doctorFetchLatestVersion = origLookPath, origDial, origLatest
+		doctorHookSearchDirs = origSearchDirs
 		doctorResolveDaemonBinary, doctorCodexInstallationStatus, doctorDaemonServiceCheck = origResolve, origCodexStatus, origService
 		doctorRunDaemonInstall, doctorRunCCInstall, doctorRunCodexInstall = origDaemonInstall, origCCInstall, origCodexInstall
 		doctorRunCursorInstall, doctorRunAgyInstall = origCursorInstall, origAgyInstall
@@ -66,6 +68,11 @@ func setupDoctorTest(t *testing.T) (string, *model.MockConfigService) {
 			return "/usr/local/bin/shelltime", nil
 		}
 		return "", exec.ErrNotFound
+	}
+	// Only the home folder's bin: a machine with ShellTime in /usr/local/bin (a cloud session)
+	// would otherwise find tools the tests say are missing.
+	doctorHookSearchDirs = func(home string) []string {
+		return []string{filepath.Join(home, ".shelltime", "bin")}
 	}
 	doctorDialTCP = func(string, string, time.Duration) (net.Conn, error) {
 		return nil, errors.New("connection refused")
