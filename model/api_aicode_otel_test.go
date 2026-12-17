@@ -12,15 +12,15 @@ import (
 
 func TestSplitAICodeOtelRequest(t *testing.T) {
 	req := &AICodeOtelRequest{Host: "host", Project: "/repo", Source: AICodeOtelSourceClaudeCode}
-	for i := 0; i < 50; i++ {
+	for i := range 50 {
 		req.Events = append(req.Events, AICodeOtelEvent{
 			EventID:   fmt.Sprintf("ot1:%02d", i),
 			EventType: AICodeEventToolResult,
 			ToolInput: strings.Repeat("x", 1000),
-			Success:   BoolRef(false),
+			Success:   new(false),
 		})
 	}
-	for i := 0; i < 20; i++ {
+	for i := range 20 {
 		req.Metrics = append(req.Metrics, AICodeOtelMetric{MetricID: fmt.Sprintf("m%02d", i), MetricType: AICodeMetricTokenUsage, Value: float64(i)})
 	}
 
@@ -56,7 +56,7 @@ func TestSplitAICodeOtelRequest(t *testing.T) {
 
 func TestSplitAICodeOtelRequest_Spans(t *testing.T) {
 	req := &AICodeOtelRequest{Host: "host", Project: "/repo", Source: AICodeOtelSourceClaudeCode}
-	for i := 0; i < 40; i++ {
+	for i := range 40 {
 		req.Spans = append(req.Spans, AICodeOtelSpan{
 			TraceID:    "0af7651916cd43dd8448eb211c80319c",
 			SpanID:     fmt.Sprintf("%016x", i+1),
@@ -113,15 +113,15 @@ func TestAICodeOtelEvent_PointersKeepFalseAndZero(t *testing.T) {
 	body, err := json.Marshal(AICodeOtelEvent{
 		EventID:      "ot1:x",
 		EventType:    AICodeEventToolResult,
-		Success:      BoolRef(false),
-		DurationMs:   IntRef(0),
+		Success:      new(false),
+		DurationMs:   new(0),
 		CostUSD:      Float64Ref(0),
 		Sequence:     Int64Ref(0),
-		InputTokens:  IntRef(0),
+		InputTokens:  new(0),
 		TimestampMs:  1791446400123,
 		Attributes:   map[string]any{"error_type": "ShellError"},
 		ToolInput:    `{"command":"ls"}`,
-		PromptLength: IntRef(0),
+		PromptLength: new(0),
 	})
 	require.NoError(t, err)
 	s := string(body)

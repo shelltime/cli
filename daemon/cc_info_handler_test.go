@@ -51,7 +51,7 @@ func (s *CCInfoHandlerTestSuite) TestHandleCCInfo_DefaultsToToday() {
 	// Send message without timeRange
 	msg := SocketMessage{
 		Type:    SocketMessageTypeCCInfo,
-		Payload: map[string]interface{}{},
+		Payload: map[string]any{},
 	}
 
 	go func() {
@@ -84,7 +84,7 @@ func (s *CCInfoHandlerTestSuite) TestHandleCCInfo_ParsesTimeRange() {
 	// Send message with week timeRange
 	msg := SocketMessage{
 		Type: SocketMessageTypeCCInfo,
-		Payload: map[string]interface{}{
+		Payload: map[string]any{
 			"timeRange": "week",
 		},
 	}
@@ -125,7 +125,7 @@ func (s *CCInfoHandlerTestSuite) TestHandleCCInfo_ReturnsCorrectResponseStructur
 
 	msg := SocketMessage{
 		Type: SocketMessageTypeCCInfo,
-		Payload: map[string]interface{}{
+		Payload: map[string]any{
 			"timeRange": "today",
 		},
 	}
@@ -161,7 +161,7 @@ func (s *CCInfoHandlerTestSuite) TestHandleCCInfo_NotifiesActivity() {
 
 	msg := SocketMessage{
 		Type:    SocketMessageTypeCCInfo,
-		Payload: map[string]interface{}{},
+		Payload: map[string]any{},
 	}
 
 	before := time.Now()
@@ -317,7 +317,7 @@ func (s *CCInfoClientTestSuite) TestRequestCCInfo_SendsCorrectMessage() {
 	assert.Equal(s.T(), SocketMessageTypeCCInfo, receivedMsg.Type)
 
 	// Check payload
-	payload, ok := receivedMsg.Payload.(map[string]interface{})
+	payload, ok := receivedMsg.Payload.(map[string]any)
 	assert.True(s.T(), ok)
 
 	// Decode the payload properly
@@ -351,7 +351,7 @@ func (s *CCInfoHandlerTestSuite) TestHandleCCInfo_IncludesRateLimitWhenCached() 
 
 	msg := SocketMessage{
 		Type: SocketMessageTypeCCInfo,
-		Payload: map[string]interface{}{
+		Payload: map[string]any{
 			"timeRange": "today",
 		},
 	}
@@ -394,7 +394,7 @@ func (s *CCInfoHandlerTestSuite) TestHandleCCInfo_OmitsMissingFiveHourWindow() {
 
 	msg := SocketMessage{
 		Type: SocketMessageTypeCCInfo,
-		Payload: map[string]interface{}{
+		Payload: map[string]any{
 			"timeRange": "today",
 		},
 	}
@@ -430,7 +430,7 @@ func (s *CCInfoHandlerTestSuite) TestHandleCCInfo_OmitsRateLimitWhenNotCached() 
 
 	msg := SocketMessage{
 		Type: SocketMessageTypeCCInfo,
-		Payload: map[string]interface{}{
+		Payload: map[string]any{
 			"timeRange": "today",
 		},
 	}

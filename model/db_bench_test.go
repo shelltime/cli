@@ -94,7 +94,7 @@ func BenchmarkGetPreCommandsWithDifferentSizes(b *testing.B) {
 			}
 
 			// Write test data
-			for i := 0; i < size; i++ {
+			for i := range size {
 				now := time.Now()
 				line := fmt.Sprintf(`{"shell":"bash","sid":%d,"cmd":"command%d","main":"","hn":"localhost","un":"user%d","t":"%s","et":"0001-01-01T00:00:00Z","result":0,"phase":0}`,
 					i, i, i%10, now.Format(time.RFC3339))
@@ -214,7 +214,7 @@ func BenchmarkGetPreCommandsTreeWithDifferentSizes(b *testing.B) {
 			}
 
 			// Write test data
-			for i := 0; i < size; i++ {
+			for i := range size {
 				now := time.Now()
 				line := fmt.Sprintf(`{"shell":"bash","sid":%d,"cmd":"command%d","main":"","hn":"localhost","un":"user%d","t":"%s","et":"0001-01-01T00:00:00Z","result":0,"phase":0}`,
 					i, i, i%10, now.Format(time.RFC3339))

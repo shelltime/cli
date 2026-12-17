@@ -79,16 +79,13 @@ func ranCommandExit(exitErr *exec.ExitError) int {
 // sentinels. Neither main's log nor its error line needs it. This is the one list of
 // them: ReportError and ShouldLog both read it.
 func isOutcome(err error) bool {
-	var runExit *VaultRunExitError
-	if errors.As(err, &runExit) {
+	if _, ok := errors.AsType[*VaultRunExitError](err); ok {
 		return true
 	}
-	var ran commandExitError
-	if errors.As(err, &ran) {
+	if _, ok := errors.AsType[commandExitError](err); ok {
 		return true
 	}
-	var usage usageError
-	if errors.As(err, &usage) {
+	if _, ok := errors.AsType[usageError](err); ok {
 		return true
 	}
 	for _, sentinel := range alreadyReported {
@@ -132,16 +129,13 @@ func ExitCode(err error) int {
 	if err == nil {
 		return 0
 	}
-	var hook hookError
-	if errors.As(err, &hook) {
+	if _, ok := errors.AsType[hookError](err); ok {
 		return 0
 	}
-	var runExit *VaultRunExitError
-	if errors.As(err, &runExit) {
+	if runExit, ok := errors.AsType[*VaultRunExitError](err); ok {
 		return runExit.Code
 	}
-	var ran commandExitError
-	if errors.As(err, &ran) {
+	if ran, ok := errors.AsType[commandExitError](err); ok {
 		return ran.code
 	}
 	return 1
@@ -155,12 +149,10 @@ func ReportError(w io.Writer, err error) {
 	if err == nil || isOutcome(err) {
 		return
 	}
-	var marked reportedError
-	if errors.As(err, &marked) {
+	if _, ok := errors.AsType[reportedError](err); ok {
 		return
 	}
-	var hook hookError
-	if errors.As(err, &hook) {
+	if _, ok := errors.AsType[hookError](err); ok {
 		return
 	}
 	_, _ = fmt.Fprintln(w, color.Red.Sprintf("Error: %v", err))

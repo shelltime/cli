@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"math"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -289,7 +290,7 @@ func fetchCursorMembership(ctx context.Context, endpoint, accessToken string, cl
 			}
 		}
 	}
-	sort.Slice(teamIDs, func(i, j int) bool { return teamIDs[i] < teamIDs[j] })
+	slices.Sort(teamIDs)
 	return teamIDs, userID, nil
 }
 

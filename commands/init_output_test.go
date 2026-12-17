@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -341,10 +342,8 @@ func TestPrintProjectAgentHooksHint(t *testing.T) {
 	notFound := func(string) (string, error) { return "", exec.ErrNotFound }
 	found := func(names ...string) func(string) (string, error) {
 		return func(name string) (string, error) {
-			for _, n := range names {
-				if name == n {
-					return "/usr/local/bin/" + name, nil
-				}
+			if slices.Contains(names, name) {
+				return "/usr/local/bin/" + name, nil
 			}
 			return "", exec.ErrNotFound
 		}

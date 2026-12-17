@@ -76,7 +76,7 @@ func GetGitContext(ctx context.Context, dir string) *model.QueryGitContext {
 // `git status --porcelain=v2 --branch` output.
 func parsePorcelainV2(out string, gc *model.QueryGitContext) {
 	var oid string
-	for _, line := range strings.Split(out, "\n") {
+	for line := range strings.SplitSeq(out, "\n") {
 		switch {
 		case strings.HasPrefix(line, "# branch.oid "):
 			oid = strings.TrimPrefix(line, "# branch.oid ")
@@ -90,7 +90,7 @@ func parsePorcelainV2(out string, gc *model.QueryGitContext) {
 		case strings.HasPrefix(line, "# branch.upstream "):
 			gc.Upstream = model.SanitizeContextString(strings.TrimPrefix(line, "# branch.upstream "), model.QueryContextMaxRunes)
 		case strings.HasPrefix(line, "# branch.ab "):
-			for _, f := range strings.Fields(strings.TrimPrefix(line, "# branch.ab ")) {
+			for f := range strings.FieldsSeq(strings.TrimPrefix(line, "# branch.ab ")) {
 				n, err := strconv.Atoi(f[1:])
 				if err != nil {
 					continue
@@ -170,7 +170,7 @@ func detectGitOperation(gitDir string) string {
 // parseGitLog returns "<short sha> <subject>" lines, sanitized and capped.
 func parseGitLog(out string) []string {
 	var commits []string
-	for _, line := range strings.Split(out, "\n") {
+	for line := range strings.SplitSeq(out, "\n") {
 		if len(commits) >= gitContextCommits {
 			break
 		}
@@ -187,7 +187,7 @@ func parseGitLog(out string) []string {
 func parseGitRemotes(out string) []string {
 	var remotes []string
 	seen := map[string]bool{}
-	for _, line := range strings.Split(out, "\n") {
+	for line := range strings.SplitSeq(out, "\n") {
 		fields := strings.Fields(line)
 		if len(fields) < 2 || seen[fields[0]] {
 			continue

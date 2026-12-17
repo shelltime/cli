@@ -376,7 +376,7 @@ func (p *codexParser) addPrompt(st *codexFileState, text, rawTs string, ts time.
 		return
 	}
 	e := newBackfillEvent(AICodeClientCodex, AICodeEventUserPrompt, naturalKey, st.sessionID, ts)
-	e.PromptLength = IntRef(utf8.RuneCountInString(text))
+	e.PromptLength = new(utf8.RuneCountInString(text))
 	if !p.opts.NoPrompts {
 		e.Prompt = CapAICodeText(text, backfillMaxPromptBytes)
 	}
@@ -435,13 +435,13 @@ func (p *codexParser) handleTokenCount(st *codexFileState, msg *codexEventMsg, r
 	e.EventKind = codexResponseCompleted
 	e.Model = model
 	// Same semantics as the live pipeline: input includes cache reads and writes.
-	e.InputTokens = IntRef(usage.InputTokens)
-	e.CacheReadTokens = IntRef(usage.CachedInputTokens)
+	e.InputTokens = new(usage.InputTokens)
+	e.CacheReadTokens = new(usage.CachedInputTokens)
 	if usage.CacheWriteInputTokens > 0 {
-		e.CacheCreationTokens = IntRef(usage.CacheWriteInputTokens)
+		e.CacheCreationTokens = new(usage.CacheWriteInputTokens)
 	}
-	e.OutputTokens = IntRef(usage.OutputTokens)
-	e.ReasoningTokens = IntRef(usage.ReasoningOutputTokens)
+	e.OutputTokens = new(usage.OutputTokens)
+	e.ReasoningTokens = new(usage.ReasoningOutputTokens)
 	st.events = append(st.events, e)
 }
 
@@ -592,10 +592,10 @@ func codexToolOutcome(raw json.RawMessage) (*bool, *int) {
 		var success *bool
 		var duration *int
 		if structured.Metadata.ExitCode != nil {
-			success = BoolRef(*structured.Metadata.ExitCode == 0)
+			success = new(*structured.Metadata.ExitCode == 0)
 		}
 		if structured.Metadata.DurationSeconds != nil {
-			duration = IntRef(int(*structured.Metadata.DurationSeconds * 1000))
+			duration = new(int(*structured.Metadata.DurationSeconds * 1000))
 		}
 		return success, duration
 	}
@@ -604,12 +604,12 @@ func codexToolOutcome(raw json.RawMessage) (*bool, *int) {
 	var duration *int
 	if m := codexExitCodePattern.FindStringSubmatch(text); m != nil {
 		if code, err := strconv.Atoi(m[1]); err == nil {
-			success = BoolRef(code == 0)
+			success = new(code == 0)
 		}
 	}
 	if m := codexWallTimePattern.FindStringSubmatch(text); m != nil {
 		if secs, err := strconv.ParseFloat(m[1], 64); err == nil {
-			duration = IntRef(int(secs * 1000))
+			duration = new(int(secs * 1000))
 		}
 	}
 	return success, duration

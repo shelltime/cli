@@ -187,16 +187,14 @@ func TestReadConfigFile_ConcurrentSkipCacheReads(t *testing.T) {
 	cs := NewConfigService(dir)
 
 	var wg sync.WaitGroup
-	for i := 0; i < 8; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for j := 0; j < 20; j++ {
+	for range 8 {
+		wg.Go(func() {
+			for range 20 {
 				cfg, err := cs.ReadConfigFile(context.Background(), WithSkipCache())
 				assert.NoError(t, err)
 				assert.Equal(t, "tok", cfg.Token)
 			}
-		}()
+		})
 	}
 	wg.Wait()
 }

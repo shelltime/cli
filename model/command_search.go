@@ -74,7 +74,7 @@ func FetchCommandsFromServer(ctx context.Context, endpoint Endpoint, filter *Sea
 		}
 	}`
 
-	variables := map[string]interface{}{
+	variables := map[string]any{
 		"pagination": pagination,
 		"filter":     filter,
 	}

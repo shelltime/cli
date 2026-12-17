@@ -71,10 +71,10 @@ func TestCCPullRequest_SendsToDaemon(t *testing.T) {
 	select {
 	case msg := <-got:
 		assert.Equal(t, daemon.SocketMessageTypeSessionPullRequests, msg.Type)
-		payload, ok := msg.Payload.(map[string]interface{})
+		payload, ok := msg.Payload.(map[string]any)
 		require.True(t, ok)
 		assert.Equal(t, "sess-1", payload["sessionId"])
-		assert.Equal(t, []interface{}{"https://github.com/o/r/pull/1", "https://github.com/o/r2/pull/2"}, payload["urls"])
+		assert.Equal(t, []any{"https://github.com/o/r/pull/1", "https://github.com/o/r2/pull/2"}, payload["urls"])
 	case <-time.After(time.Second):
 		t.Fatal("daemon did not receive the pull requests")
 	}

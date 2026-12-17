@@ -22,7 +22,7 @@ func GetOpenTokenPublicKey(ctx context.Context, endpoint Endpoint, tokenID int) 
 	path := fmt.Sprintf("/api/v1/opentoken/publickey?tid=%d", tokenID)
 
 	var response OpenTokenPublicKeyResponse
-	err := SendHTTPRequestJSON(HTTPRequestOptions[interface{}, OpenTokenPublicKeyResponse]{
+	err := SendHTTPRequestJSON(HTTPRequestOptions[any, OpenTokenPublicKeyResponse]{
 		Context:  ctx,
 		Endpoint: endpoint,
 		Method:   http.MethodGet,

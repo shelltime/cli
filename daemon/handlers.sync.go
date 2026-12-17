@@ -17,7 +17,7 @@ import (
 	"github.com/malamtime/cli/model"
 )
 
-func handlePubSubSync(ctx context.Context, socketMsgPayload interface{}) error {
+func handlePubSubSync(ctx context.Context, socketMsgPayload any) error {
 	// Check circuit breaker first
 	if syncCircuitBreaker != nil && syncCircuitBreaker.IsOpen() {
 		slog.Error("Circuit breaker is open, saving sync data locally for later retry")
@@ -75,8 +75,7 @@ func isRetryableSyncError(err error) bool {
 		return slices.ContainsFunc(joined.Unwrap(), isRetryableSyncError)
 	}
 
-	var statusErr *model.HTTPStatusError
-	if errors.As(err, &statusErr) {
+	if statusErr, ok := errors.AsType[*model.HTTPStatusError](err); ok {
 		switch statusErr.StatusCode {
 		case http.StatusTooManyRequests, http.StatusRequestTimeout,
 			http.StatusUnauthorized, http.StatusPaymentRequired, http.StatusForbidden:

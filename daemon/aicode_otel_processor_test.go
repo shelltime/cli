@@ -250,14 +250,14 @@ func TestOptInt(t *testing.T) {
 		value    *commonv1.AnyValue
 		expected *int
 	}{
-		{"int", intVal(42), model.IntRef(42)},
-		{"int zero is kept", intVal(0), model.IntRef(0)},
-		{"integral double", dblVal(1200), model.IntRef(1200)},
-		{"fractional double rounds", dblVal(12.6), model.IntRef(13)},
-		{"numeric string", strVal("123"), model.IntRef(123)},
-		{"string zero is kept", strVal("0"), model.IntRef(0)},
-		{"padded string", strVal(" 7 "), model.IntRef(7)},
-		{"float string", strVal("250.0"), model.IntRef(250)},
+		{"int", intVal(42), new(42)},
+		{"int zero is kept", intVal(0), new(0)},
+		{"integral double", dblVal(1200), new(1200)},
+		{"fractional double rounds", dblVal(12.6), new(13)},
+		{"numeric string", strVal("123"), new(123)},
+		{"string zero is kept", strVal("0"), new(0)},
+		{"padded string", strVal(" 7 "), new(7)},
+		{"float string", strVal("250.0"), new(250)},
 		{"invalid string", strVal("not-a-number"), nil},
 		{"empty string", strVal(""), nil},
 		{"bool", boolVal(true), nil},
@@ -282,11 +282,11 @@ func TestOptBool(t *testing.T) {
 		value    *commonv1.AnyValue
 		expected *bool
 	}{
-		{"bool true", boolVal(true), model.BoolRef(true)},
-		{"bool false is kept", boolVal(false), model.BoolRef(false)},
-		{"string true", strVal("true"), model.BoolRef(true)},
-		{"string false is kept", strVal("false"), model.BoolRef(false)},
-		{"string TRUE", strVal("TRUE"), model.BoolRef(true)},
+		{"bool true", boolVal(true), new(true)},
+		{"bool false is kept", boolVal(false), new(false)},
+		{"string true", strVal("true"), new(true)},
+		{"string false is kept", strVal("false"), new(false)},
+		{"string TRUE", strVal("TRUE"), new(true)},
 		{"invalid string", strVal("maybe"), nil},
 		{"int", intVal(1), nil},
 		{"nil", nil, nil},
@@ -305,11 +305,11 @@ func TestOptFloat(t *testing.T) {
 		value    *commonv1.AnyValue
 		expected *float64
 	}{
-		{"double", dblVal(3.14), model.Float64Ref(3.14)},
+		{"double", dblVal(3.14), new(3.14)},
 		{"double zero is kept", dblVal(0), model.Float64Ref(0)},
 		{"int", intVal(1), model.Float64Ref(1)},
 		{"int zero is kept", intVal(0), model.Float64Ref(0)},
-		{"string", strVal("2.71"), model.Float64Ref(2.71)},
+		{"string", strVal("2.71"), new(2.71)},
 		{"invalid string", strVal("not-a-float"), nil},
 		{"infinite", dblVal(math.Inf(1)), nil},
 		{"bool", boolVal(true), nil},

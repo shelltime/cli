@@ -14,7 +14,7 @@ import (
 )
 
 // readJSONBody decodes the request body into v, failing the test on error.
-func readJSONBody(t *testing.T, r *http.Request, v interface{}) {
+func readJSONBody(t *testing.T, r *http.Request, v any) {
 	t.Helper()
 	require.NoError(t, json.NewDecoder(r.Body).Decode(v))
 }
@@ -278,8 +278,7 @@ func TestSendLocalDataToServer_ReportsEveryEndpointFailureInOrder(t *testing.T) 
 			errs = joined.Unwrap()
 		}
 		for _, e := range errs {
-			var statusErr *HTTPStatusError
-			if errors.As(e, &statusErr) {
+			if statusErr, ok := errors.AsType[*HTTPStatusError](e); ok {
 				all = append(all, statusErr.StatusCode)
 			}
 		}

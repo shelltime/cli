@@ -40,8 +40,7 @@ func TestCleanupTimerService_StartStop(t *testing.T) {
 
 	service := NewCleanupTimerService(config)
 
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 
 	err := service.Start(ctx)
 	if err != nil {

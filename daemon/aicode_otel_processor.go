@@ -161,7 +161,7 @@ func (p *AICodeOtelProcessor) fillCloudSessionID(attrs map[string]any, source st
 }
 
 // writeDebugFile appends JSON-formatted data to a debug file
-func (p *AICodeOtelProcessor) writeDebugFile(filename string, data interface{}) {
+func (p *AICodeOtelProcessor) writeDebugFile(filename string, data any) {
 	debugDir := filepath.Join(os.TempDir(), "shelltime")
 	if err := os.MkdirAll(debugDir, 0755); err != nil {
 		slog.Error("AICodeOtel: Failed to create debug directory", "error", err)
@@ -819,7 +819,7 @@ func (f *eventFallbacks) apply(event *model.AICodeOtelEvent, res *model.AICodeOt
 		event.ReasoningEffort = effort
 	}
 	if event.CostUSD == nil && f.costMicros != nil {
-		event.CostUSD = model.Float64Ref(*f.costMicros / 1e6)
+		event.CostUSD = new(*f.costMicros / 1e6)
 	}
 	event.Error = firstNonEmpty(f.err, f.errMessage, f.errType)
 	if event.Prompt == "" {
@@ -976,7 +976,7 @@ func applyEventAttribute(event *model.AICodeOtelEvent, f *eventFallbacks, key st
 	case "tool_parameters":
 		// Claude sends a JSON object encoded as a string.
 		raw := anyString(value)
-		var params map[string]interface{}
+		var params map[string]any
 		if err := json.Unmarshal([]byte(raw), &params); err == nil && params != nil {
 			event.ToolParameters = params
 		} else {
@@ -989,7 +989,7 @@ func applyEventAttribute(event *model.AICodeOtelEvent, f *eventFallbacks, key st
 		f.argumentsInput = model.CapAICodeText(anyJSONString(value), model.AICodeOtelMaxTextBytes)
 	case "tool_arguments", "toolArguments":
 		raw := anyJSONString(value)
-		var args map[string]interface{}
+		var args map[string]any
 		if err := json.Unmarshal([]byte(raw), &args); err == nil && args != nil {
 			event.ToolArguments = args
 		} else if raw != "" {
@@ -1284,14 +1284,14 @@ func floatToInt64(f float64) (int64, bool) {
 
 func optInt(v *commonv1.AnyValue) *int {
 	if n, ok := optInt64(v); ok {
-		return model.IntRef(int(n))
+		return new(int(n))
 	}
 	return nil
 }
 
 func optInt64Ref(v *commonv1.AnyValue) *int64 {
 	if n, ok := optInt64(v); ok {
-		return model.Int64Ref(n)
+		return new(n)
 	}
 	return nil
 }
@@ -1316,20 +1316,20 @@ func optFloat(v *commonv1.AnyValue) *float64 {
 	if math.IsNaN(f) || math.IsInf(f, 0) {
 		return nil
 	}
-	return model.Float64Ref(f)
+	return new(f)
 }
 
 // optBool reads a flag from a bool or the strings "true"/"false".
 func optBool(v *commonv1.AnyValue) *bool {
 	switch x := v.GetValue().(type) {
 	case *commonv1.AnyValue_BoolValue:
-		return model.BoolRef(x.BoolValue)
+		return new(x.BoolValue)
 	case *commonv1.AnyValue_StringValue:
 		switch strings.ToLower(strings.TrimSpace(x.StringValue)) {
 		case "true":
-			return model.BoolRef(true)
+			return new(true)
 		case "false":
-			return model.BoolRef(false)
+			return new(false)
 		}
 	}
 	return nil

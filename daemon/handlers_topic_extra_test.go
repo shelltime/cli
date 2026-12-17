@@ -33,7 +33,7 @@ func runTopicProcessor(t *testing.T, msgs []*message.Message) {
 	close(ch)
 }
 
-func socketMsgBytes(t *testing.T, typ SocketMessageType, payload interface{}) []byte {
+func socketMsgBytes(t *testing.T, typ SocketMessageType, payload any) []byte {
 	t.Helper()
 	b, err := json.Marshal(SocketMessage{Type: typ, Payload: payload})
 	require.NoError(t, err)

@@ -27,7 +27,7 @@ func ReadSysStat() SysStat {
 // PRETTY_NAME, or NAME plus VERSION_ID.
 func parseOSRelease(content string) string {
 	values := map[string]string{}
-	for _, line := range strings.Split(content, "\n") {
+	for line := range strings.SplitSeq(content, "\n") {
 		key, value, ok := strings.Cut(strings.TrimSpace(line), "=")
 		if !ok || strings.HasPrefix(key, "#") {
 			continue

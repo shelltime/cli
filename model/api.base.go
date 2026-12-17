@@ -123,9 +123,9 @@ type GraphQLResponse[T any] struct {
 
 // GraphQLError represents a GraphQL error
 type GraphQLError struct {
-	Message    string                 `json:"message"`
-	Extensions map[string]interface{} `json:"extensions,omitempty"`
-	Path       []interface{}          `json:"path,omitempty"`
+	Message    string         `json:"message"`
+	Extensions map[string]any `json:"extensions,omitempty"`
+	Path       []any          `json:"path,omitempty"`
 }
 
 // GraphQLRequestOptions contains options for GraphQL requests
@@ -133,7 +133,7 @@ type GraphQLRequestOptions[R any] struct {
 	Context   context.Context
 	Endpoint  Endpoint
 	Query     string
-	Variables map[string]interface{}
+	Variables map[string]any
 	Response  *R
 	Timeout   time.Duration // Optional, defaults to 30 seconds
 }
@@ -144,7 +144,7 @@ func SendGraphQLRequest[R any](opts GraphQLRequestOptions[R]) error {
 	defer span.End()
 
 	// Build GraphQL payload
-	payload := map[string]interface{}{
+	payload := map[string]any{
 		"query": opts.Query,
 	}
 	if opts.Variables != nil {
@@ -161,7 +161,7 @@ func SendGraphQLRequest[R any](opts GraphQLRequestOptions[R]) error {
 	}
 
 	// Use the new JSON HTTP request function
-	err := SendHTTPRequestJSON(HTTPRequestOptions[map[string]interface{}, R]{
+	err := SendHTTPRequestJSON(HTTPRequestOptions[map[string]any, R]{
 		Context:  ctx,
 		Endpoint: opts.Endpoint,
 		Method:   http.MethodPost,

@@ -1,5 +1,7 @@
 package model
 
+import "slices"
+
 import "unicode/utf8"
 
 // AICodeOtelRequest is the main request to POST /api/v1/cc/otel
@@ -66,27 +68,27 @@ type AICodeOtelEvent struct {
 	TimestampMs    int64  `json:"timestampMs,omitempty"`    // unix milliseconds
 	EventTimestamp string `json:"eventTimestamp,omitempty"` // ISO 8601 timestamp
 
-	Model               string                 `json:"model,omitempty"`
-	CostUSD             *float64               `json:"costUsd,omitempty"`
-	DurationMs          *int                   `json:"durationMs,omitempty"`
-	InputTokens         *int                   `json:"inputTokens,omitempty"`
-	OutputTokens        *int                   `json:"outputTokens,omitempty"`
-	CacheReadTokens     *int                   `json:"cacheReadTokens,omitempty"`
-	CacheCreationTokens *int                   `json:"cacheCreationTokens,omitempty"`
-	ReasoningTokens     *int                   `json:"reasoningTokens,omitempty"` // Codex: reasoning output tokens
-	ToolName            string                 `json:"toolName,omitempty"`
-	Success             *bool                  `json:"success,omitempty"`
-	Decision            string                 `json:"decision,omitempty"`
-	Source              string                 `json:"source,omitempty"`
-	Error               string                 `json:"error,omitempty"`
-	PromptLength        *int                   `json:"promptLength,omitempty"`
-	Prompt              string                 `json:"prompt,omitempty"`
-	PromptEncrypted     bool                   `json:"promptEncrypted,omitempty"` // Whether prompt is encrypted
-	ToolParameters      map[string]interface{} `json:"toolParameters,omitempty"`
-	StatusCode          *int                   `json:"statusCode,omitempty"`
-	Attempt             *int                   `json:"attempt,omitempty"`
-	Language            string                 `json:"language,omitempty"`
-	Provider            string                 `json:"provider,omitempty"` // Codex: provider (e.g., "openai")
+	Model               string         `json:"model,omitempty"`
+	CostUSD             *float64       `json:"costUsd,omitempty"`
+	DurationMs          *int           `json:"durationMs,omitempty"`
+	InputTokens         *int           `json:"inputTokens,omitempty"`
+	OutputTokens        *int           `json:"outputTokens,omitempty"`
+	CacheReadTokens     *int           `json:"cacheReadTokens,omitempty"`
+	CacheCreationTokens *int           `json:"cacheCreationTokens,omitempty"`
+	ReasoningTokens     *int           `json:"reasoningTokens,omitempty"` // Codex: reasoning output tokens
+	ToolName            string         `json:"toolName,omitempty"`
+	Success             *bool          `json:"success,omitempty"`
+	Decision            string         `json:"decision,omitempty"`
+	Source              string         `json:"source,omitempty"`
+	Error               string         `json:"error,omitempty"`
+	PromptLength        *int           `json:"promptLength,omitempty"`
+	Prompt              string         `json:"prompt,omitempty"`
+	PromptEncrypted     bool           `json:"promptEncrypted,omitempty"` // Whether prompt is encrypted
+	ToolParameters      map[string]any `json:"toolParameters,omitempty"`
+	StatusCode          *int           `json:"statusCode,omitempty"`
+	Attempt             *int           `json:"attempt,omitempty"`
+	Language            string         `json:"language,omitempty"`
+	Provider            string         `json:"provider,omitempty"` // Codex: provider (e.g., "openai")
 
 	// Correlation and request details (payload v2)
 	PromptID       string `json:"promptId,omitempty"`    // Claude prompt.id
@@ -124,8 +126,8 @@ type AICodeOtelEvent struct {
 	AutoCompactTokenLimit *int     `json:"autoCompactTokenLimit,omitempty"`
 
 	// Codex-specific fields for tool_result
-	ToolArguments map[string]interface{} `json:"toolArguments,omitempty"` // legacy tool_arguments JSON object
-	ToolOutput    string                 `json:"toolOutput,omitempty"`
+	ToolArguments map[string]any `json:"toolArguments,omitempty"` // legacy tool_arguments JSON object
+	ToolOutput    string         `json:"toolOutput,omitempty"`
 
 	// Embedded resource attributes (previously in session)
 	SessionID       string `json:"sessionId,omitempty"`
@@ -267,12 +269,7 @@ var AICodeOtelDroppedEvents = []string{
 
 // IsDroppedAICodeOtelEvent reports whether an event name (prefix already stripped) is dropped.
 func IsDroppedAICodeOtelEvent(name string) bool {
-	for _, dropped := range AICodeOtelDroppedEvents {
-		if name == dropped {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(AICodeOtelDroppedEvents, name)
 }
 
 // OTEL source identifiers
@@ -331,16 +328,24 @@ const (
 )
 
 // IntRef returns a pointer to v.
-func IntRef(v int) *int { return &v }
+//
+//go:fix inline
+func IntRef(v int) *int { return new(v) }
 
 // Int64Ref returns a pointer to v.
-func Int64Ref(v int64) *int64 { return &v }
+//
+//go:fix inline
+func Int64Ref(v int64) *int64 { return new(v) }
 
 // Float64Ref returns a pointer to v.
-func Float64Ref(v float64) *float64 { return &v }
+//
+//go:fix inline
+func Float64Ref(v float64) *float64 { return new(v) }
 
 // BoolRef returns a pointer to v.
-func BoolRef(v bool) *bool { return &v }
+//
+//go:fix inline
+func BoolRef(v bool) *bool { return new(v) }
 
 // CapAICodeText truncates s to at most maxBytes without splitting a UTF-8 character.
 func CapAICodeText(s string, maxBytes int) string {

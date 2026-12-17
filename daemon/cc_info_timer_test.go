@@ -29,11 +29,11 @@ func (s *CCInfoTimerTestSuite) SetupSuite() {
 	// Setup mock GraphQL server
 	s.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/api/v2/graphql" {
-			response := map[string]interface{}{
-				"data": map[string]interface{}{
-					"fetchUser": map[string]interface{}{
-						"aiCodeOtel": map[string]interface{}{
-							"analytics": map[string]interface{}{
+			response := map[string]any{
+				"data": map[string]any{
+					"fetchUser": map[string]any{
+						"aiCodeOtel": map[string]any{
+							"analytics": map[string]any{
 								"totalCostUsd":        5.42,
 								"totalSessionSeconds": 1800,
 							},
@@ -430,12 +430,10 @@ func (s *CCInfoTimerTestSuite) TestConcurrentGetCachedCost() {
 	var wg sync.WaitGroup
 	numGoroutines := 100
 
-	for i := 0; i < numGoroutines; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+	for range numGoroutines {
+		wg.Go(func() {
 			service.GetCachedCost(CCInfoTimeRangeToday)
-		}()
+		})
 	}
 
 	// Should complete without race conditions
@@ -453,12 +451,10 @@ func (s *CCInfoTimerTestSuite) TestConcurrentNotifyActivity() {
 	var wg sync.WaitGroup
 	numGoroutines := 100
 
-	for i := 0; i < numGoroutines; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+	for range numGoroutines {
+		wg.Go(func() {
 			service.NotifyActivity()
-		}()
+		})
 	}
 
 	// Should complete without race conditions
@@ -589,7 +585,7 @@ func (s *CCInfoTimerTestSuite) TestConcurrentGetCachedGitInfo_DifferentDirs() {
 	var wg sync.WaitGroup
 	numGoroutines := 100
 
-	for i := 0; i < numGoroutines; i++ {
+	for i := range numGoroutines {
 		wg.Add(1)
 		go func(idx int) {
 			defer wg.Done()

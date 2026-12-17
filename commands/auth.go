@@ -220,8 +220,7 @@ func ApplyTokenByAppApproval(_ctx context.Context, config model.ShellTimeConfig,
 	svc := newAppApprovalService(config)
 	ticket, err := svc.Request(ctx, email)
 	if err != nil {
-		var apiErr *model.AppApprovalError
-		if errors.As(err, &apiErr) {
+		if apiErr, ok := errors.AsType[*model.AppApprovalError](err); ok {
 			color.Red.Println(" ❌ " + apiErr.Message)
 			if apiErr.StatusCode == http.StatusNotFound {
 				color.Yellow.Println("Run `shelltime auth` without --email to sign in with your browser instead.")

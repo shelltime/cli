@@ -100,7 +100,7 @@ func run() int {
 	}
 	app.Suggest = true
 	app.HideVersion = false
-	app.Metadata = map[string]interface{}{
+	app.Metadata = map[string]any{
 		"version": version,
 	}
 

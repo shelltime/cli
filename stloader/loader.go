@@ -233,10 +233,7 @@ func (l *Loader) animate() {
 	// Calculate how many ticks before updating the spinner symbol
 	spinThreshold := 1
 	if l.config.EnableShining && l.config.ShineInterval > 0 {
-		spinThreshold = int(l.config.SpinInterval / l.config.ShineInterval)
-		if spinThreshold < 1 {
-			spinThreshold = 1
-		}
+		spinThreshold = max(int(l.config.SpinInterval/l.config.ShineInterval), 1)
 	}
 
 	spinCounter := 0

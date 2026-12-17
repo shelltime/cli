@@ -123,10 +123,10 @@ func TestImportAliases_NoConfigFilesPresent(t *testing.T) {
 func TestImportAliases_SendsZshAliasesToServer(t *testing.T) {
 	mc := setupAliasTest(t)
 
-	var calls int32
+	var calls atomic.Int32
 	var lastPath string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		atomic.AddInt32(&calls, 1)
+		calls.Add(1)
 		lastPath = r.URL.Path
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"success":true,"count":2}`))
@@ -148,16 +148,16 @@ func TestImportAliases_SendsZshAliasesToServer(t *testing.T) {
 		"--fish-config", filepath.Join(dir, "missing-fish"),
 	})
 	require.NoError(t, err)
-	assert.Equal(t, int32(1), atomic.LoadInt32(&calls), "exactly one import call for zsh")
+	assert.Equal(t, int32(1), calls.Load(), "exactly one import call for zsh")
 	assert.Equal(t, "/api/v1/import-alias", lastPath)
 }
 
 func TestImportAliases_EmptyAliasFileSkipsServer(t *testing.T) {
 	mc := setupAliasTest(t)
 
-	var calls int32
+	var calls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		atomic.AddInt32(&calls, 1)
+		calls.Add(1)
 		_, _ = w.Write([]byte(`{"success":true,"count":0}`))
 	}))
 	t.Cleanup(server.Close)
@@ -179,7 +179,7 @@ func TestImportAliases_EmptyAliasFileSkipsServer(t *testing.T) {
 	})
 	require.NoError(t, err)
 	// SendAliasesToServer returns early when there are no aliases, so no HTTP call.
-	assert.Equal(t, int32(0), atomic.LoadInt32(&calls), "no server call when alias list is empty")
+	assert.Equal(t, int32(0), calls.Load(), "no server call when alias list is empty")
 }
 
 func TestImportAliases_ServerErrorPropagates(t *testing.T) {

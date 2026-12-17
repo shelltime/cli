@@ -62,7 +62,7 @@ func (s *trackTestSuite) TestMultipTrackWithPre() {
 
 	sessionID := time.Now().Unix()
 
-	for i := 0; i < times; i++ {
+	for i := range times {
 		command := []string{
 			"mtt",
 			"track",
@@ -195,7 +195,7 @@ func (s *trackTestSuite) TestTrackWithSendData() {
 	assert.Nil(s.T(), err)
 	time.Sleep(time.Millisecond * 300)
 
-	for i := 0; i < times; i++ {
+	for i := range times {
 		command := []string{
 			"mtt2",
 			"track",
@@ -258,7 +258,7 @@ func (s *trackTestSuite) TestTrackWithSendData() {
 	assert.Nil(s.T(), err)
 
 	var cursorValues []time.Time
-	for _, line := range strings.Split(string(cursorContent), "\n") {
+	for line := range strings.SplitSeq(string(cursorContent), "\n") {
 		if line != "" {
 			nanoTime, err := strconv.ParseInt(line, 10, 64)
 			assert.Nil(s.T(), err)

@@ -173,7 +173,7 @@ func GetLastCursor(ctx context.Context) (cursorTime time.Time, noCursorExist boo
 func parseLastCursor(fileContent []byte) (cursorTime time.Time, found bool, err error) {
 	var lastLine string
 	latest := int64(math.MinInt64)
-	for _, row := range bytes.Split(fileContent, []byte("\n")) {
+	for row := range bytes.SplitSeq(fileContent, []byte("\n")) {
 		line := string(row)
 		if line == "" {
 			continue

@@ -179,7 +179,7 @@ func loggedTracks(t *testing.T, logPath string) [][]string {
 	}
 	require.NoError(t, err)
 	var tracks [][]string
-	for _, line := range strings.Split(string(data), "\n") {
+	for line := range strings.SplitSeq(string(data), "\n") {
 		args := strings.Split(strings.TrimSuffix(line, "\t"), "\t")
 		if len(args) > 0 && args[0] == "track" {
 			tracks = append(tracks, args)

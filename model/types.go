@@ -17,7 +17,7 @@ type AIAgentConfig struct {
 }
 
 type AIConfig struct {
-	Agent    AIAgentConfig `toml:"agent,omitempty" yaml:"agent,omitempty" json:"agent,omitempty"`
+	Agent    AIAgentConfig `toml:"agent,omitempty" yaml:"agent,omitempty" json:"agent"`
 	ShowTips *bool         `toml:"showTips" yaml:"showTips" json:"showTips"`
 	// ShareContext controls whether `shelltime q` sends context alongside the
 	// prompt: working directory, hostname, git state, project tooling,

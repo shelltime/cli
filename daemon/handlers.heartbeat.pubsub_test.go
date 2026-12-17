@@ -207,7 +207,7 @@ func TestHandlePubSubHeartbeat_UnmarshalError(t *testing.T) {
 
 	// A payload that marshals fine but cannot unmarshal into HeartbeatPayload:
 	// Heartbeats is []HeartbeatData, supply a string for it.
-	bad := map[string]interface{}{"heartbeats": "not-an-array"}
+	bad := map[string]any{"heartbeats": "not-an-array"}
 	err := handlePubSubHeartbeat(context.Background(), bad)
 	assert.Error(t, err)
 }

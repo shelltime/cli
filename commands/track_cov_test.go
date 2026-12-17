@@ -100,9 +100,9 @@ func TestX3CommandTrack_PrePersistsLocally(t *testing.T) {
 func TestX3CommandTrack_PostSavesAndSyncs(t *testing.T) {
 	_, mc := x3SetupTrack(t)
 
-	var calls int32
+	var calls atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		atomic.AddInt32(&calls, 1)
+		calls.Add(1)
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	t.Cleanup(srv.Close)
@@ -120,7 +120,7 @@ func TestX3CommandTrack_PostSavesAndSyncs(t *testing.T) {
 	require.NoError(t, app.Run([]string{"t", "track", "--phase", "pre", "--shell", "bash", "--command", "ls -la", "--id", "99"}))
 	require.NoError(t, app.Run([]string{"t", "track", "--phase", "post", "--shell", "bash", "--command", "ls -la", "--id", "99", "--result", "0"}))
 
-	assert.GreaterOrEqual(t, atomic.LoadInt32(&calls), int32(1), "post phase should sync the batch over HTTP")
+	assert.GreaterOrEqual(t, calls.Load(), int32(1), "post phase should sync the batch over HTTP")
 }
 
 // TestX3CommandTrack_StaleSocketFallsBackToLocalSave covers a socket path that
@@ -185,9 +185,9 @@ func TestX3TrySyncLocalToServer_NotEnoughToFlush(t *testing.T) {
 	store := model.NewFileStore()
 	require.NoError(t, store.SetCursor(context.Background(), time.Now().Add(-2*time.Hour)))
 
-	var calls int32
+	var calls atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		atomic.AddInt32(&calls, 1)
+		calls.Add(1)
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	t.Cleanup(srv.Close)
@@ -202,7 +202,7 @@ func TestX3TrySyncLocalToServer_NotEnoughToFlush(t *testing.T) {
 		FlushInterval: 300,
 	}
 	require.NoError(t, trySyncLocalToServer(context.Background(), cfg, syncOptions{}))
-	assert.Equal(t, int32(0), atomic.LoadInt32(&calls), "should not flush below threshold")
+	assert.Equal(t, int32(0), calls.Load(), "should not flush below threshold")
 }
 
 // TestX3TrySyncLocalToServer_FlushIntervalPassed: below FlushCount, a command that has
@@ -216,9 +216,9 @@ func TestX3TrySyncLocalToServer_FlushIntervalPassed(t *testing.T) {
 	store := model.NewFileStore()
 	require.NoError(t, store.SetCursor(context.Background(), time.Now().Add(-2*time.Hour)))
 
-	var calls int32
+	var calls atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		atomic.AddInt32(&calls, 1)
+		calls.Add(1)
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	t.Cleanup(srv.Close)
@@ -230,7 +230,7 @@ func TestX3TrySyncLocalToServer_FlushIntervalPassed(t *testing.T) {
 		FlushCount:  100,
 	}
 	require.NoError(t, trySyncLocalToServer(context.Background(), cfg, syncOptions{}))
-	assert.Equal(t, int32(1), atomic.LoadInt32(&calls), "a command past the flush interval is synced")
+	assert.Equal(t, int32(1), calls.Load(), "a command past the flush interval is synced")
 }
 
 // TestX3TrySyncLocalToServer_DryRunSkipsCursor covers the dry-run branch: data is
@@ -241,9 +241,9 @@ func TestX3TrySyncLocalToServer_DryRunSkipsCursor(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	x3SeedPair(t)
 
-	var calls int32
+	var calls atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		atomic.AddInt32(&calls, 1)
+		calls.Add(1)
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	t.Cleanup(srv.Close)
@@ -255,7 +255,7 @@ func TestX3TrySyncLocalToServer_DryRunSkipsCursor(t *testing.T) {
 		FlushCount:  1,
 	}
 	require.NoError(t, trySyncLocalToServer(context.Background(), cfg, syncOptions{isDryRun: true, isForceSync: true}))
-	assert.Equal(t, int32(1), atomic.LoadInt32(&calls), "dry-run still sends the batch")
+	assert.Equal(t, int32(1), calls.Load(), "dry-run still sends the batch")
 
 	// No cursor file should have been written by the dry-run.
 	_, statErr := os.Stat(model.GetCursorFilePath())

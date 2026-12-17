@@ -44,10 +44,10 @@ func GetOSAndVersion() (*SysInfo, error) {
 		lines := strings.Split(string(out), "\n")
 		var distro, version string
 		for _, line := range lines {
-			if strings.HasPrefix(line, "Distributor ID:") {
-				distro = strings.TrimSpace(strings.TrimPrefix(line, "Distributor ID:"))
-			} else if strings.HasPrefix(line, "Release:") {
-				version = strings.TrimSpace(strings.TrimPrefix(line, "Release:"))
+			if after, ok := strings.CutPrefix(line, "Distributor ID:"); ok {
+				distro = strings.TrimSpace(after)
+			} else if after, ok := strings.CutPrefix(line, "Release:"); ok {
+				version = strings.TrimSpace(after)
 			}
 		}
 

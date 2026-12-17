@@ -218,7 +218,7 @@ func TestAICodeOtelServer_AcceptsLargeExports(t *testing.T) {
 	conn := startTestOtelServer(t, backend.server.URL)
 
 	var records []*logsv1.LogRecord
-	for i := 0; i < 100; i++ {
+	for range 100 {
 		records = append(records, codexRecord("tool_result",
 			kv("call_id", strVal(strings.Repeat("c", 8))),
 			kv("output", strVal(strings.Repeat("o", 60<<10))),

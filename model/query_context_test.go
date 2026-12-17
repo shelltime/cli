@@ -180,7 +180,7 @@ func TestListDir(t *testing.T) {
 func TestListDirTruncates(t *testing.T) {
 	dir := t.TempDir()
 	files := map[string]string{}
-	for i := 0; i < queryDirMaxEntries+5; i++ {
+	for i := range queryDirMaxEntries + 5 {
 		files[fmt.Sprintf("f%02d", i)] = ""
 	}
 	writeFiles(t, dir, files)

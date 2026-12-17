@@ -286,8 +286,8 @@ func (s *CCInfoTimerService) fetchCCInfo(ctx context.Context, timeRange CCInfoTi
 	sinceUTC := since.UTC()
 	nowUTC := now.UTC()
 
-	variables := map[string]interface{}{
-		"filter": map[string]interface{}{
+	variables := map[string]any{
+		"filter": map[string]any{
 			"since":      sinceUTC.Format(time.RFC3339),
 			"until":      nowUTC.Format(time.RFC3339),
 			"clientType": "claude_code",
@@ -414,9 +414,7 @@ func (s *CCInfoTimerService) StartUsageSync() {
 		return
 	}
 
-	s.wg.Add(1)
-	go func() {
-		defer s.wg.Done()
+	s.wg.Go(func() {
 
 		ticker := time.NewTicker(s.usageSyncInterval)
 		defer ticker.Stop()
@@ -431,7 +429,7 @@ func (s *CCInfoTimerService) StartUsageSync() {
 				return
 			}
 		}
-	}()
+	})
 
 	slog.Info("Anthropic usage sync started",
 		slog.Duration("interval", s.usageSyncInterval),
@@ -516,10 +514,7 @@ func (s *CCInfoTimerService) fetchRateLimit(ctx context.Context) {
 			// bucket. Honor Retry-After when provided, otherwise use the default backoff.
 			slog.Warn("Failed to fetch Anthropic usage", slog.Any("err", err))
 			s.rateLimitCache.lastError = shortenAPIError(err)
-			backoff := apiErr.RetryAfter
-			if backoff < anthropicRateLimitBackoff {
-				backoff = anthropicRateLimitBackoff
-			}
+			backoff := max(apiErr.RetryAfter, anthropicRateLimitBackoff)
 			s.rateLimitCache.backoffUntil = time.Now().Add(backoff)
 		case errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusForbidden:
 			// 403 = token authenticated but lacks the usage scope (or org access). Expected for

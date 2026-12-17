@@ -11,7 +11,7 @@ import (
 	"github.com/malamtime/cli/model"
 )
 
-func handlePubSubHeartbeat(ctx context.Context, socketMsgPayload interface{}) error {
+func handlePubSubHeartbeat(ctx context.Context, socketMsgPayload any) error {
 	pb, err := json.Marshal(socketMsgPayload)
 	if err != nil {
 		slog.Error("Failed to marshal the heartbeat payload again for unmarshal", slog.Any("payload", socketMsgPayload))

@@ -180,7 +180,7 @@ func TestRedactVaultText(t *testing.T) {
 // as it is
 func TestRedactVaultJSON_DeeperThanItFollows(t *testing.T) {
 	deep := func(inner any, n int) any {
-		for i := 0; i < n; i++ {
+		for i := range n {
 			if i%2 == 0 {
 				inner = map[string]any{"k": inner}
 			} else {

@@ -185,7 +185,7 @@ func FetchChecksum(ctx context.Context, tag, archiveName string) (string, bool, 
 // parseChecksumLine finds the SHA256 for archiveName in goreleaser's checksums.txt
 // format: "<sha256>  <filename>".
 func parseChecksumLine(content, archiveName string) (string, bool, error) {
-	for _, line := range strings.Split(content, "\n") {
+	for line := range strings.SplitSeq(content, "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" {
 			continue

@@ -31,10 +31,8 @@ func NewCodexUsageSyncService(config model.ShellTimeConfig) *CodexUsageSyncServi
 // Start begins the periodic Codex usage sync job.
 func (s *CodexUsageSyncService) Start(ctx context.Context) error {
 	s.ticker = time.NewTicker(s.interval)
-	s.wg.Add(1)
 
-	go func() {
-		defer s.wg.Done()
+	s.wg.Go(func() {
 
 		s.sync()
 
@@ -48,7 +46,7 @@ func (s *CodexUsageSyncService) Start(ctx context.Context) error {
 				return
 			}
 		}
-	}()
+	})
 
 	slog.Info("Codex usage sync service started", slog.Duration("interval", s.interval))
 	return nil

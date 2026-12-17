@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -167,12 +168,7 @@ func hasUsageScope(scopes []string) bool {
 	if len(scopes) == 0 {
 		return true
 	}
-	for _, s := range scopes {
-		if s == anthropicUsageRequiredScope {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(scopes, anthropicUsageRequiredScope)
 }
 
 // fetchAnthropicUsage calls the Anthropic OAuth usage API and returns rate limit data.

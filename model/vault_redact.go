@@ -139,10 +139,8 @@ func vaultJSONHas(v any, words ...string) bool {
 				}
 			}
 		case []any:
-			for _, e := range x {
-				if walk(e) {
-					return true
-				}
+			if slices.ContainsFunc(x, walk) {
+				return true
 			}
 		case map[string]any:
 			for _, e := range x {

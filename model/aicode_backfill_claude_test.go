@@ -2,6 +2,7 @@ package model
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -43,9 +44,7 @@ func claudeUser(session, uuid, ts string, content any, extra obj) obj {
 		"cwd": "/tmp/proj", "version": "2.1.0",
 		"message": obj{"role": "user", "content": content},
 	}
-	for k, v := range extra {
-		l[k] = v
-	}
+	maps.Copy(l, extra)
 	return l
 }
 
@@ -55,9 +54,7 @@ func claudeAssistant(session, uuid, ts, msgID, reqID string, blocks []any, usage
 		"cwd": "/tmp/proj", "version": "2.1.0", "requestId": reqID,
 		"message": obj{"id": msgID, "model": "claude-sonnet-4-5", "role": "assistant", "content": blocks, "usage": usage},
 	}
-	for k, v := range extra {
-		l[k] = v
-	}
+	maps.Copy(l, extra)
 	return l
 }
 

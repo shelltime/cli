@@ -11,13 +11,13 @@ import (
 
 // DotfileItem represents a single dotfile to be sent to the server
 type DotfileItem struct {
-	App            string                 `json:"app"`
-	Path           string                 `json:"path"`
-	Content        string                 `json:"content"`
-	FileModifiedAt *time.Time             `json:"fileModifiedAt"`
-	FileType       string                 `json:"fileType"`
-	Metadata       map[string]interface{} `json:"metadata"`
-	Hostname       string                 `json:"hostname"`
+	App            string         `json:"app"`
+	Path           string         `json:"path"`
+	Content        string         `json:"content"`
+	FileModifiedAt *time.Time     `json:"fileModifiedAt"`
+	FileType       string         `json:"fileType"`
+	Metadata       map[string]any `json:"metadata"`
+	Hostname       string         `json:"hostname"`
 }
 
 type dotfilePushRequest struct {
@@ -25,17 +25,17 @@ type dotfilePushRequest struct {
 }
 
 type dotfileResponseItem struct {
-	ID          int                    `json:"id"`
-	App         string                 `json:"app"`
-	Path        string                 `json:"path"`
-	ContentHash string                 `json:"contentHash"`
-	Size        int64                  `json:"size"`
-	FileType    string                 `json:"fileType"`
-	Metadata    map[string]interface{} `json:"metadata,omitempty"`
-	CreatedAt   time.Time              `json:"createdAt"`
-	UpdatedAt   time.Time              `json:"updatedAt"`
-	Status      string                 `json:"status"` // "created", "existing", "error"
-	Error       string                 `json:"error,omitempty"`
+	ID          int            `json:"id"`
+	App         string         `json:"app"`
+	Path        string         `json:"path"`
+	ContentHash string         `json:"contentHash"`
+	Size        int64          `json:"size"`
+	FileType    string         `json:"fileType"`
+	Metadata    map[string]any `json:"metadata,omitempty"`
+	CreatedAt   time.Time      `json:"createdAt"`
+	UpdatedAt   time.Time      `json:"updatedAt"`
+	Status      string         `json:"status"` // "created", "existing", "error"
+	Error       string         `json:"error,omitempty"`
 }
 
 type dotfilePushResponse struct {
@@ -102,13 +102,13 @@ type DotfileFilter struct {
 }
 
 type DotfileRecord struct {
-	ID             int                    `json:"id"`
-	Content        string                 `json:"content"`
-	ContentHash    string                 `json:"contentHash"`
-	Size           int64                  `json:"size"`
-	FileModifiedAt *time.Time             `json:"fileModifiedAt"`
-	FileType       string                 `json:"fileType"`
-	Metadata       map[string]interface{} `json:"metadata"`
+	ID             int            `json:"id"`
+	Content        string         `json:"content"`
+	ContentHash    string         `json:"contentHash"`
+	Size           int64          `json:"size"`
+	FileModifiedAt *time.Time     `json:"fileModifiedAt"`
+	FileType       string         `json:"fileType"`
+	Metadata       map[string]any `json:"metadata"`
 	Host           struct {
 		ID       int    `json:"id"`
 		Hostname string `json:"hostname"`
@@ -174,7 +174,7 @@ func FetchDotfilesFromServer(ctx context.Context, endpoint Endpoint, filter *Dot
 		}
 	}`
 
-	variables := map[string]interface{}{}
+	variables := map[string]any{}
 	if filter != nil {
 		variables["filter"] = filter
 	}

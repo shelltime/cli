@@ -13,8 +13,8 @@ import (
 
 // graphQLRequestBody mirrors the JSON shape sent by SendGraphQLRequest.
 type graphQLRequestBody struct {
-	Query     string                 `json:"query"`
-	Variables map[string]interface{} `json:"variables"`
+	Query     string         `json:"query"`
+	Variables map[string]any `json:"variables"`
 }
 
 func TestFetchCurrentUserProfile(t *testing.T) {

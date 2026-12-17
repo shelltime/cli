@@ -48,8 +48,8 @@ func TestSendGraphQLRequest_SurfacesGraphQLErrors(t *testing.T) {
 	}))
 	defer server.Close()
 
-	var resp GraphQLResponse[map[string]interface{}]
-	err := SendGraphQLRequest(GraphQLRequestOptions[GraphQLResponse[map[string]interface{}]]{
+	var resp GraphQLResponse[map[string]any]
+	err := SendGraphQLRequest(GraphQLRequestOptions[GraphQLResponse[map[string]any]]{
 		Context:  context.Background(),
 		Endpoint: Endpoint{Token: "t", APIEndpoint: server.URL},
 		Query:    "query { x }",

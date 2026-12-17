@@ -70,9 +70,7 @@ func (s *AgentHookResyncService) currentConfig(ctx context.Context) model.ShellT
 // Start runs a pass now and then every AgentHookResyncInterval.
 func (s *AgentHookResyncService) Start(ctx context.Context) error {
 	s.ticker = time.NewTicker(AgentHookResyncInterval)
-	s.wg.Add(1)
-	go func() {
-		defer s.wg.Done()
+	s.wg.Go(func() {
 		s.resync(ctx)
 		for {
 			select {
@@ -84,7 +82,7 @@ func (s *AgentHookResyncService) Start(ctx context.Context) error {
 				return
 			}
 		}
-	}()
+	})
 	slog.Info("Agent hook resync service started", slog.Duration("interval", AgentHookResyncInterval))
 	return nil
 }

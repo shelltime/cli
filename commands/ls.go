@@ -82,7 +82,7 @@ func commandList(c *cli.Context) error {
 	return outputTable(commands)
 }
 
-func outputJSON(commands interface{}) error {
+func outputJSON(commands any) error {
 	jsonData, err := json.MarshalIndent(commands, "", "  ")
 	if err != nil {
 		return err

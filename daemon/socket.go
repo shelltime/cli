@@ -123,7 +123,7 @@ type StatusResponse struct {
 type SocketMessage struct {
 	Type SocketMessageType `json:"type"`
 	// if parse from buffer, it will be the map[any]any
-	Payload interface{} `json:"payload"`
+	Payload any `json:"payload"`
 }
 
 type SocketHandler struct {
@@ -361,7 +361,7 @@ func (p *SocketHandler) handleConnection(conn net.Conn) {
 	case SocketMessageTypeCCInfo:
 		p.handleCCInfo(conn, msg)
 	case SocketMessageTypeSessionProject:
-		if payload, ok := msg.Payload.(map[string]interface{}); ok {
+		if payload, ok := msg.Payload.(map[string]any); ok {
 			sessionID, _ := payload["sessionId"].(string)
 			projectPath, _ := payload["projectPath"].(string)
 			if sessionID != "" && projectPath != "" {
@@ -501,7 +501,7 @@ func (p *SocketHandler) handleCCInfo(conn net.Conn, msg SocketMessage) {
 	// Parse time range, working directory, and Claude Code version from payload
 	timeRange := CCInfoTimeRangeToday
 	var workingDir string
-	if payload, ok := msg.Payload.(map[string]interface{}); ok {
+	if payload, ok := msg.Payload.(map[string]any); ok {
 		if tr, ok := payload["timeRange"].(string); ok {
 			timeRange = CCInfoTimeRange(tr)
 		}

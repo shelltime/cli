@@ -164,11 +164,9 @@ func (g *GoChannel) sendMessage(topic string, message *message.Message, handled 
 		for i := range subscribers {
 			subscriber := subscribers[i]
 
-			wg.Add(1)
-			go func() {
+			wg.Go(func() {
 				subscriber.sendMessageToSubscriber(message, logFields)
-				wg.Done()
-			}()
+			})
 		}
 
 		wg.Wait()

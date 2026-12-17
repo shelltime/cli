@@ -58,7 +58,7 @@ func SuggestVaultName(name string) string {
 func ParseVaultTags(values ...string) []string {
 	tags := []string{}
 	for _, v := range values {
-		for _, tag := range strings.Split(v, ",") {
+		for tag := range strings.SplitSeq(v, ",") {
 			if tag = strings.TrimSpace(tag); tag != "" {
 				tags = append(tags, tag)
 			}

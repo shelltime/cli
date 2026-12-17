@@ -54,10 +54,8 @@ func NewCursorUsageSyncService(config model.ShellTimeConfig) *CursorUsageSyncSer
 // Start begins the periodic Cursor usage sync job.
 func (s *CursorUsageSyncService) Start(ctx context.Context) error {
 	s.ticker = time.NewTicker(s.interval)
-	s.wg.Add(1)
 
-	go func() {
-		defer s.wg.Done()
+	s.wg.Go(func() {
 
 		s.sync(ctx)
 
@@ -71,7 +69,7 @@ func (s *CursorUsageSyncService) Start(ctx context.Context) error {
 				return
 			}
 		}
-	}()
+	})
 
 	slog.Info("Cursor usage sync service started", slog.Duration("interval", s.interval))
 	return nil

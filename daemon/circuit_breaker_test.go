@@ -160,7 +160,7 @@ func TestSyncCircuitBreakerWrapper_MultipleFailures(t *testing.T) {
 	wrapper := NewSyncCircuitBreakerService(publisher)
 
 	// Record multiple failures
-	for i := 0; i < 10; i++ {
+	for range 10 {
 		wrapper.RecordFailure()
 	}
 
@@ -177,7 +177,7 @@ func TestSyncCircuitBreakerWrapper_ConcurrentAccess(t *testing.T) {
 	done := make(chan bool, 10)
 
 	// Concurrent failures
-	for i := 0; i < 5; i++ {
+	for range 5 {
 		go func() {
 			wrapper.RecordFailure()
 			done <- true
@@ -185,7 +185,7 @@ func TestSyncCircuitBreakerWrapper_ConcurrentAccess(t *testing.T) {
 	}
 
 	// Concurrent successes
-	for i := 0; i < 5; i++ {
+	for range 5 {
 		go func() {
 			wrapper.RecordSuccess()
 			done <- true
@@ -193,7 +193,7 @@ func TestSyncCircuitBreakerWrapper_ConcurrentAccess(t *testing.T) {
 	}
 
 	// Wait for all goroutines
-	for i := 0; i < 10; i++ {
+	for range 10 {
 		<-done
 	}
 }

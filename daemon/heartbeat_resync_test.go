@@ -28,8 +28,7 @@ func TestHeartbeatResyncService_StartStop(t *testing.T) {
 	config := model.ShellTimeConfig{}
 	service := NewHeartbeatResyncService(config)
 
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 
 	err := service.Start(ctx)
 	if err != nil {

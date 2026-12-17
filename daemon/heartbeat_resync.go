@@ -66,10 +66,8 @@ func (s *HeartbeatResyncService) currentConfig(ctx context.Context) model.ShellT
 // Start begins the periodic resync job
 func (s *HeartbeatResyncService) Start(ctx context.Context) error {
 	s.ticker = time.NewTicker(HeartbeatResyncInterval)
-	s.wg.Add(1)
 
-	go func() {
-		defer s.wg.Done()
+	s.wg.Go(func() {
 
 		// Run once at startup
 		s.resync(ctx)
@@ -84,7 +82,7 @@ func (s *HeartbeatResyncService) Start(ctx context.Context) error {
 				return
 			}
 		}
-	}()
+	})
 
 	slog.Info("Heartbeat resync service started", slog.Duration("interval", HeartbeatResyncInterval))
 	return nil

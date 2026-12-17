@@ -15,7 +15,7 @@ import (
 
 func testBackfillSession(id string, start time.Time, events int) *BackfillSession {
 	s := &BackfillSession{ID: id, ClientType: AICodeClientClaudeCode}
-	for i := 0; i < events; i++ {
+	for i := range events {
 		ts := start.Add(time.Duration(i) * time.Second)
 		s.Events = append(s.Events, newBackfillEvent(AICodeClientClaudeCode, AICodeEventApiRequest, fmt.Sprintf("%s-%d", id, i), id, ts))
 	}
@@ -61,7 +61,7 @@ func TestPackBackfillBatches(t *testing.T) {
 func TestPackBackfillBatchesRespectsCompletedCap(t *testing.T) {
 	base := time.Date(2026, 9, 1, 10, 0, 0, 0, time.UTC)
 	var sessions []*BackfillSession
-	for i := 0; i < 5; i++ {
+	for i := range 5 {
 		sessions = append(sessions, testBackfillSession(fmt.Sprintf("s%d", i), base.Add(time.Duration(i)*time.Minute), 1))
 	}
 
