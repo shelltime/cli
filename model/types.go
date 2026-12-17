@@ -17,7 +17,9 @@ type AIAgentConfig struct {
 }
 
 type AIConfig struct {
-	Agent    AIAgentConfig `toml:"agent,omitempty" yaml:"agent,omitempty" json:"agent"`
+	// json omitempty does nothing for encoding/json on a struct, but `shelltime schema`
+	// (invopop/jsonschema) reads it as optional: without it every ai: block needs agent:.
+	Agent    AIAgentConfig `toml:"agent,omitempty" yaml:"agent,omitempty" json:"agent,omitempty"`
 	ShowTips *bool         `toml:"showTips" yaml:"showTips" json:"showTips"`
 	// ShareContext controls whether `shelltime q` sends context alongside the
 	// prompt: working directory, hostname, git state, project tooling,

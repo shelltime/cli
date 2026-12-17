@@ -1,8 +1,9 @@
 package model
 
-import "slices"
-
-import "unicode/utf8"
+import (
+	"slices"
+	"unicode/utf8"
+)
 
 // AICodeOtelRequest is the main request to POST /api/v1/cc/otel
 // Flat structure without session - resource attributes are embedded in each metric/event
