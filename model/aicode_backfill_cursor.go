@@ -25,21 +25,6 @@ const (
 	cursorMaxResponseBytes = 32 << 20
 )
 
-type cursorUsageEventRaw struct {
-	Timestamp      any               `json:"timestamp"`
-	Model          string            `json:"model"`
-	ConversationID string            `json:"conversationId"`
-	TokenUsage     *cursorTokenUsage `json:"tokenUsage"`
-}
-
-type cursorTokenUsage struct {
-	InputTokens      *float64 `json:"inputTokens"`
-	OutputTokens     *float64 `json:"outputTokens"`
-	CacheReadTokens  *float64 `json:"cacheReadTokens"`
-	CacheWriteTokens *float64 `json:"cacheWriteTokens"`
-	TotalCents       *float64 `json:"totalCents"`
-}
-
 type cursorNormalizedRecord struct {
 	timestampMs         int64
 	model               string

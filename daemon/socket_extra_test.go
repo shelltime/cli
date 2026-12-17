@@ -16,9 +16,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-//go:fix inline
-func boolPtr(b bool) *bool { return new(b) }
-
 // startHandler starts a SocketHandler on a fresh temp socket and registers cleanup.
 func startHandler(t *testing.T, config *model.ShellTimeConfig) (*SocketHandler, string) {
 	t.Helper()

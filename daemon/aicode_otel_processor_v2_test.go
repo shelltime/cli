@@ -265,7 +265,7 @@ func TestParseLogRecord_ClaudeSpecEvents(t *testing.T) {
 			),
 			check: func(t *testing.T, ev *model.AICodeOtelEvent) {
 				assert.Equal(t, model.AICodeEventApiRequest, ev.EventType)
-				assert.Equal(t, model.Float64Ref(0), ev.CostUSD, "an int-encoded 0 is kept")
+				assert.Equal(t, new(float64(0)), ev.CostUSD, "an int-encoded 0 is kept")
 				assert.Equal(t, new(0), ev.InputTokens)
 				assert.Equal(t, new(350), ev.OutputTokens)
 				assert.Equal(t, new(12000), ev.CacheReadTokens)
@@ -284,7 +284,7 @@ func TestParseLogRecord_ClaudeSpecEvents(t *testing.T) {
 			name:   "api_request with int cost",
 			record: claudeRecord("api_request", kv("cost_usd", intVal(1)), kv("cost_usd_micros", intVal(1_000_000))),
 			check: func(t *testing.T, ev *model.AICodeOtelEvent) {
-				assert.Equal(t, model.Float64Ref(1), ev.CostUSD)
+				assert.Equal(t, new(float64(1)), ev.CostUSD)
 			},
 		},
 		{
@@ -388,7 +388,7 @@ func TestParseLogRecord_ClaudeSpecEvents(t *testing.T) {
 			assert.Equal(t, int64(1_791_446_400_123), ev.TimestampMs)
 			assert.Equal(t, "2026-10-08T08:00:00.123Z", ev.EventTimestamp)
 			assert.Equal(t, "6f1c1d6e-prompt", ev.PromptID)
-			assert.Equal(t, model.Int64Ref(41), ev.Sequence)
+			assert.Equal(t, new(int64(41)), ev.Sequence)
 			assert.Equal(t, "sess-claude", ev.SessionID)
 			assert.Equal(t, "acct-uuid", ev.UserAccountUUID, "user.account_uuid wins over user.account_id")
 			assert.Equal(t, "cli", ev.Entrypoint)

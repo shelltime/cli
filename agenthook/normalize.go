@@ -265,11 +265,6 @@ func parseNonNegIntBytes(raw []byte) (int, bool) {
 	return int(f), true
 }
 
-//go:fix inline
-func intPtr(v int) *int {
-	return new(v)
-}
-
 func (p payload) boolean(key string) (bool, bool) {
 	raw, ok := p[key]
 	if !ok {

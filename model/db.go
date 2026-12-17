@@ -47,7 +47,7 @@ func InitFolder(baseFolder string) {
 type preCommandTree map[string][]*Command
 
 func GetPreCommandsTree(ctx context.Context) (result preCommandTree, err error) {
-	ctx, span := modelTracer.Start(ctx, "db.getPreCmdsTree")
+	_, span := modelTracer.Start(ctx, "db.getPreCmdsTree")
 	defer span.End()
 	preFilePath := GetPreCommandFilePath()
 	preFileHandler, err := os.Open(preFilePath)
@@ -89,7 +89,7 @@ func GetPreCommandsTree(ctx context.Context) (result preCommandTree, err error) 
 }
 
 func GetPreCommands(ctx context.Context) ([]*Command, error) {
-	ctx, span := modelTracer.Start(ctx, "db.getPreCmds")
+	_, span := modelTracer.Start(ctx, "db.getPreCmds")
 	defer span.End()
 	preFilePath := GetPreCommandFilePath()
 	preFileHandler, err := os.Open(preFilePath)
@@ -129,7 +129,7 @@ func GetPreCommands(ctx context.Context) ([]*Command, error) {
 }
 
 func GetLastCursor(ctx context.Context) (cursorTime time.Time, noCursorExist bool, err error) {
-	ctx, span := modelTracer.Start(ctx, "db.getLastCursor")
+	_, span := modelTracer.Start(ctx, "db.getLastCursor")
 	defer span.End()
 	noCursorExist = false
 	cursorFilePath := GetCursorFilePath()
@@ -194,7 +194,7 @@ func parseLastCursor(fileContent []byte) (cursorTime time.Time, found bool, err 
 }
 
 func GetPostCommands(ctx context.Context) ([][]byte, int, error) {
-	ctx, span := modelTracer.Start(ctx, "db.getPostCmds")
+	_, span := modelTracer.Start(ctx, "db.getPostCmds")
 	defer span.End()
 	postFilePath := GetPostCommandFilePath()
 	postFileHandler, err := os.Open(postFilePath)

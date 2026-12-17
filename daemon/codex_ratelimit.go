@@ -11,13 +11,10 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/malamtime/cli/model"
 )
-
-const codexUsageCacheTTL = 10 * time.Minute
 
 const codexUsageEndpoint = "https://chatgpt.com/backend-api/wham/usage"
 
@@ -55,14 +52,6 @@ type CodexRateLimitWindow struct {
 	UsagePercentage       float64
 	ResetAt               int64 // Unix timestamp
 	WindowDurationMinutes int
-}
-
-type codexRateLimitCache struct {
-	mu            sync.RWMutex
-	usage         *CodexRateLimitData
-	fetchedAt     time.Time
-	lastAttemptAt time.Time
-	lastError     string // short error description for statusline display
 }
 
 // codexAuthData maps the relevant fields from ~/.codex/auth.json

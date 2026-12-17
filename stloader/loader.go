@@ -89,7 +89,7 @@ type Loader struct {
 // NewLoader creates a new Loader with the given configuration
 func NewLoader(cfg LoaderConfig) *Loader {
 	// Apply defaults for zero values
-	if cfg.Symbols == nil || len(cfg.Symbols) == 0 {
+	if len(cfg.Symbols) == 0 {
 		cfg.Symbols = DefaultSymbols
 	}
 	if cfg.SpinInterval == 0 {

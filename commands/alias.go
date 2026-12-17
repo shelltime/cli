@@ -127,14 +127,14 @@ func importAliases(c *cli.Context) error {
 }
 
 func parseZshAliases(ctx context.Context, zshConfigFile string) ([]string, error) {
-	ctx, span := commandTracer.Start(ctx, "parse-zsh-aliases")
+	_, span := commandTracer.Start(ctx, "parse-zsh-aliases")
 	defer span.End()
 
 	return parseAliasFile(zshConfigFile, parseZshAliasLine)
 }
 
 func parseFishAliases(ctx context.Context, fishConfigFile string) ([]string, error) {
-	ctx, span := commandTracer.Start(ctx, "parse-fish-aliases")
+	_, span := commandTracer.Start(ctx, "parse-fish-aliases")
 	defer span.End()
 
 	return parseAliasFile(fishConfigFile, parseFishAliasLine)

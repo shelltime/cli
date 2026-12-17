@@ -327,26 +327,6 @@ const (
 	AICodeLinesTypeRemoved = "removed"
 )
 
-// IntRef returns a pointer to v.
-//
-//go:fix inline
-func IntRef(v int) *int { return new(v) }
-
-// Int64Ref returns a pointer to v.
-//
-//go:fix inline
-func Int64Ref(v int64) *int64 { return new(v) }
-
-// Float64Ref returns a pointer to v.
-//
-//go:fix inline
-func Float64Ref(v float64) *float64 { return new(v) }
-
-// BoolRef returns a pointer to v.
-//
-//go:fix inline
-func BoolRef(v bool) *bool { return new(v) }
-
 // CapAICodeText truncates s to at most maxBytes without splitting a UTF-8 character.
 func CapAICodeText(s string, maxBytes int) string {
 	if len(s) <= maxBytes {

@@ -306,9 +306,9 @@ func TestOptFloat(t *testing.T) {
 		expected *float64
 	}{
 		{"double", dblVal(3.14), new(3.14)},
-		{"double zero is kept", dblVal(0), model.Float64Ref(0)},
-		{"int", intVal(1), model.Float64Ref(1)},
-		{"int zero is kept", intVal(0), model.Float64Ref(0)},
+		{"double zero is kept", dblVal(0), new(float64(0))},
+		{"int", intVal(1), new(float64(1))},
+		{"int zero is kept", intVal(0), new(float64(0))},
 		{"string", strVal("2.71"), new(2.71)},
 		{"invalid string", strVal("not-a-float"), nil},
 		{"infinite", dblVal(math.Inf(1)), nil},

@@ -80,7 +80,7 @@ func TestVaultAPI(t *testing.T) {
 	assert.Equal(t, map[string]any{"value": "secret", "tags": []any{}}, gotBody, "an empty tags list clears them; a missing description keeps it")
 	assert.True(t, res.Created)
 
-	res, err = SetVaultItem(ctx, ep, "APNS_KEY", VaultSetRequest{File: &VaultFileUpload{Name: "AuthKey.p8", Content: "hello"}})
+	_, err = SetVaultItem(ctx, ep, "APNS_KEY", VaultSetRequest{File: &VaultFileUpload{Name: "AuthKey.p8", Content: "hello"}})
 	require.NoError(t, err)
 	assert.Equal(t, map[string]any{"file": map[string]any{"name": "AuthKey.p8", "content": "hello"}}, gotBody, "the contents as text; no content type: the server guesses it")
 

@@ -107,7 +107,7 @@ func sendTrackArgsToServer(ctx context.Context, syncMsg model.PostTrackArgs) err
 	}
 
 	// only daemon service can enable the encryption mode
-	encrypted := cfg.Encrypted != nil && *cfg.Encrypted == true
+	encrypted := cfg.Encrypted != nil && *cfg.Encrypted
 	var ot *model.OpenTokenPublicKey
 	var otErr error
 	if encrypted {

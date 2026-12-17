@@ -225,12 +225,6 @@ func TestOutputConfigTable_NoError(t *testing.T) {
 	assert.NoError(t, outputConfigTable(cfg))
 }
 
-// configViewTestSuite drives the configView Action through a *cli.Context with
-// a mocked ConfigService.
-type configViewTestSuite struct {
-	origConfig model.ConfigService
-}
-
 func setupConfigViewTest(t *testing.T) (*model.MockConfigService, func()) {
 	otel.SetTracerProvider(noop.NewTracerProvider())
 	SKIP_LOGGER_SETTINGS = true

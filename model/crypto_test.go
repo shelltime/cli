@@ -88,7 +88,7 @@ func TestAESGCMService_Encrypt(t *testing.T) {
 	}
 
 	// Ciphertext should not be nil or empty
-	if ciphertext == nil || len(ciphertext) == 0 {
+	if len(ciphertext) == 0 {
 		t.Error("Ciphertext should not be empty")
 	}
 
@@ -312,7 +312,7 @@ func TestRSAService_Encrypt(t *testing.T) {
 	}
 
 	// Ciphertext should not be nil or empty
-	if ciphertext == nil || len(ciphertext) == 0 {
+	if len(ciphertext) == 0 {
 		t.Error("Ciphertext should not be empty")
 	}
 
