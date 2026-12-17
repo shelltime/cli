@@ -1,5 +1,39 @@
 # Changelog
 
+## [0.1.103](https://github.com/shelltime/cli/compare/v0.1.102...v0.1.103) (2026-12-17)
+
+
+### Features
+
+* **codex:** follow codex-rs/otel for guardian reviews, SSE deltas and cache writes ([#384](https://github.com/shelltime/cli/issues/384)) ([e9301d1](https://github.com/shelltime/cli/commit/e9301d102d600c266173da8355b3e1481e3615df))
+* **daemon:** upload pending commands after a flush interval ([#382](https://github.com/shelltime/cli/issues/382)) ([ae73c84](https://github.com/shelltime/cli/commit/ae73c84ebf16683f33b959a7a8fc21229c2b5fa0))
+* **release:** adopt GoReleaser v2.20 features and add a release check with an HTML report ([#385](https://github.com/shelltime/cli/issues/385)) ([252cdcc](https://github.com/shelltime/cli/commit/252cdcc2129a404ada05e7a4b10f220849d32622))
+
+
+### Bug Fixes
+
+* **cli:** report failures and finish init without the daemon ([#380](https://github.com/shelltime/cli/issues/380)) ([88d8382](https://github.com/shelltime/cli/commit/88d83822a8021c73ac23a9c0accb23b252e99356))
+* **model:** hide --value of vault commands named through an alias ([#378](https://github.com/shelltime/cli/issues/378)) ([fbd407a](https://github.com/shelltime/cli/commit/fbd407afca9d8db6fd61491ef57fd2419f7fc44a))
+* **stloader:** print plain lines instead of spinner frames off a terminal ([#381](https://github.com/shelltime/cli/issues/381)) ([b57194d](https://github.com/shelltime/cli/commit/b57194da35c9c6c98b475c76ab1732c5408264cc))
+
+
+### Performance Improvements
+
+* **commands:** draw tables in-repo instead of with tablewriter ([#387](https://github.com/shelltime/cli/issues/387)) ([772b88c](https://github.com/shelltime/cli/commit/772b88ca25f14c780e22bfdecbb8e52b8516940f))
+* **hooks:** send zsh track events to the daemon without starting the CLI ([#377](https://github.com/shelltime/cli/issues/377)) ([0245e79](https://github.com/shelltime/cli/commit/0245e79dd792b7b41869ad0388239c643032ed9f))
+* **hooks:** track bash and fish commands in the background after they end ([#383](https://github.com/shelltime/cli/issues/383)) ([25469f1](https://github.com/shelltime/cli/commit/25469f1421be608a333041da2a45ac75b481cfc5))
+
+
+### Code Refactoring
+
+* **cli:** move to urfave/cli v3 ([#389](https://github.com/shelltime/cli/issues/389)) ([a895d72](https://github.com/shelltime/cli/commit/a895d72d26f5103ee11da4710400bd51720de1f6))
+* Go 1.27 modernizers, drop go-git, clear staticcheck findings ([#388](https://github.com/shelltime/cli/issues/388)) ([8351e3f](https://github.com/shelltime/cli/commit/8351e3ff0d27fe73222caea74e595b10fdc06024))
+
+
+### Miscellaneous Chores
+
+* **deps:** upgrade Go modules to latest and Go to 1.27.5 ([#386](https://github.com/shelltime/cli/issues/386)) ([b4f6dd9](https://github.com/shelltime/cli/commit/b4f6dd9b01559c526e3c4ccbf67d466cacd54dd2))
+
 ## [0.1.102](https://github.com/shelltime/cli/compare/v0.1.101...v0.1.102) (2026-12-13)
 
 
