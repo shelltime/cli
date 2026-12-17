@@ -2,6 +2,7 @@ package commands
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -11,7 +12,7 @@ import (
 	"github.com/gookit/color"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/trace/noop"
 )
@@ -41,8 +42,8 @@ func ccSettingsEnv(t *testing.T, home string) map[string]any {
 
 func runCC(t *testing.T, args ...string) {
 	t.Helper()
-	app := &cli.App{Name: "t", Commands: []*cli.Command{CCCommand}}
-	require.NoError(t, app.Run(append([]string{"t", "cc"}, args...)))
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{CCCommand}}
+	require.NoError(t, app.Run(context.Background(), append([]string{"t", "cc"}, args...)))
 }
 
 func TestCCInstall_WritesClaudeSettingsEnv(t *testing.T) {

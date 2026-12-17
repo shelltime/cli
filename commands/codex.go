@@ -1,15 +1,17 @@
 package commands
 
 import (
+	"context"
+
 	"github.com/gookit/color"
 	"github.com/malamtime/cli/model"
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 )
 
 var CodexCommand = &cli.Command{
 	Name:  "codex",
 	Usage: "OpenAI Codex integration commands",
-	Subcommands: []*cli.Command{
+	Commands: []*cli.Command{
 		CodexInstallCommand,
 		CodexUninstallCommand,
 		CodexBackfillCommand,
@@ -18,20 +20,22 @@ var CodexCommand = &cli.Command{
 }
 
 var CodexInstallCommand = &cli.Command{
-	Name:    "install",
-	Aliases: []string{"i"},
-	Usage:   "Install Codex OTEL configuration to ~/.codex/config.toml",
-	Action:  commandCodexInstall,
+	Name:         "install",
+	Aliases:      []string{"i"},
+	Usage:        "Install Codex OTEL configuration to ~/.codex/config.toml",
+	Action:       commandCodexInstall,
+	StopOnNthArg: flagsEndAtFirstArg,
 }
 
 var CodexUninstallCommand = &cli.Command{
-	Name:    "uninstall",
-	Aliases: []string{"u"},
-	Usage:   "Remove ShellTime OTEL configuration from ~/.codex/config.toml",
-	Action:  commandCodexUninstall,
+	Name:         "uninstall",
+	Aliases:      []string{"u"},
+	Usage:        "Remove ShellTime OTEL configuration from ~/.codex/config.toml",
+	Action:       commandCodexUninstall,
+	StopOnNthArg: flagsEndAtFirstArg,
 }
 
-func commandCodexInstall(c *cli.Context) error {
+func commandCodexInstall(ctx context.Context, c *cli.Command) error {
 	if err := installCodexOtelConfig(); err != nil {
 		return err
 	}
@@ -64,7 +68,7 @@ func printCodexPrivacyNote() {
 	color.Gray.Println("in ~/.codex/config.toml (re-running install resets them).")
 }
 
-func commandCodexUninstall(c *cli.Context) error {
+func commandCodexUninstall(ctx context.Context, c *cli.Command) error {
 	color.Yellow.Println("Removing Codex OTEL configuration...")
 
 	service := model.NewCodexOtelConfigService()

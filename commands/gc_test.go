@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/trace/noop"
 )
@@ -159,9 +159,9 @@ func TestCommandGC_NoStorageFolder(t *testing.T) {
 	// Ensure the storage folder really doesn't exist (temp HOME is empty anyway).
 	require.NoError(t, os.RemoveAll(baseDir))
 
-	app := &cli.App{Name: "t", Commands: []*cli.Command{GCCommand}}
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{GCCommand}}
 	// Early return before config is read; mock not set up on purpose.
-	err := app.Run([]string{"t", "gc", "--skipLogCreation"})
+	err := app.Run(context.Background(), []string{"t", "gc", "--skipLogCreation"})
 	require.NoError(t, err)
 }
 
@@ -172,10 +172,10 @@ func TestCommandGC_FileEngine_NoCommandData(t *testing.T) {
 		LogCleanup: &model.LogCleanup{ThresholdMB: 100},
 	}, nil)
 
-	app := &cli.App{Name: "t", Commands: []*cli.Command{GCCommand}}
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{GCCommand}}
 	// No commands folder -> cleanCommandFiles returns nil. skipLogCreation avoids
 	// touching the logger global.
-	err := app.Run([]string{"t", "gc", "--skipLogCreation"})
+	err := app.Run(context.Background(), []string{"t", "gc", "--skipLogCreation"})
 	require.NoError(t, err)
 }
 
@@ -187,8 +187,8 @@ func TestCommandGC_BoltEngine_SkipsCommandCompaction(t *testing.T) {
 		Storage:    &model.StorageConfig{Engine: model.StorageEngineBolt},
 	}, nil)
 
-	app := &cli.App{Name: "t", Commands: []*cli.Command{GCCommand}}
-	err := app.Run([]string{"t", "gc", "--skipLogCreation"})
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{GCCommand}}
+	err := app.Run(context.Background(), []string{"t", "gc", "--skipLogCreation"})
 	require.NoError(t, err)
 }
 
@@ -198,8 +198,8 @@ func TestCommandGC_ConfigReadErrorUsesDefaultThreshold(t *testing.T) {
 	// Config error -> default LogCleanup threshold applied; command still succeeds.
 	mc.On("ReadConfigFile", mock.Anything).Return(model.ShellTimeConfig{}, assert.AnError)
 
-	app := &cli.App{Name: "t", Commands: []*cli.Command{GCCommand}}
-	err := app.Run([]string{"t", "gc", "--skipLogCreation"})
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{GCCommand}}
+	err := app.Run(context.Background(), []string{"t", "gc", "--skipLogCreation"})
 	require.NoError(t, err)
 }
 
@@ -215,8 +215,8 @@ func TestCommandGC_WithLogForceCleansLogFile(t *testing.T) {
 		LogCleanup: &model.LogCleanup{ThresholdMB: 100},
 	}, nil)
 
-	app := &cli.App{Name: "t", Commands: []*cli.Command{GCCommand}}
-	err := app.Run([]string{"t", "gc", "--withLog", "--skipLogCreation"})
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{GCCommand}}
+	err := app.Run(context.Background(), []string{"t", "gc", "--withLog", "--skipLogCreation"})
 	require.NoError(t, err)
 
 	// The log file should have been removed by the forced cleanup.

@@ -17,15 +17,16 @@ import (
 	"github.com/gookit/color"
 	"github.com/malamtime/cli/model"
 	"github.com/malamtime/cli/stloader"
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 	"go.opentelemetry.io/otel/attribute"
 )
 
 var QueryCommand *cli.Command = &cli.Command{
-	Name:    "query",
-	Aliases: []string{"q"},
-	Usage:   "Query AI for command suggestions",
-	Action:  commandQuery,
+	Name:         "query",
+	Aliases:      []string{"q"},
+	Usage:        "Query AI for command suggestions",
+	Action:       commandQuery,
+	StopOnNthArg: flagsEndAtFirstArg,
 	Flags: []cli.Flag{
 		&cli.BoolFlag{
 			Name:  "show-context",
@@ -46,8 +47,8 @@ Examples:
   shelltime q --show-context "run the tests"`,
 }
 
-func commandQuery(c *cli.Context) error {
-	ctx, span := commandTracer.Start(c.Context, "query")
+func commandQuery(ctx context.Context, c *cli.Command) error {
+	ctx, span := commandTracer.Start(ctx, "query")
 	defer span.End()
 
 	showContext := c.Bool("show-context")

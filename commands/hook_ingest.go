@@ -15,7 +15,7 @@ import (
 	"github.com/malamtime/cli/agenthook"
 	"github.com/malamtime/cli/daemon"
 	"github.com/malamtime/cli/model"
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 )
 
 const (
@@ -63,19 +63,20 @@ var HookIngestCommand = &cli.Command{
 		&cli.IntFlag{Name: "exit-code", Usage: "with --event ShellCommand: the command's exit status"},
 		&cli.Int64Flag{Name: "duration-ms", Value: -1, Usage: "with --event ShellCommand: how long the command ran"},
 	},
-	Action: func(c *cli.Context) error {
+	StopOnNthArg: flagsEndAtFirstArg,
+	Action: func(ctx context.Context, c *cli.Command) error {
 		if agenthook.IsShellCommandEvent(c.String("event")) {
-			runShellCommandIngest(c.Context, c.String("agent"), agenthook.ShellCommand{
+			runShellCommandIngest(ctx, c.String("agent"), agenthook.ShellCommand{
 				CommandID:  c.String("session"),
 				ExitCode:   c.Int("exit-code"),
 				DurationMs: c.Int64("duration-ms"),
 			})
 			return nil
 		}
-		runHookIngest(c.Context, c.String("agent"), c.String("event"), c.Bool("project"))
+		runHookIngest(ctx, c.String("agent"), c.String("event"), c.Bool("project"))
 		return nil
 	},
-	OnUsageError: func(c *cli.Context, err error, isSubcommand bool) error {
+	OnUsageError: func(ctx context.Context, c *cli.Command, err error, isSubcommand bool) error {
 		// The hook still answers. Read the flags from the arguments as they are.
 		agent, event, project := hookIngestFlagsFromArgs(hookIngestRawArgs())
 		if agenthook.IsShellCommandEvent(event) {
@@ -84,7 +85,7 @@ var HookIngestCommand = &cli.Command{
 			slog.Warn("hook-ingest: shell command not recorded", slog.String("agent", agent), slog.Any("err", err))
 			return nil
 		}
-		runHookIngest(c.Context, agent, event, project)
+		runHookIngest(ctx, agent, event, project)
 		return nil
 	},
 }

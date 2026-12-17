@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -12,7 +13,7 @@ import (
 	"github.com/gookit/color"
 	"github.com/malamtime/cli/model"
 	"github.com/malamtime/cli/stloader"
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 	"go.opentelemetry.io/otel/trace"
 )
 
@@ -74,15 +75,16 @@ var GrepCommand *cli.Command = &cli.Command{
 			Usage: "filter commands until date in local time (2024, 2024-01, or 2024-01-15)",
 		},
 	},
-	Action: commandGrep,
-	OnUsageError: func(cCtx *cli.Context, err error, isSubcommand bool) error {
+	Action:       commandGrep,
+	StopOnNthArg: flagsEndAtFirstArg,
+	OnUsageError: func(ctx context.Context, cCtx *cli.Command, err error, isSubcommand bool) error {
 		color.Red.Println(err.Error())
 		return nil
 	},
 }
 
-func commandGrep(c *cli.Context) error {
-	ctx, span := commandTracer.Start(c.Context, "grep", trace.WithSpanKind(trace.SpanKindClient))
+func commandGrep(ctx context.Context, c *cli.Command) error {
+	ctx, span := commandTracer.Start(ctx, "grep", trace.WithSpanKind(trace.SpanKindClient))
 	defer span.End()
 
 	SetupLogger(os.ExpandEnv("$HOME/" + model.COMMAND_BASE_STORAGE_FOLDER))
@@ -119,7 +121,7 @@ func commandGrep(c *cli.Context) error {
 	}
 
 	// Build filter
-	filter, err := buildGrepFilter(c, searchText)
+	filter, err := buildGrepFilter(ctx, c, searchText)
 	if err != nil {
 		return err
 	}
@@ -175,7 +177,7 @@ func commandGrep(c *cli.Context) error {
 	return outputGrepTable(result.Edges, result.Count, c.Int("limit"))
 }
 
-func buildGrepFilter(c *cli.Context, searchText string) (*model.SearchCommandsFilter, error) {
+func buildGrepFilter(ctx context.Context, c *cli.Command, searchText string) (*model.SearchCommandsFilter, error) {
 	filter := &model.SearchCommandsFilter{
 		Shell:       []string{},
 		MainCommand: []string{},

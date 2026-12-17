@@ -11,7 +11,7 @@ import (
 	"github.com/malamtime/cli/commands"
 	"github.com/malamtime/cli/model"
 	"github.com/uptrace/uptrace-go/uptrace"
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 	"go.opentelemetry.io/otel/attribute"
 )
 
@@ -86,18 +86,13 @@ func run() int {
 		aiService := model.NewAIService()
 		commands.InjectAIService(aiService)
 	}
-	app := cli.NewApp()
+	app := &cli.Command{}
 	app.Name = "shelltime CLI"
 	app.Description = "shelltime.xyz CLI for track DevOps works"
 	app.Usage = "shelltime.xyz CLI for track DevOps works"
 	app.Version = version
 	app.Copyright = "Copyright (c) 2026 shelltime.xyz Team"
-	app.Authors = []*cli.Author{
-		{
-			Name:  "shelltime.xyz Team",
-			Email: "annatar.he+shelltime.xyz@gmail.com",
-		},
-	}
+	app.Authors = []any{"shelltime.xyz Team <annatar.he+shelltime.xyz@gmail.com>"}
 	app.Suggest = true
 	app.HideVersion = false
 	app.Metadata = map[string]any{
@@ -134,7 +129,9 @@ func run() int {
 	// would print again
 	app.OnUsageError = commands.UsageError
 	commands.SetUsageErrors(app.Commands)
-	err = app.Run(os.Args)
+	// Not ctx: its 10 s deadline is for reading the config and flushing telemetry, and
+	// commands like daemon, auth and vault run take longer
+	err = app.Run(context.Background(), os.Args)
 	// How a command ended (the exit of the command `vault run` ran, doctor's problems)
 	// is not a failure of ours to log
 	if commands.ShouldLog(err) {

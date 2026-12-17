@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -9,7 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/trace/noop"
 )
@@ -37,8 +38,8 @@ func TestX3CommandWeb_OpensBrowser(t *testing.T) {
 		WebEndpoint: "https://shelltime.xyz",
 	}, nil)
 
-	app := &cli.App{Name: "t", Commands: []*cli.Command{WebCommand}}
-	require.NoError(t, app.Run([]string{"t", "web"}))
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{WebCommand}}
+	require.NoError(t, app.Run(context.Background(), []string{"t", "web"}))
 }
 
 // TestX3CommandWeb_OpenURLFails covers the browser-launch failure branch: no
@@ -59,8 +60,8 @@ func TestX3CommandWeb_OpenURLFails(t *testing.T) {
 		WebEndpoint: "https://shelltime.xyz",
 	}, nil)
 
-	app := &cli.App{Name: "t", Commands: []*cli.Command{WebCommand}}
-	err := app.Run([]string{"t", "web"})
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{WebCommand}}
+	err := app.Run(context.Background(), []string{"t", "web"})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "failed to open browser")
 }

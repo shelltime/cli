@@ -4,13 +4,13 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 )
 
 func TestDaemonRestartIsReinstall(t *testing.T) {
 	for _, name := range []string{"reinstall", "restart"} {
 		var matches []*cli.Command
-		for _, sub := range DaemonCommand.Subcommands {
+		for _, sub := range DaemonCommand.Commands {
 			if sub.HasName(name) {
 				matches = append(matches, sub)
 			}

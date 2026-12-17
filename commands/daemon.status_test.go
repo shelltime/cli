@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"context"
 	"encoding/json"
 	"net"
 	"os"
@@ -13,7 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/trace/noop"
 )
@@ -133,10 +134,10 @@ func TestCommandDaemonStatus_Connected(t *testing.T) {
 		CodeTracking: &model.CodeTracking{Enabled: &enabled},
 	}, nil)
 
-	app := &cli.App{Name: "t", Commands: []*cli.Command{DaemonStatusCommand}}
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{DaemonStatusCommand}}
 	// The action always returns nil; it prints status. We assert it runs cleanly
 	// against a responding daemon socket.
-	err := app.Run([]string{"t", "status"})
+	err := app.Run(context.Background(), []string{"t", "status"})
 	require.NoError(t, err)
 }
 
@@ -147,8 +148,8 @@ func TestCommandDaemonStatus_DaemonNotRunning(t *testing.T) {
 		SocketPath: filepath.Join(t.TempDir(), "missing.sock"),
 	}, nil)
 
-	app := &cli.App{Name: "t", Commands: []*cli.Command{DaemonStatusCommand}}
-	err := app.Run([]string{"t", "status"})
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{DaemonStatusCommand}}
+	err := app.Run(context.Background(), []string{"t", "status"})
 	require.NoError(t, err)
 }
 
@@ -158,7 +159,7 @@ func TestCommandDaemonStatus_ConfigReadErrorUsesDefaultSocket(t *testing.T) {
 	// completes (no daemon there in test env).
 	mc.On("ReadConfigFile", mock.Anything).Return(model.ShellTimeConfig{}, assert.AnError)
 
-	app := &cli.App{Name: "t", Commands: []*cli.Command{DaemonStatusCommand}}
-	err := app.Run([]string{"t", "status"})
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{DaemonStatusCommand}}
+	err := app.Run(context.Background(), []string{"t", "status"})
 	require.NoError(t, err)
 }

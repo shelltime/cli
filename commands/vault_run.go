@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,7 +15,7 @@ import (
 
 	"github.com/gookit/color"
 	"github.com/malamtime/cli/model"
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 	"go.opentelemetry.io/otel/trace"
 )
 
@@ -76,6 +77,7 @@ this one's.`,
 		},
 	}, vaultPickFlags()...),
 	Action:       commandVaultRun,
+	StopOnNthArg: flagsEndAtFirstArg,
 	OnUsageError: vaultUsageError,
 }
 
@@ -109,13 +111,14 @@ readable by you only. Every value read is recorded in the access log.`,
 		},
 	}, vaultPickFlags()...),
 	Action:       commandVaultExport,
+	StopOnNthArg: flagsEndAtFirstArg,
 	OnUsageError: vaultUsageError,
 }
 
 // vaultSelection is the pick the flags and names make, as the server takes
 // it. It refuses no pick at all, so nothing reads the whole vault by
 // accident.
-func vaultSelection(c *cli.Context, names []string) (model.VaultSelection, error) {
+func vaultSelection(ctx context.Context, c *cli.Command, names []string) (model.VaultSelection, error) {
 	var sel model.VaultSelection
 	for _, raw := range names {
 		for _, n := range model.ParseVaultTags(raw) {
@@ -145,12 +148,12 @@ func vaultSelection(c *cli.Context, names []string) (model.VaultSelection, error
 
 // vaultReadValues reads the picked items' values, failing for a name no
 // item has, a value the server couldn't open, or a pick that found nothing.
-func vaultReadValues(c *cli.Context, sel model.VaultSelection) ([]model.VaultValue, error) {
-	endpoint, err := vaultEndpoint(c)
+func vaultReadValues(ctx context.Context, c *cli.Command, sel model.VaultSelection) ([]model.VaultValue, error) {
+	endpoint, err := vaultEndpoint(ctx, c)
 	if err != nil {
 		return nil, err
 	}
-	values, err := model.RevealVaultValues(c.Context, endpoint, sel)
+	values, err := model.RevealVaultValues(ctx, endpoint, sel)
 	if err != nil {
 		return nil, err
 	}
@@ -177,10 +180,9 @@ func vaultReadValues(c *cli.Context, sel model.VaultSelection) ([]model.VaultVal
 // passed on when stdin isn't a terminal.
 var vaultForwardedSignals = []os.Signal{os.Interrupt, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGQUIT}
 
-func commandVaultRun(c *cli.Context) error {
-	ctx, span := commandTracer.Start(c.Context, "vault-run", trace.WithSpanKind(trace.SpanKindClient))
+func commandVaultRun(ctx context.Context, c *cli.Command) error {
+	ctx, span := commandTracer.Start(ctx, "vault-run", trace.WithSpanKind(trace.SpanKindClient))
 	defer span.End()
-	c.Context = ctx
 	SetupLogger(os.ExpandEnv("$HOME/" + model.COMMAND_BASE_STORAGE_FOLDER))
 
 	// The command starts at the first argument: flags after it are its own
@@ -188,7 +190,7 @@ func commandVaultRun(c *cli.Context) error {
 	if len(args) == 0 {
 		return vaultFail(errors.New("usage: shelltime vault run --names A,B -- COMMAND [ARGS...]"))
 	}
-	sel, err := vaultSelection(c, []string{c.String("names")})
+	sel, err := vaultSelection(ctx, c, []string{c.String("names")})
 	if err != nil {
 		return vaultFail(err)
 	}
@@ -196,7 +198,7 @@ func commandVaultRun(c *cli.Context) error {
 	if err != nil {
 		return vaultFail(fmt.Errorf("%s: command not found", args[0]))
 	}
-	values, err := vaultReadValues(c, sel)
+	values, err := vaultReadValues(ctx, c, sel)
 	if err != nil {
 		return vaultFail(err)
 	}
@@ -312,13 +314,12 @@ func vaultRunFile(dir string, v model.VaultValue) (string, error) {
 	return path, nil
 }
 
-func commandVaultExport(c *cli.Context) error {
-	ctx, span := commandTracer.Start(c.Context, "vault-export", trace.WithSpanKind(trace.SpanKindClient))
+func commandVaultExport(ctx context.Context, c *cli.Command) error {
+	ctx, span := commandTracer.Start(ctx, "vault-export", trace.WithSpanKind(trace.SpanKindClient))
 	defer span.End()
-	c.Context = ctx
 	SetupLogger(os.ExpandEnv("$HOME/" + model.COMMAND_BASE_STORAGE_FOLDER))
 
-	rest, err := vaultArgs(c)
+	rest, err := vaultArgs(ctx, c)
 	if err != nil {
 		return vaultFail(err)
 	}
@@ -349,11 +350,11 @@ func commandVaultExport(c *cli.Context) error {
 			}
 		}
 	}
-	sel, err := vaultSelection(c, rest)
+	sel, err := vaultSelection(ctx, c, rest)
 	if err != nil {
 		return vaultFail(err)
 	}
-	values, err := vaultReadValues(c, sel)
+	values, err := vaultReadValues(ctx, c, sel)
 	if err != nil {
 		return vaultFail(err)
 	}

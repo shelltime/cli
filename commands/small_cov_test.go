@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net"
@@ -16,7 +17,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/trace/noop"
 )
@@ -51,8 +52,8 @@ func TestX3ConfigView_TableMasksToken(t *testing.T) {
 		Exclude:     []string{"secret*"}, // non-empty slice -> JSON-marshal branch
 	}, nil)
 
-	app := &cli.App{Name: "t", Commands: []*cli.Command{ConfigViewCommand}}
-	require.NoError(t, app.Run([]string{"t", "view"}))
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{ConfigViewCommand}}
+	require.NoError(t, app.Run(context.Background(), []string{"t", "view"}))
 }
 
 // TestX3ConfigView_JSONFormat covers the json output branch (outputConfigJSON).
@@ -63,15 +64,15 @@ func TestX3ConfigView_JSONFormat(t *testing.T) {
 		APIEndpoint: "https://api.shelltime.xyz",
 	}, nil)
 
-	app := &cli.App{Name: "t", Commands: []*cli.Command{ConfigViewCommand}}
-	require.NoError(t, app.Run([]string{"t", "view", "--format", "json"}))
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{ConfigViewCommand}}
+	require.NoError(t, app.Run(context.Background(), []string{"t", "view", "--format", "json"}))
 }
 
 // TestX3ConfigView_UnsupportedFormat covers the format-validation error branch.
 func TestX3ConfigView_UnsupportedFormat(t *testing.T) {
 	x3SetupCfgCmd(t) // config not consulted before the format check
-	app := &cli.App{Name: "t", Commands: []*cli.Command{ConfigViewCommand}}
-	err := app.Run([]string{"t", "view", "--format", "xml"})
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{ConfigViewCommand}}
+	err := app.Run(context.Background(), []string{"t", "view", "--format", "xml"})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "unsupported format")
 }
@@ -80,8 +81,8 @@ func TestX3ConfigView_UnsupportedFormat(t *testing.T) {
 func TestX3ConfigView_ConfigReadError(t *testing.T) {
 	mc := x3SetupCfgCmd(t)
 	mc.On("ReadConfigFile", mock.Anything).Return(model.ShellTimeConfig{}, assert.AnError)
-	app := &cli.App{Name: "t", Commands: []*cli.Command{ConfigViewCommand}}
-	err := app.Run([]string{"t", "view"})
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{ConfigViewCommand}}
+	err := app.Run(context.Background(), []string{"t", "view"})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "failed to read config")
 }
@@ -118,9 +119,9 @@ func TestX3CommandGrep_SuccessTable(t *testing.T) {
 		APIEndpoint: srv.URL,
 	}, nil)
 
-	app := &cli.App{Name: "t", Commands: []*cli.Command{GrepCommand}}
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{GrepCommand}}
 	// Default format is table -> exercises outputGrepTable rendering.
-	require.NoError(t, app.Run([]string{"t", "rg", "git"}))
+	require.NoError(t, app.Run(context.Background(), []string{"t", "rg", "git"}))
 }
 
 // --- ls bolt-over-socket success ----------------------------------------------
@@ -166,15 +167,15 @@ func TestX3CommandList_BoltOverSocket(t *testing.T) {
 		Storage:    &model.StorageConfig{Engine: model.StorageEngineBolt},
 	}, nil)
 
-	app := &cli.App{Name: "t", Commands: []*cli.Command{LsCommand}}
-	require.NoError(t, app.Run([]string{"t", "ls", "--format", "json"}))
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{LsCommand}}
+	require.NoError(t, app.Run(context.Background(), []string{"t", "ls", "--format", "json"}))
 }
 
 // TestX3CommandList_UnsupportedFormat covers the format-validation error.
 func TestX3CommandList_UnsupportedFormat(t *testing.T) {
 	x3SetupCfgCmd(t)
-	app := &cli.App{Name: "t", Commands: []*cli.Command{LsCommand}}
-	err := app.Run([]string{"t", "ls", "--format", "xml"})
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{LsCommand}}
+	err := app.Run(context.Background(), []string{"t", "ls", "--format", "xml"})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "unsupported format")
 }
@@ -183,8 +184,8 @@ func TestX3CommandList_UnsupportedFormat(t *testing.T) {
 func TestX3CommandList_ConfigReadError(t *testing.T) {
 	mc := x3SetupCfgCmd(t)
 	mc.On("ReadConfigFile", mock.Anything).Return(model.ShellTimeConfig{}, assert.AnError)
-	app := &cli.App{Name: "t", Commands: []*cli.Command{LsCommand}}
-	err := app.Run([]string{"t", "ls", "--format", "json"})
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{LsCommand}}
+	err := app.Run(context.Background(), []string{"t", "ls", "--format", "json"})
 	require.Error(t, err)
 }
 
@@ -201,7 +202,7 @@ func TestX3CodexInstall_DirCreateFails(t *testing.T) {
 	// Create a *file* named ".codex" so MkdirAll on ~/.codex fails.
 	require.NoError(t, os.WriteFile(filepath.Join(home, ".codex"), []byte("x"), 0644))
 
-	app := &cli.App{Name: "t", Commands: []*cli.Command{CodexCommand}}
-	err := app.Run([]string{"t", "codex", "install"})
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{CodexCommand}}
+	err := app.Run(context.Background(), []string{"t", "codex", "install"})
 	require.Error(t, err)
 }

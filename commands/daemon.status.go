@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -10,17 +11,17 @@ import (
 	"github.com/gookit/color"
 	"github.com/malamtime/cli/daemon"
 	"github.com/malamtime/cli/model"
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 )
 
 var DaemonStatusCommand = &cli.Command{
-	Name:   "status",
-	Usage:  "Check the status of the shelltime daemon service",
-	Action: commandDaemonStatus,
+	Name:         "status",
+	Usage:        "Check the status of the shelltime daemon service",
+	Action:       commandDaemonStatus,
+	StopOnNthArg: flagsEndAtFirstArg,
 }
 
-func commandDaemonStatus(c *cli.Context) error {
-	ctx := c.Context
+func commandDaemonStatus(ctx context.Context, c *cli.Command) error {
 
 	printSectionHeader("Daemon Status")
 

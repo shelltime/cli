@@ -9,7 +9,7 @@ import (
 	"github.com/malamtime/cli/model"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/trace/noop"
 )
@@ -36,7 +36,7 @@ func TestLsCommandFileMode(t *testing.T) {
 	cs.On("ReadConfigFile", mock.Anything).Return(model.ShellTimeConfig{}, nil)
 	configService = cs
 
-	app := &cli.App{Name: "mtt", Commands: []*cli.Command{LsCommand}}
-	require.NoError(t, app.Run([]string{"mtt", "ls", "-f", "json"}))
-	require.NoError(t, app.Run([]string{"mtt", "ls", "-f", "table"}))
+	app := &cli.Command{Name: "mtt", Commands: []*cli.Command{LsCommand}}
+	require.NoError(t, app.Run(context.Background(), []string{"mtt", "ls", "-f", "json"}))
+	require.NoError(t, app.Run(context.Background(), []string{"mtt", "ls", "-f", "table"}))
 }

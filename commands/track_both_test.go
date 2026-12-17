@@ -2,6 +2,7 @@ package commands
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"net"
 	"os"
@@ -16,7 +17,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 )
 
 // trackListener is a daemon socket that records each message. One that knows track_run
@@ -75,8 +76,8 @@ func receive(t *testing.T, got <-chan daemon.SocketMessage, n int) []daemon.Sock
 
 func runTrackBoth(t *testing.T, end time.Time) {
 	t.Helper()
-	app := &cli.App{Name: "t", Commands: []*cli.Command{TrackCommand}}
-	require.NoError(t, app.Run([]string{"t", "track", "-s=bash", "-id=42", "-cmd=shelltime vault set K --value=hunter2",
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{TrackCommand}}
+	require.NoError(t, app.Run(context.Background(), []string{"t", "track", "-s=bash", "-id=42", "-cmd=shelltime vault set K --value=hunter2",
 		"-p=both", "-r=3", "--ppid=7", "--end-us=" + strconv.FormatInt(end.UnixMicro(), 10), "--duration=1500000us"}))
 }
 
@@ -135,8 +136,8 @@ func TestTrackBothSavesAPairLocally(t *testing.T) {
 		SocketPath: x3UnreadySocket(t),
 	}, nil)
 
-	app := &cli.App{Name: "t", Commands: []*cli.Command{TrackCommand}}
-	require.NoError(t, app.Run([]string{"t", "track", "-s=fish", "-id=9", "-cmd=make test", "-p=both", "-r=1", "--duration=42ms"}))
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{TrackCommand}}
+	require.NoError(t, app.Run(context.Background(), []string{"t", "track", "-s=fish", "-id=9", "-cmd=make test", "-p=both", "-r=1", "--duration=42ms"}))
 
 	pre := readStoreLines(t, "pre.txt")
 	post := readStoreLines(t, "post.txt")
@@ -150,18 +151,18 @@ func TestTrackBothSavesAPairLocally(t *testing.T) {
 // A negative duration (the clock stepped back while the command ran) starts the command
 // when it ended.
 func TestTrackTimesClampsANegativeDuration(t *testing.T) {
-	app := &cli.App{Name: "t", Commands: []*cli.Command{{
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{{
 		Name:  "track",
 		Flags: TrackCommand.Flags,
-		Action: func(c *cli.Context) error {
+		Action: func(ctx context.Context, c *cli.Command) error {
 			now := time.Now()
-			start, end := trackTimes(c, now)
+			start, end := trackTimes(ctx, c, now)
 			assert.Equal(t, now, end)
 			assert.Equal(t, now, start)
 			return nil
 		},
 	}}}
-	require.NoError(t, app.Run([]string{"t", "track", "-p=both", "--duration=-5ms"}))
+	require.NoError(t, app.Run(context.Background(), []string{"t", "track", "-p=both", "--duration=-5ms"}))
 }
 
 func decodeTrackPayload(t *testing.T, msg daemon.SocketMessage) (model.Command, time.Time) {

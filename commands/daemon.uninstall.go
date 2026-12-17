@@ -1,22 +1,24 @@
 package commands
 
 import (
+	"context"
 	"fmt"
 	"os/user"
 	"path/filepath"
 
 	"github.com/gookit/color"
 	"github.com/malamtime/cli/model"
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 )
 
 var DaemonUninstallCommand = &cli.Command{
-	Name:   "uninstall",
-	Usage:  "Uninstall the shelltime daemon service",
-	Action: commandDaemonUninstall,
+	Name:         "uninstall",
+	Usage:        "Uninstall the shelltime daemon service",
+	Action:       commandDaemonUninstall,
+	StopOnNthArg: flagsEndAtFirstArg,
 }
 
-func commandDaemonUninstall(c *cli.Context) error {
+func commandDaemonUninstall(ctx context.Context, c *cli.Command) error {
 	if err := daemonUninstall(); err != nil {
 		return err
 	}

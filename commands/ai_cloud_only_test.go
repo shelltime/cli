@@ -14,7 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 )
 
 // aiCloudOnlyCases turns the mode on through the config, then through the Claude Code cloud
@@ -55,9 +55,9 @@ func TestCommandTrack_AICloudOnlyStoresNothing(t *testing.T) {
 			cfg.SocketPath = x3UnreadySocket(t)
 			mc.On("ReadConfigFile", mock.Anything).Return(cfg, nil)
 
-			app := &cli.App{Name: "t", Commands: []*cli.Command{TrackCommand}}
+			app := &cli.Command{Name: "t", Commands: []*cli.Command{TrackCommand}}
 			for _, phase := range []string{"pre", "post"} {
-				require.NoError(t, app.Run([]string{"t", "track", "--phase", phase, "--shell", "bash", "--command", "go test ./...", "--id", "1"}))
+				require.NoError(t, app.Run(context.Background(), []string{"t", "track", "--phase", phase, "--shell", "bash", "--command", "go test ./...", "--id", "1"}))
 			}
 
 			_, err := os.Stat(model.GetCommandsStoragePath())
@@ -101,8 +101,8 @@ func TestUploadCommands_AICloudOnlySendNothing(t *testing.T) {
 				cfg.SocketPath = x3UnreadySocket(t)
 				mc.On("ReadConfigFile", mock.Anything).Return(cfg, nil)
 
-				app := &cli.App{Name: "t", Commands: []*cli.Command{run.cmd}}
-				require.NoError(t, app.Run(run.args))
+				app := &cli.Command{Name: "t", Commands: []*cli.Command{run.cmd}}
+				require.NoError(t, app.Run(context.Background(), run.args))
 				assert.Zero(t, requests.Load())
 			})
 		}
@@ -141,8 +141,8 @@ func TestCommandHooksInstall_AICloudOnly(t *testing.T) {
 				require.NoError(t, os.WriteFile(filepath.Join(base, "config.yaml"), []byte("token: tok\n"+tt.config), 0600))
 			}
 
-			app := &cli.App{Name: "t", Commands: []*cli.Command{HooksInstallCommand}}
-			require.NoError(t, app.Run([]string{"t", "install"}))
+			app := &cli.Command{Name: "t", Commands: []*cli.Command{HooksInstallCommand}}
+			require.NoError(t, app.Run(context.Background(), []string{"t", "install"}))
 
 			_, err := os.Stat(filepath.Join(home, ".bashrc"))
 			assert.Equal(t, tt.installed, err == nil, "bash hook installed")

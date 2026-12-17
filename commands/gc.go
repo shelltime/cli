@@ -10,7 +10,7 @@ import (
 
 	"github.com/gookit/color"
 	"github.com/malamtime/cli/model"
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 	"go.opentelemetry.io/otel/trace"
 	"golang.org/x/term"
 )
@@ -40,7 +40,8 @@ var GCCommand *cli.Command = &cli.Command{
 			Usage:       "skip log file creation",
 		},
 	},
-	Action: hookAction(commandGC),
+	Action:       hookAction(commandGC),
+	StopOnNthArg: flagsEndAtFirstArg,
 	// The hooks run gc at every shell start: a flag this binary doesn't know (a hook
 	// script newer than it) must not fail the shell either
 	OnUsageError: hookUsageError,
@@ -65,8 +66,8 @@ func cleanCommandFiles(ctx context.Context) error {
 	return err
 }
 
-func commandGC(c *cli.Context) error {
-	ctx, span := commandTracer.Start(c.Context, "gc", trace.WithSpanKind(trace.SpanKindClient))
+func commandGC(ctx context.Context, c *cli.Command) error {
+	ctx, span := commandTracer.Start(ctx, "gc", trace.WithSpanKind(trace.SpanKindClient))
 	defer span.End()
 
 	storageFolder := model.GetBaseStoragePath()

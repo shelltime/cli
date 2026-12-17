@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/trace/noop"
 )
@@ -74,8 +74,8 @@ func TestX3Query_AutoRunEditCommand(t *testing.T) {
 			onToken("touch " + target)
 		}).Return(nil)
 
-	app := &cli.App{Name: "t", Commands: []*cli.Command{QueryCommand}}
-	require.NoError(t, app.Run([]string{"t", "query", "create a file"}))
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{QueryCommand}}
+	require.NoError(t, app.Run(context.Background(), []string{"t", "query", "create a file"}))
 
 	// The edit command was auto-run, so the file now exists.
 	_, statErr := os.Stat(target)
@@ -107,8 +107,8 @@ func TestX3Query_DeleteConfirmedRuns(t *testing.T) {
 
 	x3FeedStdin(t, "y\n")
 
-	app := &cli.App{Name: "t", Commands: []*cli.Command{QueryCommand}}
-	require.NoError(t, app.Run([]string{"t", "query", "delete the file"}))
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{QueryCommand}}
+	require.NoError(t, app.Run(context.Background(), []string{"t", "query", "delete the file"}))
 
 	// Confirmed deletion actually removed the file.
 	_, statErr := os.Stat(victim)
@@ -139,8 +139,8 @@ func TestX3Query_DeleteCancelled(t *testing.T) {
 
 	x3FeedStdin(t, "n\n")
 
-	app := &cli.App{Name: "t", Commands: []*cli.Command{QueryCommand}}
-	require.NoError(t, app.Run([]string{"t", "query", "delete the file"}))
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{QueryCommand}}
+	require.NoError(t, app.Run(context.Background(), []string{"t", "query", "delete the file"}))
 
 	// Cancelled: file must still be present.
 	_, statErr := os.Stat(keep)
@@ -169,8 +169,8 @@ func TestX3Query_TipShownForDisabledActionType(t *testing.T) {
 			onToken("touch /tmp/x3-not-run.txt")
 		}).Return(nil)
 
-	app := &cli.App{Name: "t", Commands: []*cli.Command{QueryCommand}}
-	require.NoError(t, app.Run([]string{"t", "query", "edit something"}))
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{QueryCommand}}
+	require.NoError(t, app.Run(context.Background(), []string{"t", "query", "edit something"}))
 }
 
 // --- shouldShowTips explicit values -------------------------------------------

@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -16,7 +17,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 )
 
 // backfillServer fakes the server's backfill endpoints.
@@ -147,8 +148,8 @@ func writeClaudeSession(t *testing.T, projects, sessionID string, start time.Tim
 
 func runBackfill(t *testing.T, command *cli.Command, group string, args ...string) error {
 	t.Helper()
-	app := &cli.App{Name: "t", Commands: []*cli.Command{{Name: group, Subcommands: []*cli.Command{command}}}}
-	return app.Run(append([]string{"t", group, "backfill"}, args...))
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{{Name: group, Commands: []*cli.Command{command}}}}
+	return app.Run(context.Background(), append([]string{"t", group, "backfill"}, args...))
 }
 
 func TestCCBackfill_UploadsOnlyNewSessions(t *testing.T) {
@@ -310,11 +311,11 @@ func TestBackfillOptionsFromFlags(t *testing.T) {
 	parse := func(args ...string) (model.BackfillOptions, error) {
 		var opts model.BackfillOptions
 		var err error
-		app := &cli.App{Flags: aiCodeBackfillFlags(), Action: func(c *cli.Context) error {
-			opts, err = backfillOptionsFromFlags(c)
+		app := &cli.Command{Flags: aiCodeBackfillFlags(), Action: func(ctx context.Context, c *cli.Command) error {
+			opts, err = backfillOptionsFromFlags(ctx, c)
 			return nil
 		}}
-		require.NoError(t, app.Run(append([]string{"t"}, args...)))
+		require.NoError(t, app.Run(context.Background(), append([]string{"t"}, args...)))
 		return opts, err
 	}
 

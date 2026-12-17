@@ -13,7 +13,7 @@ import (
 	"github.com/malamtime/cli/model"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 )
 
 type pollStep struct {
@@ -190,8 +190,8 @@ func TestApplyTokenByAppApprovalRefused(t *testing.T) {
 }
 
 func TestAuthRejectsTokenWithEmail(t *testing.T) {
-	app := &cli.App{Commands: []*cli.Command{AuthCommand}}
-	err := app.Run([]string{"shelltime", "auth", "--token", "abc", "--email", "me@example.com"})
+	app := &cli.Command{Commands: []*cli.Command{AuthCommand}}
+	err := app.Run(context.Background(), []string{"shelltime", "auth", "--token", "abc", "--email", "me@example.com"})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "either --token or --email")
 }
@@ -237,8 +237,8 @@ func TestAuthWithEmailSavesTheToken(t *testing.T) {
 	t.Setenv("HOME", home)
 	useFakeAppApproval(t, &fakeAppApproval{ticket: testTicket, steps: []pollStep{approvedWith("st_v1_saved")}})
 
-	app := &cli.App{Commands: []*cli.Command{AuthCommand}}
-	require.NoError(t, app.Run([]string{"shelltime", "auth", "--email", "me@example.com"}))
+	app := &cli.Command{Commands: []*cli.Command{AuthCommand}}
+	require.NoError(t, app.Run(context.Background(), []string{"shelltime", "auth", "--email", "me@example.com"}))
 
 	content, err := os.ReadFile(filepath.Join(home, model.COMMAND_BASE_STORAGE_FOLDER, "config.yaml"))
 	require.NoError(t, err)

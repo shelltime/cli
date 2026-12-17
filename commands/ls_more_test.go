@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"context"
 	"encoding/json"
 	"net"
 	"path/filepath"
@@ -12,7 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/trace/noop"
 )
@@ -59,8 +60,8 @@ func c2ServeListCommandsOnce(t *testing.T, socketPath string, resp daemon.ListCo
 func TestC2CommandList_UnsupportedFormat(t *testing.T) {
 	c2SetupLs(t)
 	// configService is not consulted before the format check; no expectation set.
-	app := &cli.App{Name: "t", Commands: []*cli.Command{LsCommand}}
-	err := app.Run([]string{"t", "ls", "-f", "xml"})
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{LsCommand}}
+	err := app.Run(context.Background(), []string{"t", "ls", "-f", "xml"})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "unsupported format")
 }
@@ -91,10 +92,10 @@ func TestC2CommandList_BoltModeReadsFromDaemon(t *testing.T) {
 		SocketPath: socketPath,
 	}, nil)
 
-	app := &cli.App{Name: "t", Commands: []*cli.Command{LsCommand}}
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{LsCommand}}
 	// Bolt engine + ready socket -> commands fetched via RequestListCommands, then
 	// rendered as JSON.
-	require.NoError(t, app.Run([]string{"t", "ls", "-f", "json"}))
+	require.NoError(t, app.Run(context.Background(), []string{"t", "ls", "-f", "json"}))
 }
 
 func TestC2CommandList_BoltModeTableOutput(t *testing.T) {
@@ -113,9 +114,9 @@ func TestC2CommandList_BoltModeTableOutput(t *testing.T) {
 		SocketPath: socketPath,
 	}, nil)
 
-	app := &cli.App{Name: "t", Commands: []*cli.Command{LsCommand}}
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{LsCommand}}
 	// Default table format drives outputTable over the daemon-provided rows.
-	require.NoError(t, app.Run([]string{"t", "ls"}))
+	require.NoError(t, app.Run(context.Background(), []string{"t", "ls"}))
 }
 
 // TestC2CommandList_BoltModeDaemonErrorPropagates covers the error return when
@@ -142,8 +143,8 @@ func TestC2CommandList_BoltModeDaemonErrorPropagates(t *testing.T) {
 		SocketPath: socketPath,
 	}, nil)
 
-	app := &cli.App{Name: "t", Commands: []*cli.Command{LsCommand}}
-	err = app.Run([]string{"t", "ls", "-f", "json"})
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{LsCommand}}
+	err = app.Run(context.Background(), []string{"t", "ls", "-f", "json"})
 	require.Error(t, err)
 }
 

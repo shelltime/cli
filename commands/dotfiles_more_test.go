@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -12,7 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/trace/noop"
 )
@@ -67,8 +68,8 @@ func TestC2PullDotfiles_UnknownAppOnServerSkipped(t *testing.T) {
 		WebEndpoint: "https://shelltime.xyz",
 	}, nil)
 
-	app := &cli.App{Name: "t", Commands: []*cli.Command{DotfilesCommand}}
-	require.NoError(t, app.Run([]string{"t", "dotfiles", "pull"}))
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{DotfilesCommand}}
+	require.NoError(t, app.Run(context.Background(), []string{"t", "dotfiles", "pull"}))
 }
 
 // TestC2PullDotfiles_HostlessRecordPreferred exercises record selection when a
@@ -100,8 +101,8 @@ func TestC2PullDotfiles_HostlessRecordPreferred(t *testing.T) {
 		WebEndpoint: "https://shelltime.xyz",
 	}, nil)
 
-	app := &cli.App{Name: "t", Commands: []*cli.Command{DotfilesCommand}}
-	require.NoError(t, app.Run([]string{"t", "dotfiles", "pull", "--apps", "bash", "--dry-run"}))
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{DotfilesCommand}}
+	require.NoError(t, app.Run(context.Background(), []string{"t", "dotfiles", "pull", "--apps", "bash", "--dry-run"}))
 }
 
 // TestC2PullDotfiles_AllUpToDateSkipped covers the equality branch: the local
@@ -136,8 +137,8 @@ func TestC2PullDotfiles_AllUpToDateSkipped(t *testing.T) {
 		WebEndpoint: "https://shelltime.xyz",
 	}, nil)
 
-	app := &cli.App{Name: "t", Commands: []*cli.Command{DotfilesCommand}}
-	require.NoError(t, app.Run([]string{"t", "dotfiles", "pull", "--apps", "bash"}))
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{DotfilesCommand}}
+	require.NoError(t, app.Run(context.Background(), []string{"t", "dotfiles", "pull", "--apps", "bash"}))
 
 	// Content must be untouched (it was already identical).
 	got, err := os.ReadFile(filepath.Join(home, ".bash_logout"))
@@ -172,8 +173,8 @@ func TestC2PullDotfiles_NonDryRunWritesFile(t *testing.T) {
 		WebEndpoint: "https://shelltime.xyz",
 	}, nil)
 
-	app := &cli.App{Name: "t", Commands: []*cli.Command{DotfilesCommand}}
-	require.NoError(t, app.Run([]string{"t", "dotfiles", "pull", "--apps", "bash"}))
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{DotfilesCommand}}
+	require.NoError(t, app.Run(context.Background(), []string{"t", "dotfiles", "pull", "--apps", "bash"}))
 
 	// The file should now exist with the server content.
 	got, err := os.ReadFile(filepath.Join(home, ".bash_logout"))

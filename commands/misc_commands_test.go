@@ -1,12 +1,13 @@
 package commands
 
 import (
+	"context"
 	"testing"
 
 	"github.com/malamtime/cli/model"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/trace/noop"
 )
@@ -44,8 +45,8 @@ func TestCommandHooksInstall_BinaryNotFound(t *testing.T) {
 	// the temp HOME does not exist -> "binary not found" branch, returns nil.
 	t.Setenv("PATH", "")
 
-	app := &cli.App{Name: "t", Commands: []*cli.Command{HooksInstallCommand}}
-	err := app.Run([]string{"t", "install"})
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{HooksInstallCommand}}
+	err := app.Run(context.Background(), []string{"t", "install"})
 	require.NoError(t, err)
 }
 
@@ -55,7 +56,7 @@ func TestCommandHooksUninstall_NoConfigsSucceeds(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("SHELL", "/bin/bash")
 	// No shell config files exist -> each Uninstall() returns nil -> action nil.
-	app := &cli.App{Name: "t", Commands: []*cli.Command{HooksUninstallCommand}}
-	err := app.Run([]string{"t", "uninstall"})
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{HooksUninstallCommand}}
+	err := app.Run(context.Background(), []string{"t", "uninstall"})
 	require.NoError(t, err)
 }

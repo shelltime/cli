@@ -2,6 +2,7 @@ package commands
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -10,7 +11,7 @@ import (
 
 	"github.com/gookit/color"
 	"github.com/malamtime/cli/model"
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 	"go.opentelemetry.io/otel/trace"
 )
 
@@ -34,6 +35,7 @@ What the item held is kept for 90 days:
 		},
 	},
 	Action:       commandVaultRm,
+	StopOnNthArg: flagsEndAtFirstArg,
 	OnUsageError: vaultUsageError,
 }
 
@@ -47,6 +49,7 @@ item, for 90 days. Values are masked. Restore one with:
   shelltime vault restore NAME VERSION`,
 	Flags:        []cli.Flag{vaultFormatFlag()},
 	Action:       commandVaultHistory,
+	StopOnNthArg: flagsEndAtFirstArg,
 	OnUsageError: vaultUsageError,
 }
 
@@ -60,6 +63,7 @@ version too, so a restore can be undone the same way.
   shelltime vault history NAME
   shelltime vault restore NAME 42`,
 	Action:       commandVaultRestore,
+	StopOnNthArg: flagsEndAtFirstArg,
 	OnUsageError: vaultUsageError,
 }
 
@@ -68,6 +72,7 @@ var vaultDeletedCommand = &cli.Command{
 	Usage:        "list deleted vault items you can restore",
 	Flags:        []cli.Flag{vaultFormatFlag()},
 	Action:       commandVaultDeleted,
+	StopOnNthArg: flagsEndAtFirstArg,
 	OnUsageError: vaultUsageError,
 }
 
@@ -92,12 +97,12 @@ func vaultConfirm(question string) bool {
 	return false
 }
 
-func commandVaultRm(c *cli.Context) error {
-	ctx, span := commandTracer.Start(c.Context, "vault-rm", trace.WithSpanKind(trace.SpanKindClient))
+func commandVaultRm(ctx context.Context, c *cli.Command) error {
+	ctx, span := commandTracer.Start(ctx, "vault-rm", trace.WithSpanKind(trace.SpanKindClient))
 	defer span.End()
 	SetupLogger(os.ExpandEnv("$HOME/" + model.COMMAND_BASE_STORAGE_FOLDER))
 
-	rest, err := vaultArgs(c)
+	rest, err := vaultArgs(ctx, c)
 	if err != nil {
 		return vaultFail(err)
 	}
@@ -105,7 +110,7 @@ func commandVaultRm(c *cli.Context) error {
 	if err != nil {
 		return vaultFail(err)
 	}
-	endpoint, err := vaultEndpoint(c)
+	endpoint, err := vaultEndpoint(ctx, c)
 	if err != nil {
 		return vaultFail(err)
 	}
@@ -142,16 +147,16 @@ func vaultKind(it model.VaultItem) string {
 	return "text"
 }
 
-func commandVaultHistory(c *cli.Context) error {
-	ctx, span := commandTracer.Start(c.Context, "vault-history", trace.WithSpanKind(trace.SpanKindClient))
+func commandVaultHistory(ctx context.Context, c *cli.Command) error {
+	ctx, span := commandTracer.Start(ctx, "vault-history", trace.WithSpanKind(trace.SpanKindClient))
 	defer span.End()
 	SetupLogger(os.ExpandEnv("$HOME/" + model.COMMAND_BASE_STORAGE_FOLDER))
 
-	rest, err := vaultArgs(c)
+	rest, err := vaultArgs(ctx, c)
 	if err != nil {
 		return vaultFail(err)
 	}
-	format, err := vaultCheckFormat(c)
+	format, err := vaultCheckFormat(ctx, c)
 	if err != nil {
 		return vaultFail(err)
 	}
@@ -159,7 +164,7 @@ func commandVaultHistory(c *cli.Context) error {
 	if err != nil {
 		return vaultFail(err)
 	}
-	endpoint, err := vaultEndpoint(c)
+	endpoint, err := vaultEndpoint(ctx, c)
 	if err != nil {
 		return vaultFail(err)
 	}
@@ -191,12 +196,12 @@ func commandVaultHistory(c *cli.Context) error {
 	return nil
 }
 
-func commandVaultRestore(c *cli.Context) error {
-	ctx, span := commandTracer.Start(c.Context, "vault-restore", trace.WithSpanKind(trace.SpanKindClient))
+func commandVaultRestore(ctx context.Context, c *cli.Command) error {
+	ctx, span := commandTracer.Start(ctx, "vault-restore", trace.WithSpanKind(trace.SpanKindClient))
 	defer span.End()
 	SetupLogger(os.ExpandEnv("$HOME/" + model.COMMAND_BASE_STORAGE_FOLDER))
 
-	rest, err := vaultArgs(c)
+	rest, err := vaultArgs(ctx, c)
 	if err != nil {
 		return vaultFail(err)
 	}
@@ -214,7 +219,7 @@ func commandVaultRestore(c *cli.Context) error {
 			return vaultFail(fmt.Errorf("%q isn't a version: give its number from shelltime vault history %s", rest[1], name))
 		}
 	}
-	endpoint, err := vaultEndpoint(c)
+	endpoint, err := vaultEndpoint(ctx, c)
 	if err != nil {
 		return vaultFail(err)
 	}
@@ -240,23 +245,23 @@ func commandVaultRestore(c *cli.Context) error {
 	return nil
 }
 
-func commandVaultDeleted(c *cli.Context) error {
-	ctx, span := commandTracer.Start(c.Context, "vault-deleted", trace.WithSpanKind(trace.SpanKindClient))
+func commandVaultDeleted(ctx context.Context, c *cli.Command) error {
+	ctx, span := commandTracer.Start(ctx, "vault-deleted", trace.WithSpanKind(trace.SpanKindClient))
 	defer span.End()
 	SetupLogger(os.ExpandEnv("$HOME/" + model.COMMAND_BASE_STORAGE_FOLDER))
 
-	rest, err := vaultArgs(c)
+	rest, err := vaultArgs(ctx, c)
 	if err != nil {
 		return vaultFail(err)
 	}
 	if len(rest) > 0 {
 		return vaultFail(errors.New("usage: shelltime vault deleted"))
 	}
-	format, err := vaultCheckFormat(c)
+	format, err := vaultCheckFormat(ctx, c)
 	if err != nil {
 		return vaultFail(err)
 	}
-	endpoint, err := vaultEndpoint(c)
+	endpoint, err := vaultEndpoint(ctx, c)
 	if err != nil {
 		return vaultFail(err)
 	}

@@ -13,37 +13,41 @@ import (
 
 	"github.com/gookit/color"
 	"github.com/malamtime/cli/model"
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 )
 
 var CCBackfillCommand = &cli.Command{
-	Name:   "backfill",
-	Usage:  "Upload Claude Code usage from local transcripts that live tracking missed",
-	Flags:  aiCodeBackfillFlags(),
-	Action: commandCCBackfill,
+	Name:         "backfill",
+	Usage:        "Upload Claude Code usage from local transcripts that live tracking missed",
+	Flags:        aiCodeBackfillFlags(),
+	Action:       commandCCBackfill,
+	StopOnNthArg: flagsEndAtFirstArg,
 }
 
 var CodexBackfillCommand = &cli.Command{
-	Name:   "backfill",
-	Usage:  "Upload Codex usage from local session files that live tracking missed",
-	Flags:  aiCodeBackfillFlags(),
-	Action: commandCodexBackfill,
+	Name:         "backfill",
+	Usage:        "Upload Codex usage from local session files that live tracking missed",
+	Flags:        aiCodeBackfillFlags(),
+	Action:       commandCodexBackfill,
+	StopOnNthArg: flagsEndAtFirstArg,
 }
 
 var CursorBackfillCommand = &cli.Command{
-	Name:   "backfill",
-	Usage:  "Upload Cursor token and cost usage from your Cursor account history",
-	Flags:  aiCodeBackfillFlags(),
-	Action: commandCursorBackfill,
+	Name:         "backfill",
+	Usage:        "Upload Cursor token and cost usage from your Cursor account history",
+	Flags:        aiCodeBackfillFlags(),
+	Action:       commandCursorBackfill,
+	StopOnNthArg: flagsEndAtFirstArg,
 }
 
 var AgyBackfillCommand = &cli.Command{
-	Name:   "backfill",
-	Usage:  "Upload Google Antigravity token usage from local conversation databases",
-	Flags:  aiCodeBackfillFlags(),
-	Action: commandAgyBackfill,
+	Name:         "backfill",
+	Usage:        "Upload Google Antigravity token usage from local conversation databases",
+	Flags:        aiCodeBackfillFlags(),
+	Action:       commandAgyBackfill,
+	StopOnNthArg: flagsEndAtFirstArg,
 }
 
 // aiCodeBackfillSource describes where a client keeps its transcripts or usage history and
@@ -56,8 +60,8 @@ type aiCodeBackfillSource struct {
 	scan       func(ctx context.Context, cfg model.ShellTimeConfig, opts model.BackfillOptions) (*model.BackfillParseResult, error)
 }
 
-func commandCCBackfill(c *cli.Context) error {
-	return runAICodeBackfill(c, aiCodeBackfillSource{
+func commandCCBackfill(ctx context.Context, c *cli.Command) error {
+	return runAICodeBackfill(ctx, c, aiCodeBackfillSource{
 		clientType: model.AICodeClientClaudeCode,
 		name:       "Claude Code",
 		roots:      model.ClaudeProjectRoots,
@@ -65,8 +69,8 @@ func commandCCBackfill(c *cli.Context) error {
 	})
 }
 
-func commandCodexBackfill(c *cli.Context) error {
-	return runAICodeBackfill(c, aiCodeBackfillSource{
+func commandCodexBackfill(ctx context.Context, c *cli.Command) error {
+	return runAICodeBackfill(ctx, c, aiCodeBackfillSource{
 		clientType: model.AICodeClientCodex,
 		name:       "Codex",
 		roots:      model.CodexSessionRoots,
@@ -79,8 +83,8 @@ var (
 	fetchCursorUsageForBackfill = model.FetchCursorUsageSessions
 )
 
-func commandCursorBackfill(c *cli.Context) error {
-	return runAICodeBackfill(c, aiCodeBackfillSource{
+func commandCursorBackfill(ctx context.Context, c *cli.Command) error {
+	return runAICodeBackfill(ctx, c, aiCodeBackfillSource{
 		clientType: model.AICodeClientCursor,
 		name:       "Cursor",
 		scan: func(ctx context.Context, cfg model.ShellTimeConfig, opts model.BackfillOptions) (*model.BackfillParseResult, error) {
@@ -93,8 +97,8 @@ func commandCursorBackfill(c *cli.Context) error {
 	})
 }
 
-func commandAgyBackfill(c *cli.Context) error {
-	return runAICodeBackfill(c, aiCodeBackfillSource{
+func commandAgyBackfill(ctx context.Context, c *cli.Command) error {
+	return runAICodeBackfill(ctx, c, aiCodeBackfillSource{
 		clientType: model.AICodeClientAntigravity,
 		name:       "Antigravity",
 		roots:      model.AntigravityDataRoots,
@@ -138,14 +142,14 @@ type backfillPlan struct {
 	archived []*model.BackfillSession
 }
 
-func runAICodeBackfill(c *cli.Context, src aiCodeBackfillSource) error {
-	ctx, span := commandTracer.Start(c.Context, "aicode.backfill", trace.WithSpanKind(trace.SpanKindClient))
+func runAICodeBackfill(ctx context.Context, c *cli.Command, src aiCodeBackfillSource) error {
+	ctx, span := commandTracer.Start(ctx, "aicode.backfill", trace.WithSpanKind(trace.SpanKindClient))
 	defer span.End()
 	span.SetAttributes(attribute.String("clientType", src.clientType))
 
 	SetupLogger(os.ExpandEnv("$HOME/" + model.COMMAND_BASE_STORAGE_FOLDER))
 
-	opts, err := backfillOptionsFromFlags(c)
+	opts, err := backfillOptionsFromFlags(ctx, c)
 	if err != nil {
 		return err
 	}
@@ -251,7 +255,7 @@ func runAICodeBackfill(c *cli.Context, src aiCodeBackfillSource) error {
 	return nil
 }
 
-func backfillOptionsFromFlags(c *cli.Context) (model.BackfillOptions, error) {
+func backfillOptionsFromFlags(ctx context.Context, c *cli.Command) (model.BackfillOptions, error) {
 	opts := model.BackfillOptions{NoPrompts: c.Bool("no-prompts"), Now: time.Now()}
 	if v := c.String("since"); v != "" {
 		day, err := time.ParseInLocation(time.DateOnly, v, time.Local)

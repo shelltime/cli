@@ -17,7 +17,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/trace/noop"
 )
@@ -52,8 +52,8 @@ func TestX3CommandTrack_ConfigReadError(t *testing.T) {
 	_, mc := x3SetupTrack(t)
 	mc.On("ReadConfigFile", mock.Anything).Return(model.ShellTimeConfig{}, assert.AnError)
 
-	app := &cli.App{Name: "t", Commands: []*cli.Command{TrackCommand}}
-	err := app.Run([]string{"t", "track", "--phase", "pre", "--shell", "bash", "--command", "ls", "--id", "1"})
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{TrackCommand}}
+	err := app.Run(context.Background(), []string{"t", "track", "--phase", "pre", "--shell", "bash", "--command", "ls", "--id", "1"})
 	require.Error(t, err)
 	assert.ErrorIs(t, err, assert.AnError)
 	assert.Equal(t, 0, ExitCode(err), "a hook command never fails the shell")
@@ -69,8 +69,8 @@ func TestX3CommandTrack_ExcludedCommand(t *testing.T) {
 		Exclude:    []string{"secret*"},
 	}, nil)
 
-	app := &cli.App{Name: "t", Commands: []*cli.Command{TrackCommand}}
-	require.NoError(t, app.Run([]string{"t", "track", "--phase", "pre", "--shell", "bash", "--command", "secret-cmd", "--id", "1"}))
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{TrackCommand}}
+	require.NoError(t, app.Run(context.Background(), []string{"t", "track", "--phase", "pre", "--shell", "bash", "--command", "secret-cmd", "--id", "1"}))
 
 	// Excluded command must not create the pre storage file.
 	_, statErr := os.Stat(filepath.Join(model.GetCommandsStoragePath(), "pre.txt"))
@@ -85,8 +85,8 @@ func TestX3CommandTrack_PrePersistsLocally(t *testing.T) {
 		SocketPath: x3UnreadySocket(t),
 	}, nil)
 
-	app := &cli.App{Name: "t", Commands: []*cli.Command{TrackCommand}}
-	require.NoError(t, app.Run([]string{"t", "track", "--phase", "pre", "--shell", "bash", "--command", "echo hi", "--id", "7"}))
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{TrackCommand}}
+	require.NoError(t, app.Run(context.Background(), []string{"t", "track", "--phase", "pre", "--shell", "bash", "--command", "echo hi", "--id", "7"}))
 
 	data, err := os.ReadFile(filepath.Join(model.GetCommandsStoragePath(), "pre.txt"))
 	require.NoError(t, err)
@@ -115,10 +115,10 @@ func TestX3CommandTrack_PostSavesAndSyncs(t *testing.T) {
 	}
 	mc.On("ReadConfigFile", mock.Anything).Return(cfg, nil)
 
-	app := &cli.App{Name: "t", Commands: []*cli.Command{TrackCommand}}
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{TrackCommand}}
 	// Pre then post for the same session/command so a complete pair exists.
-	require.NoError(t, app.Run([]string{"t", "track", "--phase", "pre", "--shell", "bash", "--command", "ls -la", "--id", "99"}))
-	require.NoError(t, app.Run([]string{"t", "track", "--phase", "post", "--shell", "bash", "--command", "ls -la", "--id", "99", "--result", "0"}))
+	require.NoError(t, app.Run(context.Background(), []string{"t", "track", "--phase", "pre", "--shell", "bash", "--command", "ls -la", "--id", "99"}))
+	require.NoError(t, app.Run(context.Background(), []string{"t", "track", "--phase", "post", "--shell", "bash", "--command", "ls -la", "--id", "99", "--result", "0"}))
 
 	assert.GreaterOrEqual(t, calls.Load(), int32(1), "post phase should sync the batch over HTTP")
 }
@@ -132,8 +132,8 @@ func TestX3CommandTrack_StaleSocketFallsBackToLocalSave(t *testing.T) {
 	require.NoError(t, os.WriteFile(stale, []byte("not a socket"), 0o644))
 	mc.On("ReadConfigFile", mock.Anything).Return(model.ShellTimeConfig{SocketPath: stale}, nil)
 
-	app := &cli.App{Name: "t", Commands: []*cli.Command{TrackCommand}}
-	require.NoError(t, app.Run([]string{"t", "track", "--phase", "pre", "--shell", "bash", "--command", "echo stale", "--id", "3"}))
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{TrackCommand}}
+	require.NoError(t, app.Run(context.Background(), []string{"t", "track", "--phase", "pre", "--shell", "bash", "--command", "echo stale", "--id", "3"}))
 
 	data, err := os.ReadFile(filepath.Join(model.GetCommandsStoragePath(), "pre.txt"))
 	require.NoError(t, err)

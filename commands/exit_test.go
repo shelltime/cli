@@ -2,6 +2,7 @@ package commands
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"os/exec"
@@ -10,7 +11,7 @@ import (
 	"github.com/gookit/color"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 )
 
 func TestExitCode(t *testing.T) {
@@ -66,13 +67,13 @@ func TestShouldLog(t *testing.T) {
 }
 
 func TestHookAction(t *testing.T) {
-	failing := hookAction(func(*cli.Context) error { return errors.New("offline") })
-	err := failing(nil)
+	failing := hookAction(func(context.Context, *cli.Command) error { return errors.New("offline") })
+	err := failing(context.Background(), nil)
 	assert.EqualError(t, err, "offline")
 	assert.Equal(t, 0, ExitCode(err))
 
-	ok := hookAction(func(*cli.Context) error { return nil })
-	assert.NoError(t, ok(nil))
+	ok := hookAction(func(context.Context, *cli.Command) error { return nil })
+	assert.NoError(t, ok(context.Background(), nil))
 }
 
 func TestReportError(t *testing.T) {
@@ -111,23 +112,23 @@ func TestReported(t *testing.T) {
 }
 
 func TestSetUsageErrors(t *testing.T) {
-	own := func(*cli.Context, error, bool) error { return nil }
+	own := func(context.Context, *cli.Command, error, bool) error { return nil }
 	sub := &cli.Command{Name: "ls"}
 	cmds := []*cli.Command{
 		{Name: "query"},
 		{Name: "doctor", OnUsageError: own},
-		{Name: "vault", Subcommands: []*cli.Command{sub}},
+		{Name: "vault", Commands: []*cli.Command{sub}},
 	}
 	SetUsageErrors(cmds)
 	assert.NotNil(t, cmds[0].OnUsageError)
 	assert.NotNil(t, sub.OnUsageError)
 	// A command's own handler stays
-	assert.Nil(t, cmds[1].OnUsageError(nil, nil, true))
+	assert.Nil(t, cmds[1].OnUsageError(context.Background(), nil, nil, true))
 }
 
 func TestUsageErrorPrintsOnce(t *testing.T) {
 	var out bytes.Buffer
-	app := &cli.App{
+	app := &cli.Command{
 		Name:      "shelltime",
 		Writer:    &out,
 		ErrWriter: &out,
@@ -135,13 +136,13 @@ func TestUsageErrorPrintsOnce(t *testing.T) {
 		Commands: []*cli.Command{{
 			Name:   "query",
 			Flags:  []cli.Flag{&cli.BoolFlag{Name: "show-context"}},
-			Action: func(*cli.Context) error { return nil },
+			Action: func(context.Context, *cli.Command) error { return nil },
 		}},
 	}
 	app.OnUsageError = UsageError
 	SetUsageErrors(app.Commands)
 
-	err := app.Run([]string{"shelltime", "query", "--bogus"})
+	err := app.Run(context.Background(), []string{"shelltime", "query", "--bogus"})
 	require.Error(t, err)
 	assert.Equal(t, 1, ExitCode(err))
 	assert.Contains(t, out.String(), "Incorrect Usage: flag provided but not defined: -bogus")
@@ -149,13 +150,13 @@ func TestUsageErrorPrintsOnce(t *testing.T) {
 
 	// A mistyped flag gets the "Did you mean" the default handler gave
 	out.Reset()
-	require.Error(t, app.Run([]string{"shelltime", "query", "--sho-context"}))
+	require.Error(t, app.Run(context.Background(), []string{"shelltime", "query", "--sho-context"}))
 	assert.Contains(t, out.String(), "Did you mean \"--show-context\"?")
 
 	// A command that hides its help gets none, as with the default handler
 	app.Commands[0].HideHelp = true
 	out.Reset()
-	require.Error(t, app.Run([]string{"shelltime", "query", "--bogus"}))
+	require.Error(t, app.Run(context.Background(), []string{"shelltime", "query", "--bogus"}))
 	assert.Contains(t, out.String(), "Incorrect Usage")
 	assert.NotContains(t, out.String(), "USAGE")
 	app.Commands[0].HideHelp = false
@@ -170,14 +171,14 @@ func TestUsageErrorPrintsOnce(t *testing.T) {
 func TestHookCommandsKeepTheirUsageErrors(t *testing.T) {
 	SetUsageErrors([]*cli.Command{GCCommand, TrackCommand})
 	for _, c := range []*cli.Command{GCCommand, TrackCommand} {
-		err := c.OnUsageError(nil, errors.New("flag provided but not defined: -new"), true)
+		err := c.OnUsageError(context.Background(), nil, errors.New("flag provided but not defined: -new"), true)
 		assert.Equal(t, 0, ExitCode(err), c.Name)
 		var out bytes.Buffer
 		ReportError(&out, err)
 		assert.Empty(t, out.String(), c.Name)
 	}
 	for _, c := range []*cli.Command{GCCommand, TrackCommand} {
-		err := c.OnUsageError(nil, errors.New("flag provided but not defined: -new"), true)
+		err := c.OnUsageError(context.Background(), nil, errors.New("flag provided but not defined: -new"), true)
 		assert.False(t, ShouldLog(err), "nothing is logged at every shell start: %s", c.Name)
 	}
 }

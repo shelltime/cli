@@ -2,20 +2,22 @@
 package commands
 
 import (
+	"context"
 	"os"
 
 	"github.com/gookit/color"
 	"github.com/malamtime/cli/model"
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 )
 
 var HooksUninstallCommand = &cli.Command{
-	Name:   "uninstall",
-	Usage:  "Uninstall shelltime shell hooks",
-	Action: commandHooksUninstall,
+	Name:         "uninstall",
+	Usage:        "Uninstall shelltime shell hooks",
+	Action:       commandHooksUninstall,
+	StopOnNthArg: flagsEndAtFirstArg,
 }
 
-func commandHooksUninstall(c *cli.Context) error {
+func commandHooksUninstall(ctx context.Context, c *cli.Command) error {
 	color.Yellow.Println("🔍 Starting hooks uninstallation...")
 
 	shell := os.Getenv("SHELL")

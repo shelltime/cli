@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -11,7 +12,7 @@ import (
 	"github.com/malamtime/cli/model"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/trace/noop"
 )
@@ -42,8 +43,8 @@ func TestX3CCStatusline_StdinTimeoutFallback(t *testing.T) {
 		_ = r.Close()
 	})
 
-	app := &cli.App{Name: "t", Commands: []*cli.Command{CCStatuslineCommand}}
-	require.NoError(t, app.Run([]string{"t", "statusline"}))
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{CCStatuslineCommand}}
+	require.NoError(t, app.Run(context.Background(), []string{"t", "statusline"}))
 }
 
 // TestX3PullDotfiles_FileWithNoRecordsSkipped covers the dotfiles_pull branch
@@ -78,8 +79,8 @@ func TestX3PullDotfiles_FileWithNoRecordsSkipped(t *testing.T) {
 		WebEndpoint: "https://shelltime.xyz",
 	}, nil)
 
-	app := &cli.App{Name: "t", Commands: []*cli.Command{DotfilesCommand}}
-	require.NoError(t, app.Run([]string{"t", "dotfiles", "pull", "--apps", "bash"}))
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{DotfilesCommand}}
+	require.NoError(t, app.Run(context.Background(), []string{"t", "dotfiles", "pull", "--apps", "bash"}))
 }
 
 // TestX3CommandGrep_ServerErrorTableFormat covers the non-JSON (table) error
@@ -105,9 +106,9 @@ func TestX3CommandGrep_ServerErrorTableFormat(t *testing.T) {
 		APIEndpoint: srv.URL,
 	}, nil)
 
-	app := &cli.App{Name: "t", Commands: []*cli.Command{GrepCommand}}
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{GrepCommand}}
 	// Default (table) format -> the color.Red error-print branch, returns nil.
-	require.NoError(t, app.Run([]string{"t", "rg", "git"}))
+	require.NoError(t, app.Run(context.Background(), []string{"t", "rg", "git"}))
 }
 
 // TestX3OutputGrepJSON_Marshalable is a tiny direct check ensuring the JSON

@@ -13,7 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/trace/noop"
 )
@@ -92,10 +92,10 @@ func TestImportAliases_ConfigReadError(t *testing.T) {
 	mc := setupAliasTest(t)
 	mc.On("ReadConfigFile", mock.Anything).Return(model.ShellTimeConfig{}, assert.AnError)
 
-	app := &cli.App{Name: "t", Commands: []*cli.Command{AliasCommand}}
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{AliasCommand}}
 	// Point both config files at non-existent paths so path expansion succeeds
 	// but the config read fails first.
-	err := app.Run([]string{"t", "alias", "import",
+	err := app.Run(context.Background(), []string{"t", "alias", "import",
 		"--zsh-config", filepath.Join(t.TempDir(), "nope-zsh"),
 		"--fish-config", filepath.Join(t.TempDir(), "nope-fish"),
 	})
@@ -112,8 +112,8 @@ func TestImportAliases_NoConfigFilesPresent(t *testing.T) {
 
 	// Neither config file exists -> os.Stat fails for both -> no server calls,
 	// action returns nil.
-	app := &cli.App{Name: "t", Commands: []*cli.Command{AliasCommand}}
-	err := app.Run([]string{"t", "alias", "import",
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{AliasCommand}}
+	err := app.Run(context.Background(), []string{"t", "alias", "import",
 		"--zsh-config", filepath.Join(t.TempDir(), "missing-zsh"),
 		"--fish-config", filepath.Join(t.TempDir(), "missing-fish"),
 	})
@@ -142,8 +142,8 @@ func TestImportAliases_SendsZshAliasesToServer(t *testing.T) {
 	zshPath := filepath.Join(dir, ".zshrc")
 	require.NoError(t, os.WriteFile(zshPath, []byte("alias gs='git status'\nalias ll='ls -la'\n"), 0644))
 
-	app := &cli.App{Name: "t", Commands: []*cli.Command{AliasCommand}}
-	err := app.Run([]string{"t", "alias", "import",
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{AliasCommand}}
+	err := app.Run(context.Background(), []string{"t", "alias", "import",
 		"--zsh-config", zshPath,
 		"--fish-config", filepath.Join(dir, "missing-fish"),
 	})
@@ -172,8 +172,8 @@ func TestImportAliases_EmptyAliasFileSkipsServer(t *testing.T) {
 	zshPath := filepath.Join(dir, ".zshrc")
 	require.NoError(t, os.WriteFile(zshPath, []byte("# only comments\n\n"), 0644))
 
-	app := &cli.App{Name: "t", Commands: []*cli.Command{AliasCommand}}
-	err := app.Run([]string{"t", "alias", "import",
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{AliasCommand}}
+	err := app.Run(context.Background(), []string{"t", "alias", "import",
 		"--zsh-config", zshPath,
 		"--fish-config", filepath.Join(dir, "missing-fish"),
 	})
@@ -199,8 +199,8 @@ func TestImportAliases_ServerErrorPropagates(t *testing.T) {
 	zshPath := filepath.Join(dir, ".zshrc")
 	require.NoError(t, os.WriteFile(zshPath, []byte("alias gs='git status'\n"), 0644))
 
-	app := &cli.App{Name: "t", Commands: []*cli.Command{AliasCommand}}
-	err := app.Run([]string{"t", "alias", "import",
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{AliasCommand}}
+	err := app.Run(context.Background(), []string{"t", "alias", "import",
 		"--zsh-config", zshPath,
 		"--fish-config", filepath.Join(dir, "missing-fish"),
 	})

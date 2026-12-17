@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/trace/noop"
 )
@@ -96,9 +96,9 @@ func TestC2CommandGC_LargeLogFileCleanedWithoutForce(t *testing.T) {
 		LogCleanup: &model.LogCleanup{ThresholdMB: 1},
 	}, nil)
 
-	app := &cli.App{Name: "t", Commands: []*cli.Command{GCCommand}}
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{GCCommand}}
 	// No --withLog: cleanup is size-based; the oversized file is freed (freedBytes>0).
-	require.NoError(t, app.Run([]string{"t", "gc", "--skipLogCreation"}))
+	require.NoError(t, app.Run(context.Background(), []string{"t", "gc", "--skipLogCreation"}))
 
 	_, statErr := os.Stat(logPath)
 	assert.True(t, os.IsNotExist(statErr), "oversized log.log should be removed by size-based cleanup")
@@ -117,8 +117,8 @@ func TestC2CommandGC_SmallLogFileKeptWithoutForce(t *testing.T) {
 		LogCleanup: &model.LogCleanup{ThresholdMB: 100},
 	}, nil)
 
-	app := &cli.App{Name: "t", Commands: []*cli.Command{GCCommand}}
-	require.NoError(t, app.Run([]string{"t", "gc", "--skipLogCreation"}))
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{GCCommand}}
+	require.NoError(t, app.Run(context.Background(), []string{"t", "gc", "--skipLogCreation"}))
 
 	_, statErr := os.Stat(logPath)
 	assert.NoError(t, statErr, "small log.log must be kept when below threshold and not forced")

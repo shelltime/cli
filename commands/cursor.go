@@ -1,13 +1,15 @@
 package commands
 
 import (
-	"github.com/urfave/cli/v2"
+	"context"
+
+	"github.com/urfave/cli/v3"
 )
 
 var CursorCommand = &cli.Command{
 	Name:  "cursor",
 	Usage: "Cursor integration commands",
-	Subcommands: []*cli.Command{
+	Commands: []*cli.Command{
 		CursorInstallCommand,
 		CursorUninstallCommand,
 		CursorBackfillCommand,
@@ -25,7 +27,8 @@ var CursorInstallCommand = &cli.Command{
 			Usage:   "install into ~/.cursor/hooks.json, which Cursor runs in every folder on this machine (Cloud Agents run only a repository's hooks)",
 		},
 	},
-	Action: commandCursorInstall,
+	Action:       commandCursorInstall,
+	StopOnNthArg: flagsEndAtFirstArg,
 }
 
 var CursorUninstallCommand = &cli.Command{
@@ -39,17 +42,18 @@ var CursorUninstallCommand = &cli.Command{
 			Usage:   "remove only the ShellTime hooks in ~/.cursor/hooks.json, leaving the repository's",
 		},
 	},
-	Action: commandCursorUninstall,
+	Action:       commandCursorUninstall,
+	StopOnNthArg: flagsEndAtFirstArg,
 }
 
-func commandCursorInstall(c *cli.Context) error {
-	if err := installAgentHooks(cursorHooks, globalFlag(c)); err != nil {
+func commandCursorInstall(ctx context.Context, c *cli.Command) error {
+	if err := installAgentHooks(cursorHooks, globalFlag(ctx, c)); err != nil {
 		return err
 	}
 	printAgentHooksPrivacyNote("Cursor")
 	return nil
 }
 
-func commandCursorUninstall(c *cli.Context) error {
-	return uninstallAgentHooks(cursorHooks, globalFlag(c))
+func commandCursorUninstall(ctx context.Context, c *cli.Command) error {
+	return uninstallAgentHooks(cursorHooks, globalFlag(ctx, c))
 }

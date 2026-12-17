@@ -10,17 +10,18 @@ import (
 
 	"github.com/gookit/color"
 	"github.com/malamtime/cli/model"
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 )
 
 var HooksInstallCommand = &cli.Command{
-	Name:   "install",
-	Usage:  "Install shelltime shell hooks",
-	Action: commandHooksInstall,
+	Name:         "install",
+	Usage:        "Install shelltime shell hooks",
+	Action:       commandHooksInstall,
+	StopOnNthArg: flagsEndAtFirstArg,
 }
 
-func commandHooksInstall(c *cli.Context) error {
-	if !shellHooksInstallable(c.Context) {
+func commandHooksInstall(ctx context.Context, c *cli.Command) error {
+	if !shellHooksInstallable(ctx) {
 		return nil
 	}
 

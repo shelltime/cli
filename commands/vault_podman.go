@@ -13,7 +13,7 @@ import (
 
 	"github.com/gookit/color"
 	"github.com/malamtime/cli/model"
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 	"go.opentelemetry.io/otel/trace"
 )
 
@@ -119,6 +119,7 @@ plain podman secrets from the values instead, which podman then keeps.`,
 		},
 	}, vaultPickFlags()...),
 	Action:       commandVaultPodmanSync,
+	StopOnNthArg: flagsEndAtFirstArg,
 	OnUsageError: vaultUsageError,
 }
 
@@ -136,16 +137,16 @@ var vaultPodmanLookupCommand = &cli.Command{
 		},
 	},
 	Action:       commandVaultPodmanLookup,
+	StopOnNthArg: flagsEndAtFirstArg,
 	OnUsageError: vaultUsageError,
 }
 
-func commandVaultPodmanSync(c *cli.Context) error {
-	ctx, span := commandTracer.Start(c.Context, "vault-podman-sync", trace.WithSpanKind(trace.SpanKindClient))
+func commandVaultPodmanSync(ctx context.Context, c *cli.Command) error {
+	ctx, span := commandTracer.Start(ctx, "vault-podman-sync", trace.WithSpanKind(trace.SpanKindClient))
 	defer span.End()
-	c.Context = ctx
 	SetupLogger(os.ExpandEnv("$HOME/" + model.COMMAND_BASE_STORAGE_FOLDER))
 
-	rest, err := vaultArgs(c)
+	rest, err := vaultArgs(ctx, c)
 	if err != nil {
 		return vaultFail(err)
 	}
@@ -153,7 +154,7 @@ func commandVaultPodmanSync(c *cli.Context) error {
 	if kind != "env" && kind != "mount" {
 		return vaultFail(fmt.Errorf("unsupported type: %s. Use 'env' or 'mount'", kind))
 	}
-	sel, err := vaultSelection(c, rest)
+	sel, err := vaultSelection(ctx, c, rest)
 	if err != nil {
 		return vaultFail(err)
 	}
@@ -175,7 +176,7 @@ func commandVaultPodmanSync(c *cli.Context) error {
 		}
 	}
 
-	endpoint, err := vaultEndpoint(c)
+	endpoint, err := vaultEndpoint(ctx, c)
 	if err != nil {
 		return vaultFail(err)
 	}
@@ -201,7 +202,7 @@ func commandVaultPodmanSync(c *cli.Context) error {
 
 	var values map[string][]byte
 	if storeValues {
-		if values, err = vaultPodmanValues(c, items, kind); err != nil {
+		if values, err = vaultPodmanValues(ctx, c, items, kind); err != nil {
 			return vaultFail(err)
 		}
 	}
@@ -413,8 +414,8 @@ func vaultPodmanMissing(ctx context.Context, endpoint model.Endpoint, sel model.
 
 // vaultPodmanValues reads the items' values for --store-values: what the
 // lookup would print.
-func vaultPodmanValues(c *cli.Context, items []model.VaultItem, kind string) (map[string][]byte, error) {
-	read, err := vaultReadValues(c, model.VaultSelection{Names: vaultItemNames(items)})
+func vaultPodmanValues(ctx context.Context, c *cli.Command, items []model.VaultItem, kind string) (map[string][]byte, error) {
+	read, err := vaultReadValues(ctx, c, model.VaultSelection{Names: vaultItemNames(items)})
 	if err != nil {
 		return nil, err
 	}
@@ -464,13 +465,12 @@ func vaultItemNames(items []model.VaultItem) []string {
 	return names
 }
 
-func commandVaultPodmanLookup(c *cli.Context) error {
-	ctx, span := commandTracer.Start(c.Context, "vault-podman-lookup", trace.WithSpanKind(trace.SpanKindClient))
+func commandVaultPodmanLookup(ctx context.Context, c *cli.Command) error {
+	ctx, span := commandTracer.Start(ctx, "vault-podman-lookup", trace.WithSpanKind(trace.SpanKindClient))
 	defer span.End()
-	c.Context = ctx
 	SetupLogger(os.ExpandEnv("$HOME/" + model.COMMAND_BASE_STORAGE_FOLDER))
 
-	rest, err := vaultArgs(c)
+	rest, err := vaultArgs(ctx, c)
 	if err != nil {
 		return vaultFail(err)
 	}
@@ -481,7 +481,7 @@ func commandVaultPodmanLookup(c *cli.Context) error {
 	if err != nil {
 		return vaultFail(err)
 	}
-	endpoint, err := vaultEndpoint(c)
+	endpoint, err := vaultEndpoint(ctx, c)
 	if err != nil {
 		return vaultFail(err)
 	}

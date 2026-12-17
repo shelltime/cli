@@ -2,13 +2,14 @@ package commands
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"io"
 	"os"
 	"os/exec"
 
 	"github.com/gookit/color"
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 )
 
 // ErrInitIncomplete is init's error when a step failed and init went on with the others:
@@ -31,15 +32,16 @@ var InitCommand *cli.Command = &cli.Command{
 			Usage: "Print every step's details instead of one line per step",
 		},
 	},
-	Action: commandInit,
+	Action:       commandInit,
+	StopOnNthArg: flagsEndAtFirstArg,
 }
 
-func commandInit(c *cli.Context) error {
+func commandInit(ctx context.Context, c *cli.Command) error {
 	verbose := c.Bool("verbose")
 	color.Yellow.Println("Initializing ShellTime...")
 
 	// Step 1: Authenticate
-	if err := authenticate(c, verbose); err != nil {
+	if err := authenticate(ctx, c, verbose); err != nil {
 		return err
 	}
 	if !verbose {
@@ -48,17 +50,17 @@ func commandInit(c *cli.Context) error {
 
 	// Step 2: Install shell hooks. A shell that fails doesn't stop the other steps.
 	if verbose {
-		if err := commandHooksInstall(c); err != nil {
+		if err := commandHooksInstall(ctx, c); err != nil {
 			return err
 		}
-	} else if shellHooksInstallable(c.Context) {
+	} else if shellHooksInstallable(ctx) {
 		printHookSummary(installShellHooks())
 	}
 
 	// Step 3: Install daemon service. A machine that can't run it (no systemd, a container)
 	// still gets the agents' configs, so `shelltime daemon install` is all that's left once
 	// the problem is fixed.
-	daemonErr := runInitStep(verbose, func() error { return commandDaemonInstall(c) })
+	daemonErr := runInitStep(verbose, func() error { return commandDaemonInstall(ctx, c) })
 	printDaemonStep(verbose, daemonErr)
 
 	// Steps 4 and 5: Claude Code and Codex OTEL configuration

@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -11,7 +12,7 @@ import (
 
 	"github.com/gookit/color"
 	"github.com/malamtime/cli/model"
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 	"go.opentelemetry.io/otel/attribute"
 )
 
@@ -56,7 +57,8 @@ Examples:
   shelltime config enable ai.agent view,edit
   shelltime config enable ai.agent.view
   shelltime config enable ai.showTips`,
-	Action: func(c *cli.Context) error { return configSetSwitches(c, true) },
+	Action:       func(ctx context.Context, c *cli.Command) error { return configSetSwitches(ctx, c, true) },
+	StopOnNthArg: flagsEndAtFirstArg,
 }
 
 var ConfigDisableCommand *cli.Command = &cli.Command{
@@ -70,11 +72,12 @@ Examples:
   shelltime config disable ai.agent view,edit,delete
   shelltime config disable ai.showTips
   shelltime config disable agentHooks.sendContent`,
-	Action: func(c *cli.Context) error { return configSetSwitches(c, false) },
+	Action:       func(ctx context.Context, c *cli.Command) error { return configSetSwitches(ctx, c, false) },
+	StopOnNthArg: flagsEndAtFirstArg,
 }
 
-func configSetSwitches(c *cli.Context, on bool) error {
-	ctx, span := commandTracer.Start(c.Context, "config.set")
+func configSetSwitches(ctx context.Context, c *cli.Command, on bool) error {
+	ctx, span := commandTracer.Start(ctx, "config.set")
 	defer span.End()
 
 	configDir := os.ExpandEnv("$HOME/" + model.COMMAND_BASE_STORAGE_FOLDER)

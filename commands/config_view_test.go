@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"testing"
@@ -9,7 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/trace/noop"
 )
@@ -239,8 +240,8 @@ func TestConfigViewAction_UnsupportedFormat(t *testing.T) {
 	t.Cleanup(cleanup)
 	_ = mc // not consulted when format is invalid
 
-	app := &cli.App{Name: "t", Commands: []*cli.Command{ConfigViewCommand}}
-	err := app.Run([]string{"t", "view", "-f", "xml"})
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{ConfigViewCommand}}
+	err := app.Run(context.Background(), []string{"t", "view", "-f", "xml"})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "unsupported format")
 }
@@ -251,8 +252,8 @@ func TestConfigViewAction_JSONSuccess(t *testing.T) {
 
 	mc.On("ReadConfigFile", mock.Anything).Return(model.ShellTimeConfig{Token: "abcdefghwxyz"}, nil)
 
-	app := &cli.App{Name: "t", Commands: []*cli.Command{ConfigViewCommand}}
-	err := app.Run([]string{"t", "view", "-f", "json"})
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{ConfigViewCommand}}
+	err := app.Run(context.Background(), []string{"t", "view", "-f", "json"})
 	assert.NoError(t, err)
 }
 
@@ -262,9 +263,9 @@ func TestConfigViewAction_TableSuccess(t *testing.T) {
 
 	mc.On("ReadConfigFile", mock.Anything).Return(model.ShellTimeConfig{Token: "abcdefghwxyz", FlushCount: 9}, nil)
 
-	app := &cli.App{Name: "t", Commands: []*cli.Command{ConfigViewCommand}}
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{ConfigViewCommand}}
 	// default format is table
-	err := app.Run([]string{"t", "view"})
+	err := app.Run(context.Background(), []string{"t", "view"})
 	assert.NoError(t, err)
 }
 
@@ -274,8 +275,8 @@ func TestConfigViewAction_ConfigReadError(t *testing.T) {
 
 	mc.On("ReadConfigFile", mock.Anything).Return(model.ShellTimeConfig{}, errors.New("boom"))
 
-	app := &cli.App{Name: "t", Commands: []*cli.Command{ConfigViewCommand}}
-	err := app.Run([]string{"t", "view", "-f", "json"})
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{ConfigViewCommand}}
+	err := app.Run(context.Background(), []string{"t", "view", "-f", "json"})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "failed to read config")
 }
