@@ -61,7 +61,7 @@ func TestGoChannel_DrainWaitsForHandledMessages(t *testing.T) {
 		}
 	}()
 
-	for i := 0; i < 3; i++ {
+	for range 3 {
 		require.NoError(t, ch.Publish(PubSubTopic, message.NewMessage(watermill.NewUUID(), []byte("{}"))))
 	}
 

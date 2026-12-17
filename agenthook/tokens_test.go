@@ -192,7 +192,7 @@ func TestAntigravityPostInvocationTranscriptUsage(t *testing.T) {
 		for i := range pad {
 			pad[i] = 'a'
 		}
-		for step := 0; step < 45; step++ {
+		for range 45 {
 			buf = append(buf, []byte(`{"step_index":0,"source":"USER","status":"DONE","blob":"`)...)
 			buf = append(buf, pad...)
 			buf = append(buf, []byte("\"}\n")...)

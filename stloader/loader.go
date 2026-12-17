@@ -89,7 +89,7 @@ type Loader struct {
 // NewLoader creates a new Loader with the given configuration
 func NewLoader(cfg LoaderConfig) *Loader {
 	// Apply defaults for zero values
-	if cfg.Symbols == nil || len(cfg.Symbols) == 0 {
+	if len(cfg.Symbols) == 0 {
 		cfg.Symbols = DefaultSymbols
 	}
 	if cfg.SpinInterval == 0 {
@@ -233,10 +233,7 @@ func (l *Loader) animate() {
 	// Calculate how many ticks before updating the spinner symbol
 	spinThreshold := 1
 	if l.config.EnableShining && l.config.ShineInterval > 0 {
-		spinThreshold = int(l.config.SpinInterval / l.config.ShineInterval)
-		if spinThreshold < 1 {
-			spinThreshold = 1
-		}
+		spinThreshold = max(int(l.config.SpinInterval/l.config.ShineInterval), 1)
 	}
 
 	spinCounter := 0

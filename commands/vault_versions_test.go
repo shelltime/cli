@@ -195,8 +195,8 @@ func TestVaultRunEnv(t *testing.T) {
 	env := vaultRunEnv(
 		[]string{"PATH=/bin", "API_KEY=from-the-shell", "HOME=/home/me", "API_KEY=again", "EMPTY="},
 		[]model.VaultValue{
-			{VaultItem: model.VaultItem{Name: "API_KEY"}, Value: "sk-123"},
-			{VaultItem: model.VaultItem{Name: "NEW_ONE"}, Value: "x"},
+			{Name: "API_KEY", Value: "sk-123"},
+			{Name: "NEW_ONE", Value: "x"},
 		},
 	)
 	assert.Equal(t, []string{"PATH=/bin", "HOME=/home/me", "EMPTY="}, env)

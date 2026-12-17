@@ -56,7 +56,7 @@ func (l *LinuxDaemonInstaller) ensureUserSystemdSession() error {
 	}
 
 	// Wait for runtime directory to be created (up to 5 seconds)
-	for i := 0; i < 10; i++ {
+	for range 10 {
 		time.Sleep(500 * time.Millisecond)
 		if _, err := os.Stat(runtimeDir); err == nil {
 			return nil

@@ -13,7 +13,7 @@ func TestQueryCommandStream_ErrorResponseBody(t *testing.T) {
 	tests := []struct {
 		name           string
 		statusCode     int
-		responseBody   interface{}
+		responseBody   any
 		expectedErrMsg string
 	}{
 		{

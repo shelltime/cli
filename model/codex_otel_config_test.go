@@ -28,18 +28,18 @@ func TestCodexOtelConfig_InstallCreatesConfig(t *testing.T) {
 	data, err := os.ReadFile(configPath)
 	require.NoError(t, err)
 
-	var parsed map[string]interface{}
+	var parsed map[string]any
 	require.NoError(t, toml.Unmarshal(data, &parsed))
-	otel, ok := parsed["otel"].(map[string]interface{})
+	otel, ok := parsed["otel"].(map[string]any)
 	require.True(t, ok, "otel table should be present")
 	assert.Equal(t, true, otel["log_user_prompt"])
 	assert.Equal(t, true, otel["log_agent_responses"])
 	assert.Equal(t, true, otel["log_guardian_assessments"])
 	assert.Equal(t, false, otel["log_sse_deltas"], "per-chunk SSE events are turned off at the source")
 
-	exporter, ok := otel["exporter"].(map[string]interface{})
+	exporter, ok := otel["exporter"].(map[string]any)
 	require.True(t, ok)
-	grpc, ok := exporter["otlp-grpc"].(map[string]interface{})
+	grpc, ok := exporter["otlp-grpc"].(map[string]any)
 	require.True(t, ok)
 	assert.Equal(t, AICodeOtelEndpoint, grpc["endpoint"])
 
@@ -63,7 +63,7 @@ func TestCodexOtelConfig_InstallPreservesExistingKeys(t *testing.T) {
 
 	data, err := os.ReadFile(configPath)
 	require.NoError(t, err)
-	var parsed map[string]interface{}
+	var parsed map[string]any
 	require.NoError(t, toml.Unmarshal(data, &parsed))
 	assert.Equal(t, "gpt-5", parsed["model"], "existing keys must be preserved")
 	assert.Contains(t, parsed, "otel")
@@ -91,7 +91,7 @@ func TestCodexOtelConfig_Uninstall(t *testing.T) {
 
 	data, err := os.ReadFile(configPath)
 	require.NoError(t, err)
-	var parsed map[string]interface{}
+	var parsed map[string]any
 	require.NoError(t, toml.Unmarshal(data, &parsed))
 	assert.Equal(t, "gpt-5", parsed["model"], "unrelated keys survive uninstall")
 	assert.NotContains(t, parsed, "otel")
@@ -164,11 +164,11 @@ func TestCodexOtelConfig_Endpoint(t *testing.T) {
 	assert.Error(t, err)
 }
 
-func readCodexConfig(t *testing.T, path string) map[string]interface{} {
+func readCodexConfig(t *testing.T, path string) map[string]any {
 	t.Helper()
 	data, err := os.ReadFile(path)
 	require.NoError(t, err)
-	var parsed map[string]interface{}
+	var parsed map[string]any
 	require.NoError(t, toml.Unmarshal(data, &parsed))
 	return parsed
 }
@@ -203,7 +203,7 @@ func TestCodexOtelConfig_InstallMergesIntoExistingOtelTable(t *testing.T) {
 	assert.Equal(t, "gpt-5-codex", parsed["model"])
 	assert.Contains(t, parsed, "profiles", "other tables survive")
 
-	otel := parsed["otel"].(map[string]interface{})
+	otel := parsed["otel"].(map[string]any)
 	assert.Equal(t, "dev", otel["environment"], "the user's other [otel] keys are kept")
 	assert.Equal(t, "none", otel["trace_exporter"])
 	assert.Equal(t, true, otel["log_user_prompt"])
@@ -211,7 +211,7 @@ func TestCodexOtelConfig_InstallMergesIntoExistingOtelTable(t *testing.T) {
 	assert.Equal(t, true, otel["log_guardian_assessments"])
 	assert.Equal(t, false, otel["log_sse_deltas"])
 	// exporter selects one exporter, so it is replaced, not merged with otlp-http.
-	assert.Equal(t, map[string]interface{}{"otlp-grpc": map[string]interface{}{"endpoint": AICodeOtelEndpoint}}, otel["exporter"])
+	assert.Equal(t, map[string]any{"otlp-grpc": map[string]any{"endpoint": AICodeOtelEndpoint}}, otel["exporter"])
 
 	endpoint, err := svc.Endpoint()
 	require.NoError(t, err)
@@ -248,9 +248,9 @@ func TestCodexOtelConfig_UninstallRemovesOnlyManagedKeys(t *testing.T) {
 	require.NoError(t, svc.Uninstall())
 
 	parsed := readCodexConfig(t, configPath)
-	otel, ok := parsed["otel"].(map[string]interface{})
+	otel, ok := parsed["otel"].(map[string]any)
 	require.True(t, ok, "[otel] stays while the user's keys are in it")
-	assert.Equal(t, map[string]interface{}{"environment": "dev", "trace_exporter": "none"}, otel)
+	assert.Equal(t, map[string]any{"environment": "dev", "trace_exporter": "none"}, otel)
 	assert.Equal(t, "gpt-5-codex", parsed["model"])
 
 	endpoint, err := svc.Endpoint()
@@ -272,7 +272,7 @@ func TestCodexOtelConfig_UninstallKeepsForeignExporter(t *testing.T) {
 	endpoint, err := svc.Endpoint()
 	require.NoError(t, err)
 	assert.Equal(t, "http://collector:4317", endpoint, "an exporter pointing elsewhere isn't shelltime's")
-	otel := readCodexConfig(t, configPath)["otel"].(map[string]interface{})
+	otel := readCodexConfig(t, configPath)["otel"].(map[string]any)
 	assert.NotContains(t, otel, "log_user_prompt")
 }
 

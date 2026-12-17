@@ -95,10 +95,10 @@ func TestSendSessionPullRequests_DeliversToDaemon(t *testing.T) {
 	select {
 	case msg := <-got:
 		assert.Equal(t, SocketMessageTypeSessionPullRequests, msg.Type)
-		payload, ok := msg.Payload.(map[string]interface{})
+		payload, ok := msg.Payload.(map[string]any)
 		require.True(t, ok)
 		assert.Equal(t, "sess-1", payload["sessionId"])
-		assert.Equal(t, []interface{}{urls[0], urls[1]}, payload["urls"])
+		assert.Equal(t, []any{urls[0], urls[1]}, payload["urls"])
 	case <-time.After(time.Second):
 		t.Fatal("session_pull_requests message not delivered")
 	}

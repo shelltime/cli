@@ -33,10 +33,8 @@ func NewCleanupTimerService(config model.ShellTimeConfig) *CleanupTimerService {
 // Start begins the periodic cleanup job
 func (s *CleanupTimerService) Start(ctx context.Context) error {
 	s.ticker = time.NewTicker(CleanupInterval)
-	s.wg.Add(1)
 
-	go func() {
-		defer s.wg.Done()
+	s.wg.Go(func() {
 
 		// NOTE: Do not run at startup, only on timer
 		// This avoids slowing daemon startup and prevents cleanup on restart loops
@@ -51,7 +49,7 @@ func (s *CleanupTimerService) Start(ctx context.Context) error {
 				return
 			}
 		}
-	}()
+	})
 
 	slog.Info("Cleanup timer service started",
 		slog.Duration("interval", CleanupInterval),

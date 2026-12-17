@@ -245,7 +245,7 @@ func (s *ClaudeSettingsAICodeOtelEnvService) ResourceMachineName() string {
 		return ""
 	}
 	attrs, _ := settings.Env["OTEL_RESOURCE_ATTRIBUTES"].(string)
-	for _, pair := range strings.Split(attrs, ",") {
+	for pair := range strings.SplitSeq(attrs, ",") {
 		key, value, ok := strings.Cut(pair, "=")
 		if ok && strings.TrimSpace(key) == "machine.name" {
 			return strings.TrimSpace(value)

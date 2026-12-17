@@ -65,7 +65,7 @@ func run() int {
 	}
 	if err != nil ||
 		cfg.EnableMetrics == nil ||
-		*cfg.EnableMetrics == false ||
+		!*cfg.EnableMetrics ||
 		uptraceDsn == "" {
 		uptraceOptions = append(
 			uptraceOptions,
@@ -100,7 +100,7 @@ func run() int {
 	}
 	app.Suggest = true
 	app.HideVersion = false
-	app.Metadata = map[string]interface{}{
+	app.Metadata = map[string]any{
 		"version": version,
 	}
 

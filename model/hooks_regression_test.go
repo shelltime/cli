@@ -73,7 +73,7 @@ func TestEmbeddedBashHookRegistersOnceWhenSourcedAgain(t *testing.T) {
 	logged, err := os.ReadFile(logPath)
 	require.NoError(t, err)
 	var pre, post int
-	for _, call := range strings.Split(string(logged), "\n") {
+	for call := range strings.SplitSeq(string(logged), "\n") {
 		if !strings.HasPrefix(call, "track ") {
 			continue
 		}

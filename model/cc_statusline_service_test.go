@@ -131,12 +131,10 @@ func TestFetchDailyStatsCached_ConcurrentSafe(t *testing.T) {
 
 	cfg := ShellTimeConfig{Token: "tok", APIEndpoint: "http://127.0.0.1:0"}
 	var wg sync.WaitGroup
-	for i := 0; i < 20; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+	for range 20 {
+		wg.Go(func() {
 			_ = FetchDailyStatsCached(context.Background(), cfg)
-		}()
+		})
 	}
 	// Should complete quickly without data races (run with -race).
 	done := make(chan struct{})

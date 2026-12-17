@@ -80,11 +80,11 @@ type keyValuePair struct {
 	value string
 }
 
-func flattenConfig(v interface{}, prefix string) []keyValuePair {
+func flattenConfig(v any, prefix string) []keyValuePair {
 	var pairs []keyValuePair
 
 	val := reflect.ValueOf(v)
-	if val.Kind() == reflect.Ptr {
+	if val.Kind() == reflect.Pointer {
 		if val.IsNil() {
 			return pairs
 		}
@@ -115,7 +115,7 @@ func flattenConfig(v interface{}, prefix string) []keyValuePair {
 		}
 
 		// Handle pointer types
-		if field.Kind() == reflect.Ptr {
+		if field.Kind() == reflect.Pointer {
 			if field.IsNil() {
 				pairs = append(pairs, keyValuePair{key: fullKey, value: "<not set>"})
 				continue

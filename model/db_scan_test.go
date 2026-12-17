@@ -22,7 +22,7 @@ func TestGetPostCommands_CopiesLinesBeyondScannerBuffer(t *testing.T) {
 	const lineCount = 12000
 	lines := make([]string, lineCount)
 	var b strings.Builder
-	for i := 0; i < lineCount; i++ {
+	for i := range lineCount {
 		lines[i] = fmt.Sprintf("line-%05d-%s", i, strings.Repeat("x", 40))
 		b.WriteString(lines[i])
 		b.WriteByte('\n')

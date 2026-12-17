@@ -20,9 +20,9 @@ import (
 func TestFetchUserProfile_Success(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, "/api/v2/graphql", r.URL.Path)
-		resp := map[string]interface{}{
-			"data": map[string]interface{}{
-				"fetchUser": map[string]interface{}{
+		resp := map[string]any{
+			"data": map[string]any{
+				"fetchUser": map[string]any{
 					"id":    42,
 					"login": "alice",
 				},
@@ -216,9 +216,9 @@ func TestFetchRateLimit_MissingScopeSkipsFetch(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(claudeDir, ".credentials.json"), []byte(content), 0o600))
 
 	// Point the usage URL at a server that flags if it is ever called.
-	var called int32
+	var called atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		atomic.AddInt32(&called, 1)
+		called.Add(1)
 		w.WriteHeader(http.StatusForbidden)
 	}))
 	defer server.Close()
@@ -229,7 +229,7 @@ func TestFetchRateLimit_MissingScopeSkipsFetch(t *testing.T) {
 
 	assert.Equal(t, "api:scope", service.GetCachedRateLimitError())
 	assert.Nil(t, service.GetCachedRateLimit())
-	assert.Equal(t, int32(0), atomic.LoadInt32(&called), "usage endpoint must not be called when scope is missing")
+	assert.Equal(t, int32(0), called.Load(), "usage endpoint must not be called when scope is missing")
 }
 
 func TestFetchRateLimit_Forbidden403SetsScopeError(t *testing.T) {

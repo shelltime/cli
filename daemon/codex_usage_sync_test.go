@@ -249,8 +249,7 @@ func TestCodexUsageSyncService_StartRunsImmediatelyAndOnTicker(t *testing.T) {
 	})
 	service.interval = 20 * time.Millisecond
 
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 
 	require.NoError(t, service.Start(ctx))
 

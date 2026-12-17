@@ -165,7 +165,6 @@ Follow Conventional Commits with scope: `fix(daemon): ...`, `feat(cli): ...`, `r
 - **Message Queue**: `ThreeDotsLabs/watermill` (in-process pub/sub for daemon)
 - **Telemetry**: `uptrace-go` for OTEL
 - **Config**: `pelletier/go-toml/v2`
-- **Git**: `go-git/v5` for branch/dirty detection
 - **gRPC**: OTEL collector protos for AICodeOtel server
 
 ## Release

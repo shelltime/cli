@@ -80,7 +80,7 @@ func TestVaultAPI(t *testing.T) {
 	assert.Equal(t, map[string]any{"value": "secret", "tags": []any{}}, gotBody, "an empty tags list clears them; a missing description keeps it")
 	assert.True(t, res.Created)
 
-	res, err = SetVaultItem(ctx, ep, "APNS_KEY", VaultSetRequest{File: &VaultFileUpload{Name: "AuthKey.p8", Content: "hello"}})
+	_, err = SetVaultItem(ctx, ep, "APNS_KEY", VaultSetRequest{File: &VaultFileUpload{Name: "AuthKey.p8", Content: "hello"}})
 	require.NoError(t, err)
 	assert.Equal(t, map[string]any{"file": map[string]any{"name": "AuthKey.p8", "content": "hello"}}, gotBody, "the contents as text; no content type: the server guesses it")
 
@@ -134,17 +134,17 @@ func TestVaultFileIsBinary(t *testing.T) {
 }
 
 func TestVaultItemBytes(t *testing.T) {
-	p12 := VaultItemWithValue{VaultItem: VaultItem{Name: "C", Kind: VaultKindFile, Encoding: VaultEncodingBase64}, Value: "MIIKAP/+"}
+	p12 := VaultItemWithValue{Name: "C", Kind: VaultKindFile, Encoding: VaultEncodingBase64, Value: "MIIKAP/+"}
 	b, err := p12.Bytes()
 	assert.NoError(t, err)
 	assert.Equal(t, []byte{0x30, 0x82, 0x0a, 0x00, 0xff, 0xfe}, b)
 
-	text := VaultItemWithValue{VaultItem: VaultItem{Name: "K", Kind: VaultKindFile, Encoding: "text"}, Value: "MIIKAP/+"}
+	text := VaultItemWithValue{Name: "K", Kind: VaultKindFile, Encoding: "text", Value: "MIIKAP/+"}
 	b, err = text.Bytes()
 	assert.NoError(t, err)
 	assert.Equal(t, []byte("MIIKAP/+"), b, "a text file as it is")
 
-	broken := VaultItemWithValue{VaultItem: VaultItem{Name: "C", Kind: VaultKindFile, Encoding: VaultEncodingBase64}, Value: "not base64!"}
+	broken := VaultItemWithValue{Name: "C", Kind: VaultKindFile, Encoding: VaultEncodingBase64, Value: "not base64!"}
 	_, err = broken.Bytes()
 	assert.Error(t, err)
 }

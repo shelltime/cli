@@ -46,10 +46,8 @@ func NewAntigravityUsageSyncService(config model.ShellTimeConfig) *AntigravityUs
 // Start begins the periodic Antigravity usage sync job.
 func (s *AntigravityUsageSyncService) Start(ctx context.Context) error {
 	s.ticker = time.NewTicker(s.interval)
-	s.wg.Add(1)
 
-	go func() {
-		defer s.wg.Done()
+	s.wg.Go(func() {
 
 		s.sync(ctx)
 
@@ -63,7 +61,7 @@ func (s *AntigravityUsageSyncService) Start(ctx context.Context) error {
 				return
 			}
 		}
-	}()
+	})
 
 	slog.Info("Antigravity usage sync service started", slog.Duration("interval", s.interval))
 	return nil

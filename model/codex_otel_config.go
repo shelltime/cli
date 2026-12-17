@@ -60,8 +60,8 @@ func NewCodexOtelConfigService() CodexOtelConfigService {
 }
 
 // readConfig parses ~/.codex/config.toml. A missing or empty file yields an empty map.
-func (s *codexOtelConfigService) readConfig() (map[string]interface{}, error) {
-	config := make(map[string]interface{})
+func (s *codexOtelConfigService) readConfig() (map[string]any, error) {
+	config := make(map[string]any)
 	data, err := os.ReadFile(s.configPath)
 	if os.IsNotExist(err) {
 		return config, nil
@@ -77,7 +77,7 @@ func (s *codexOtelConfigService) readConfig() (map[string]interface{}, error) {
 	return config, nil
 }
 
-func (s *codexOtelConfigService) writeConfig(config map[string]interface{}) error {
+func (s *codexOtelConfigService) writeConfig(config map[string]any) error {
 	data, err := toml.Marshal(config)
 	if err != nil {
 		return fmt.Errorf("failed to marshal config: %w", err)
@@ -102,9 +102,9 @@ func (s *codexOtelConfigService) Install() error {
 		return fmt.Errorf("failed to parse existing config: %w", err)
 	}
 
-	otel, _ := config["otel"].(map[string]interface{})
+	otel, _ := config["otel"].(map[string]any)
 	if otel == nil {
-		otel = make(map[string]interface{})
+		otel = make(map[string]any)
 	}
 	for _, flag := range codexOtelManagedFlags {
 		otel[flag.key] = flag.value
@@ -112,8 +112,8 @@ func (s *codexOtelConfigService) Install() error {
 	// `exporter` selects exactly one exporter ("none", "statsig", {otlp-http = ...} or
 	// {otlp-grpc = ...}), so it is replaced rather than merged.
 	// Format: exporter = { otlp-grpc = {endpoint = "..."} }
-	otel["exporter"] = map[string]interface{}{
-		"otlp-grpc": map[string]interface{}{
+	otel["exporter"] = map[string]any{
+		"otlp-grpc": map[string]any{
 			"endpoint": AICodeOtelEndpoint,
 		},
 	}
@@ -136,7 +136,7 @@ func (s *codexOtelConfigService) Uninstall() error {
 		return err
 	}
 
-	otel, ok := config["otel"].(map[string]interface{})
+	otel, ok := config["otel"].(map[string]any)
 	if !ok {
 		return nil
 	}
@@ -163,7 +163,7 @@ func (s *codexOtelConfigService) Check() (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	otel, _ := config["otel"].(map[string]interface{})
+	otel, _ := config["otel"].(map[string]any)
 	return codexOtelGRPCEndpoint(otel) == AICodeOtelEndpoint, nil
 }
 
@@ -172,7 +172,7 @@ func (s *codexOtelConfigService) Endpoint() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	otel, _ := config["otel"].(map[string]interface{})
+	otel, _ := config["otel"].(map[string]any)
 	return codexOtelGRPCEndpoint(otel), nil
 }
 
@@ -181,7 +181,7 @@ func (s *codexOtelConfigService) MissingManagedKeys() ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	otel, _ := config["otel"].(map[string]interface{})
+	otel, _ := config["otel"].(map[string]any)
 	var missing []string
 	for _, flag := range codexOtelManagedFlags {
 		if _, ok := otel[flag.key]; !ok {
@@ -193,10 +193,10 @@ func (s *codexOtelConfigService) MissingManagedKeys() ([]string, error) {
 
 // codexOtelGRPCEndpoint returns exporter.otlp-grpc.endpoint of an [otel] table, or "". It walks
 // generic maps because `exporter` may also be a plain string such as "none".
-func codexOtelGRPCEndpoint(otel map[string]interface{}) string {
-	var node interface{} = otel
+func codexOtelGRPCEndpoint(otel map[string]any) string {
+	var node any = otel
 	for _, key := range []string{"exporter", "otlp-grpc", "endpoint"} {
-		table, ok := node.(map[string]interface{})
+		table, ok := node.(map[string]any)
 		if !ok {
 			return ""
 		}

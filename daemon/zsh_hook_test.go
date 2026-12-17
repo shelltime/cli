@@ -61,9 +61,7 @@ func TestZshHookSendsTrackEventsToTheSocket(t *testing.T) {
 		received [][]byte
 		wg       sync.WaitGroup
 	)
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		for {
 			conn, err := ln.Accept()
 			if err != nil {
@@ -75,7 +73,7 @@ func TestZshHookSendsTrackEventsToTheSocket(t *testing.T) {
 			received = append(received, b)
 			mu.Unlock()
 		}
-	}()
+	})
 
 	hookPath := filepath.Join(t.TempDir(), "zsh.zsh")
 	require.NoError(t, os.WriteFile(hookPath, model.EmbeddedZshHook, 0644))
@@ -134,7 +132,7 @@ func TestZshHookSendsTrackEventsToTheSocket(t *testing.T) {
 	logged, err := os.ReadFile(logPath)
 	require.NoError(t, err)
 	var tracks []string
-	for _, line := range strings.Split(strings.TrimSpace(string(logged)), "\n") {
+	for line := range strings.SplitSeq(strings.TrimSpace(string(logged)), "\n") {
 		if strings.HasPrefix(line, "track ") {
 			tracks = append(tracks, line)
 		}

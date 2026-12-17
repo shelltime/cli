@@ -135,7 +135,7 @@ func TestSocket_SavedSyncBatchKeepsCursorExact(t *testing.T) {
 }
 
 // decodeAs runs a decoded payload through what every handler does with it.
-func decodeAs[T any](t *testing.T, payload interface{}) T {
+func decodeAs[T any](t *testing.T, payload any) T {
 	t.Helper()
 	buf, err := json.Marshal(payload)
 	require.NoError(t, err)
@@ -194,7 +194,7 @@ func TestUnmarshalSocketMessage_PayloadsHandlersAccept(t *testing.T) {
 		assert.Equal(t, []string{"https://github.com/o/r/pull/1"}, got.URLs)
 
 		require.NoError(t, decodeSocketMessage(strings.NewReader(`{"type":"cc_info","payload":{"timeRange":"week","workingDirectory":"/w"}}`+"\n"), &msg))
-		payload, ok := msg.Payload.(map[string]interface{})
+		payload, ok := msg.Payload.(map[string]any)
 		require.True(t, ok)
 		assert.Equal(t, "week", payload["timeRange"])
 	})
@@ -218,23 +218,23 @@ func TestUnmarshalSocketMessage_PayloadsHandlersAccept(t *testing.T) {
 }
 
 func TestKeepIntegersExact(t *testing.T) {
-	in := map[string]interface{}{
+	in := map[string]any{
 		"int":    json.Number("1717243200123456789"),
 		"neg":    json.Number("-42"),
 		"frac":   json.Number("1.5"),
 		"exp":    json.Number("1e3"),
 		"zero":   json.Number("0"),
 		"text":   "9007199254740993",
-		"nested": []interface{}{json.Number("9007199254740993"), map[string]interface{}{"f": json.Number("2.0")}},
+		"nested": []any{json.Number("9007199254740993"), map[string]any{"f": json.Number("2.0")}},
 	}
-	out := keepIntegersExact(in).(map[string]interface{})
+	out := keepIntegersExact(in).(map[string]any)
 	assert.Equal(t, json.Number("1717243200123456789"), out["int"])
 	assert.Equal(t, json.Number("-42"), out["neg"])
 	assert.Equal(t, 1.5, out["frac"])
 	assert.Equal(t, float64(1000), out["exp"])
 	assert.Equal(t, json.Number("0"), out["zero"])
 	assert.Equal(t, "9007199254740993", out["text"])
-	nested := out["nested"].([]interface{})
+	nested := out["nested"].([]any)
 	assert.Equal(t, json.Number("9007199254740993"), nested[0])
-	assert.Equal(t, float64(2), nested[1].(map[string]interface{})["f"])
+	assert.Equal(t, float64(2), nested[1].(map[string]any)["f"])
 }

@@ -158,7 +158,7 @@ func TestEncodeVaultCaller(t *testing.T) {
 	assert.Equal(t, map[string]string{"agent": "codex", "cwd": "/srv"}, got)
 
 	big := map[string]string{"agent": "codex", "process": strings.Repeat("p", 1024), "cwd": strings.Repeat("c", 1024), "repository": strings.Repeat("r", 512)}
-	for i := 0; i < 20; i++ {
+	for i := range 20 {
 		big["k"+strings.Repeat("x", i)] = strings.Repeat("v", 256)
 	}
 	enc = EncodeVaultCaller(big)
@@ -174,7 +174,7 @@ func TestEncodeVaultCaller(t *testing.T) {
 
 	// Still too long once the listed keys are gone: the longest others go, the core keys stay
 	crowded := map[string]string{"agent": "codex", "hostname": "ci-runner", "os": "linux", "osUser": "runner"}
-	for i := 0; i < 40; i++ {
+	for i := range 40 {
 		crowded[fmt.Sprintf("ci%02d", i)] = strings.Repeat("v", 250)
 	}
 	enc = EncodeVaultCaller(crowded)

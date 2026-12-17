@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"math"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -23,21 +24,6 @@ const (
 	cursorDefaultLookback  = 90 * 24 * time.Hour
 	cursorMaxResponseBytes = 32 << 20
 )
-
-type cursorUsageEventRaw struct {
-	Timestamp      any               `json:"timestamp"`
-	Model          string            `json:"model"`
-	ConversationID string            `json:"conversationId"`
-	TokenUsage     *cursorTokenUsage `json:"tokenUsage"`
-}
-
-type cursorTokenUsage struct {
-	InputTokens      *float64 `json:"inputTokens"`
-	OutputTokens     *float64 `json:"outputTokens"`
-	CacheReadTokens  *float64 `json:"cacheReadTokens"`
-	CacheWriteTokens *float64 `json:"cacheWriteTokens"`
-	TotalCents       *float64 `json:"totalCents"`
-}
 
 type cursorNormalizedRecord struct {
 	timestampMs         int64
@@ -289,7 +275,7 @@ func fetchCursorMembership(ctx context.Context, endpoint, accessToken string, cl
 			}
 		}
 	}
-	sort.Slice(teamIDs, func(i, j int) bool { return teamIDs[i] < teamIDs[j] })
+	slices.Sort(teamIDs)
 	return teamIDs, userID, nil
 }
 

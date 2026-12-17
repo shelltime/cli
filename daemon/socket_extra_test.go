@@ -16,8 +16,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func boolPtr(b bool) *bool { return &b }
-
 // startHandler starts a SocketHandler on a fresh temp socket and registers cleanup.
 func startHandler(t *testing.T, config *model.ShellTimeConfig) (*SocketHandler, string) {
 	t.Helper()
@@ -61,7 +59,7 @@ func TestSocketHandler_HeartbeatDisabled(t *testing.T) {
 func TestSocketHandler_HeartbeatEnabled(t *testing.T) {
 	// codeTracking enabled -> handler replies {"status":"ok"} and publishes.
 	config := &model.ShellTimeConfig{
-		CodeTracking: &model.CodeTracking{Enabled: boolPtr(true)},
+		CodeTracking: &model.CodeTracking{Enabled: new(true)},
 	}
 	handler, socketPath := startHandler(t, config)
 
@@ -149,7 +147,7 @@ func TestSocketHandler_AICloudOnlyDropsCommandsAndHeartbeats(t *testing.T) {
 		config model.ShellTimeConfig
 		remote string
 	}{
-		{name: "config", config: model.ShellTimeConfig{AICloudOnly: boolPtr(true)}},
+		{name: "config", config: model.ShellTimeConfig{AICloudOnly: new(true)}},
 		{name: "cloud environment", remote: "true"},
 	}
 	for _, tt := range tests {
@@ -167,7 +165,7 @@ func TestSocketHandler_AICloudOnlyDropsCommandsAndHeartbeats(t *testing.T) {
 			config := tt.config
 			config.Token = "tok"
 			config.APIEndpoint = server.URL
-			config.CodeTracking = &model.CodeTracking{Enabled: boolPtr(true)}
+			config.CodeTracking = &model.CodeTracking{Enabled: new(true)}
 			handler, socketPath := startHandler(t, &config)
 			require.True(t, handler.aiCloudOnly)
 			msgs, err := handler.channel.Subscribe(context.Background(), PubSubTopic)
@@ -242,9 +240,9 @@ func TestSocketHandler_SessionProject(t *testing.T) {
 // The daemon sends the repository the statusline's directory belongs to along with the path.
 func TestSocketHandler_SessionProjectSendsRepository(t *testing.T) {
 	dir := gitRepoWithOrigin(t, "git@github.com:acme/web.git")
-	got := make(chan map[string]interface{}, 1)
+	got := make(chan map[string]any, 1)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var body map[string]interface{}
+		var body map[string]any
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		if r.URL.Path == "/api/v1/cc/session-project" {
 			got <- body
@@ -269,11 +267,11 @@ func TestSocketHandler_SessionProjectSendsRepository(t *testing.T) {
 func TestSocketHandler_SessionPullRequestsSendsToServer(t *testing.T) {
 	type request struct {
 		path, auth string
-		body       map[string]interface{}
+		body       map[string]any
 	}
 	got := make(chan request, 1)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var body map[string]interface{}
+		var body map[string]any
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		got <- request{path: r.URL.Path, auth: r.Header.Get("Authorization"), body: body}
 		w.WriteHeader(http.StatusNoContent)
@@ -289,7 +287,7 @@ func TestSocketHandler_SessionPullRequestsSendsToServer(t *testing.T) {
 		assert.Equal(t, "/api/v1/cc/session-pull-requests", req.path)
 		assert.Equal(t, "CLI tok", req.auth)
 		assert.Equal(t, "sess-1", req.body["sessionId"])
-		assert.Equal(t, []interface{}{urls[0], urls[1]}, req.body["urls"])
+		assert.Equal(t, []any{urls[0], urls[1]}, req.body["urls"])
 	case <-time.After(2 * time.Second):
 		t.Fatal("daemon did not send session pull requests to the server")
 	}

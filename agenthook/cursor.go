@@ -117,23 +117,20 @@ func applyCursorTokenUsage(ev *Event, p payload) {
 	reasoning, hasReasoning := p.nonNegInt("reasoning_tokens")
 
 	if hasInput {
-		uncached := rawInput - cacheRead - cacheWrite
-		if uncached < 0 {
-			uncached = 0
-		}
-		ev.InputTokens = intPtr(uncached)
+		uncached := max(rawInput-cacheRead-cacheWrite, 0)
+		ev.InputTokens = new(uncached)
 	}
 	if hasOutput {
-		ev.OutputTokens = intPtr(output)
+		ev.OutputTokens = new(output)
 	}
 	if hasCacheRead {
-		ev.CacheReadTokens = intPtr(cacheRead)
+		ev.CacheReadTokens = new(cacheRead)
 	}
 	if hasCacheWrite {
-		ev.CacheCreationTokens = intPtr(cacheWrite)
+		ev.CacheCreationTokens = new(cacheWrite)
 	}
 	if hasReasoning {
-		ev.ReasoningTokens = intPtr(reasoning)
+		ev.ReasoningTokens = new(reasoning)
 	}
 }
 

@@ -166,12 +166,7 @@ func (s *AgentHooksStatus) addBinary(event, bin string) {
 }
 
 func containsString(values []string, s string) bool {
-	for _, v := range values {
-		if v == s {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(values, s)
 }
 
 // hookCommandBinary returns the binary a hook command runs hook-ingest with: the text before

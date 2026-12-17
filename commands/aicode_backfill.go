@@ -340,8 +340,7 @@ func isRetryableBackfillError(err error) bool {
 	if errors.Is(err, context.Canceled) {
 		return false
 	}
-	var statusErr *model.HTTPStatusError
-	if errors.As(err, &statusErr) {
+	if statusErr, ok := errors.AsType[*model.HTTPStatusError](err); ok {
 		return statusErr.StatusCode >= http.StatusInternalServerError || statusErr.StatusCode == http.StatusTooManyRequests
 	}
 	// Network errors and timeouts.

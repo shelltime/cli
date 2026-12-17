@@ -356,21 +356,7 @@ func (b *BaseApp) Save(ctx context.Context, files map[string]string, isDryRun bo
 			continue
 		}
 
-		localObj, err := dms.ConvertToEncodedObject(existingContent)
-		if err != nil {
-			return err
-		}
-
-		delta, err := dms.FindDiff(existingContent, newContent)
-
-		if err != nil {
-			return err
-		}
-
-		changes, err := dms.GetChanges(localObj, delta)
-		if err != nil {
-			return err
-		}
+		changes := dms.FindDiff(existingContent, newContent)
 
 		if isDryRun {
 			// In dry-run mode, print the diff instead of writing files
@@ -380,11 +366,7 @@ func (b *BaseApp) Save(ctx context.Context, files map[string]string, isDryRun bo
 			continue
 		}
 
-		mergedContent, err := dms.ApplyDiff(existingContent, changes)
-
-		if err != nil {
-			return err
-		}
+		mergedContent := dms.ApplyDiff(existingContent, changes)
 
 		// Ensure directory exists
 		dir := filepath.Dir(expandedPath)

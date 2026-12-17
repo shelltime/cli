@@ -2,14 +2,12 @@ package daemon
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
-
-	"github.com/lithammer/shortuuid/v4"
-	"github.com/pkg/errors"
 
 	"github.com/ThreeDotsLabs/watermill"
 	"github.com/ThreeDotsLabs/watermill/message"
@@ -77,7 +75,7 @@ func NewGoChannel(config PubSubConfig, logger watermill.LoggerAdapter) *GoChanne
 		subscribers:            make(map[string][]*subscriber),
 		subscribersByTopicLock: sync.Map{},
 		logger: logger.With(watermill.LogFields{
-			"pubsub_uuid": shortuuid.New(),
+			"pubsub_uuid": watermill.NewShortUUID(),
 		}),
 		closing:           make(chan struct{}),
 		persistedMessages: map[string][]*message.Message{},
@@ -164,11 +162,9 @@ func (g *GoChannel) sendMessage(topic string, message *message.Message, handled 
 		for i := range subscribers {
 			subscriber := subscribers[i]
 
-			wg.Add(1)
-			go func() {
+			wg.Go(func() {
 				subscriber.sendMessageToSubscriber(message, logFields)
-				wg.Done()
-			}()
+			})
 		}
 
 		wg.Wait()

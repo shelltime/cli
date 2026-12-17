@@ -25,7 +25,7 @@ import (
 type fakeDaemonCB struct {
 	open          bool
 	saveErr       error
-	savedPayloads []interface{}
+	savedPayloads []any
 	successCount  atomic.Int32
 	failureCount  atomic.Int32
 }
@@ -33,7 +33,7 @@ type fakeDaemonCB struct {
 func (f *fakeDaemonCB) IsOpen() bool   { return f.open }
 func (f *fakeDaemonCB) RecordSuccess() { f.successCount.Add(1) }
 func (f *fakeDaemonCB) RecordFailure() { f.failureCount.Add(1) }
-func (f *fakeDaemonCB) SaveForRetry(ctx context.Context, payload interface{}) error {
+func (f *fakeDaemonCB) SaveForRetry(ctx context.Context, payload any) error {
 	f.savedPayloads = append(f.savedPayloads, payload)
 	return f.saveErr
 }

@@ -248,7 +248,7 @@ func TestFormatDuration(t *testing.T) {
 func TestSocketMessage_JSON(t *testing.T) {
 	msg := SocketMessage{
 		Type: SocketMessageTypeSync,
-		Payload: map[string]interface{}{
+		Payload: map[string]any{
 			"key": "value",
 		},
 	}
@@ -373,7 +373,7 @@ func TestSocketHandler_MultipleConnections(t *testing.T) {
 	// Make multiple concurrent connections
 	done := make(chan bool, 3)
 
-	for i := 0; i < 3; i++ {
+	for range 3 {
 		go func() {
 			conn, err := net.Dial("unix", socketPath)
 			if err != nil {
@@ -399,7 +399,7 @@ func TestSocketHandler_MultipleConnections(t *testing.T) {
 
 	// Wait for all connections
 	successCount := 0
-	for i := 0; i < 3; i++ {
+	for range 3 {
 		if <-done {
 			successCount++
 		}

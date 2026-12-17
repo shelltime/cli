@@ -323,10 +323,8 @@ func userHooksRecord(agent, event string) bool {
 		if slices.Contains(status.GlobalEvents, managed) {
 			return true
 		}
-		for _, bin := range status.EventBinaries[managed] {
-			if hookBinaryExists(bin) {
-				return true
-			}
+		if slices.ContainsFunc(status.EventBinaries[managed], hookBinaryExists) {
+			return true
 		}
 	}
 	return false

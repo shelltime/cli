@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -345,10 +346,10 @@ func (p *claudeParser) build(opts BackfillOptions) []*BackfillSession {
 		if r.isError {
 			e.Error = r.errorText
 		} else {
-			e.InputTokens = IntRef(r.usage.InputTokens)
-			e.OutputTokens = IntRef(r.usage.OutputTokens)
-			e.CacheReadTokens = IntRef(r.usage.CacheReadInputTokens)
-			e.CacheCreationTokens = IntRef(r.usage.CacheCreationInputTokens)
+			e.InputTokens = new(r.usage.InputTokens)
+			e.OutputTokens = new(r.usage.OutputTokens)
+			e.CacheReadTokens = new(r.usage.CacheReadInputTokens)
+			e.CacheCreationTokens = new(r.usage.CacheCreationInputTokens)
 			e.CostUSD = r.costUSD
 		}
 		session(sid).Events = append(session(sid).Events, e)
@@ -358,7 +359,7 @@ func (p *claudeParser) build(opts BackfillOptions) []*BackfillSession {
 		pr := p.prompts[uuid]
 		sid := p.earliestSession(pr.sessions)
 		e := newBackfillEvent(AICodeClientClaudeCode, AICodeEventUserPrompt, "prompt:"+uuid, sid, pr.ts)
-		e.PromptLength = IntRef(utf8.RuneCountInString(pr.text))
+		e.PromptLength = new(utf8.RuneCountInString(pr.text))
 		if !opts.NoPrompts {
 			e.Prompt = CapAICodeText(pr.text, backfillMaxPromptBytes)
 		}
@@ -374,7 +375,7 @@ func (p *claudeParser) build(opts BackfillOptions) []*BackfillSession {
 		sid := p.earliestSession(res.sessions)
 		e := newBackfillEvent(AICodeClientClaudeCode, AICodeEventToolResult, "tool:"+id, sid, res.ts)
 		e.ToolName = use.name
-		e.Success = BoolRef(!res.isError)
+		e.Success = new(!res.isError)
 		e.DurationMs = res.durationMs
 		e.ToolParameters = use.params
 		session(sid).Events = append(session(sid).Events, e)
@@ -513,19 +514,17 @@ func claudeToolDuration(raw json.RawMessage) *int {
 		return nil
 	}
 	if result.DurationMs != nil {
-		return IntRef(int(*result.DurationMs))
+		return new(int(*result.DurationMs))
 	}
 	if result.TotalDurationMs != nil {
-		return IntRef(int(*result.TotalDurationMs))
+		return new(int(*result.TotalDurationMs))
 	}
 	return nil
 }
 
 func appendUnique(values []string, v string) []string {
-	for _, existing := range values {
-		if existing == v {
-			return values
-		}
+	if slices.Contains(values, v) {
+		return values
 	}
 	return append(values, v)
 }

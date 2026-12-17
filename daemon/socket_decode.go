@@ -46,7 +46,7 @@ func unmarshalSocketMessage(data []byte, msg *SocketMessage) error {
 // an exponent, such as a client sending a unix time as 1717243200.0) becomes a float64, as it
 // always did: encoded again it turns into 1717243200, which an integer field accepts, while
 // the original literal would be refused.
-func keepIntegersExact(v interface{}) interface{} {
+func keepIntegersExact(v any) any {
 	switch value := v.(type) {
 	case json.Number:
 		if isIntegerLiteral(string(value)) {
@@ -56,12 +56,12 @@ func keepIntegersExact(v interface{}) interface{} {
 			return f
 		}
 		return value
-	case map[string]interface{}:
+	case map[string]any:
 		for key, element := range value {
 			value[key] = keepIntegersExact(element)
 		}
 		return value
-	case []interface{}:
+	case []any:
 		for i, element := range value {
 			value[i] = keepIntegersExact(element)
 		}

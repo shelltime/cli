@@ -59,8 +59,8 @@ func FetchDailyStats(ctx context.Context, config ShellTimeConfig) (CCStatuslineD
 	startOfDayUTC := startOfDay.UTC()
 	nowUTC := now.UTC()
 
-	variables := map[string]interface{}{
-		"filter": map[string]interface{}{
+	variables := map[string]any{
+		"filter": map[string]any{
 			"since":      startOfDayUTC.Format(time.RFC3339),
 			"until":      nowUTC.Format(time.RFC3339),
 			"clientType": "claude_code",

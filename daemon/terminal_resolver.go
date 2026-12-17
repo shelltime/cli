@@ -90,7 +90,7 @@ func ResolveTerminal(ppid int) (terminal string, multiplexer string) {
 	visited := make(map[int]bool)
 
 	// Walk up the process tree (max 10 levels to prevent infinite loops)
-	for i := 0; i < 10; i++ {
+	for range 10 {
 		if currentPID <= 1 || visited[currentPID] {
 			break
 		}

@@ -140,7 +140,7 @@ func TestRewriteLogFile_RemoveNonexistentIsNoError(t *testing.T) {
 func d2largeHeartbeatLine(t *testing.T, prefix string, n int) string {
 	t.Helper()
 	payload := model.HeartbeatPayload{}
-	for i := 0; i < n; i++ {
+	for i := range n {
 		payload.Heartbeats = append(payload.Heartbeats, model.HeartbeatData{
 			HeartbeatID: fmt.Sprintf("%s-%d", prefix, i),
 			Entity:      fmt.Sprintf("/home/dev/projects/shelltime/web/src/components/feature/file-%04d.tsx", i),
@@ -398,7 +398,7 @@ func TestResync_ConcurrentSendsKeepFailedLinesInOrder(t *testing.T) {
 	defer server.Close()
 
 	var lines, wantKept []string
-	for i := 0; i < total; i++ {
+	for i := range total {
 		line := fmt.Sprintf(`{"heartbeats":[{"heartbeatId":"hb-%d","entity":"/a.go","time":%d}]}`, i, i+1)
 		lines = append(lines, line)
 		if i%3 == 0 {

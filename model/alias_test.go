@@ -270,7 +270,7 @@ func TestImportShellAliasRequest_FileLocations(t *testing.T) {
 func TestAlias_LongValue(t *testing.T) {
 	// Create a very long alias value
 	longValue := ""
-	for i := 0; i < 1000; i++ {
+	for range 1000 {
 		longValue += "echo 'test' && "
 	}
 	longValue += "echo 'done'"

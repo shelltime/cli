@@ -143,7 +143,7 @@ func TestParseSpan_InvalidIDsAndTimes(t *testing.T) {
 
 func TestParseSpan_EventsAreCapped(t *testing.T) {
 	s := claudeSpan("claude_code.llm_request", testLLMID, testRootID, 0, time.Second)
-	for i := 0; i < model.AICodeOtelMaxSpanEvents+5; i++ {
+	for range model.AICodeOtelMaxSpanEvents + 5 {
 		s.Events = append(s.Events, &tracev1.Span_Event{Name: "gen_ai.request.attempt", TimeUnixNano: uint64(v2TestTimeNano)})
 	}
 	span := parseTestSpan(t, claudeTestResource(), s)

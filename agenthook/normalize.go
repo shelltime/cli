@@ -238,7 +238,7 @@ func parseNonNegIntBytes(raw []byte) (int, bool) {
 	}
 	// Fast path: plain ASCII digits.
 	allDigits := true
-	for i := 0; i < len(raw); i++ {
+	for i := range raw {
 		if raw[i] < '0' || raw[i] > '9' {
 			allDigits = false
 			break
@@ -263,10 +263,6 @@ func parseNonNegIntBytes(raw []byte) (int, bool) {
 		return 0, false
 	}
 	return int(f), true
-}
-
-func intPtr(v int) *int {
-	return &v
 }
 
 func (p payload) boolean(key string) (bool, bool) {

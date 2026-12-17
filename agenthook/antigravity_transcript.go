@@ -66,16 +66,16 @@ func applyAntigravityTranscriptUsage(ev *Event, transcriptPath string, p payload
 	}
 
 	// Antigravity's input_tokens excludes cache reads; output_tokens already includes thinking.
-	ev.InputTokens = intPtr(usage.input)
-	ev.OutputTokens = intPtr(usage.output)
+	ev.InputTokens = new(usage.input)
+	ev.OutputTokens = new(usage.output)
 	if usage.hasCacheRead {
-		ev.CacheReadTokens = intPtr(usage.cacheRead)
+		ev.CacheReadTokens = new(usage.cacheRead)
 	}
 	if usage.hasCacheWrite {
-		ev.CacheCreationTokens = intPtr(usage.cacheCreate)
+		ev.CacheCreationTokens = new(usage.cacheCreate)
 	}
 	if usage.hasReasoning {
-		ev.ReasoningTokens = intPtr(usage.reasoning)
+		ev.ReasoningTokens = new(usage.reasoning)
 	}
 	if ev.Model == "" && usage.model != "" {
 		ev.Model = usage.model
@@ -114,10 +114,7 @@ func scanJSONLBackwards(path string, processLine func(line []byte) (stop bool)) 
 	stop := false
 
 	for pos > 0 && scanned < maxAntigravityTranscriptBytes && !stop {
-		chunkSize := int64(antigravityTranscriptChunkBytes)
-		if chunkSize > pos {
-			chunkSize = pos
-		}
+		chunkSize := min(int64(antigravityTranscriptChunkBytes), pos)
 		if remaining := int64(maxAntigravityTranscriptBytes) - scanned; chunkSize > remaining {
 			chunkSize = remaining
 		}
@@ -265,11 +262,11 @@ func readAntigravityInvocationUsage(path string, startStep, maxStep int) (antigr
 
 // extractJSONNonNegInt scans a JSON object line for `"key": <int>` without full decoding.
 func extractJSONNonNegInt(line, keyNeedle []byte) (int, bool) {
-	pos := bytes.Index(line, keyNeedle)
-	if pos < 0 {
+	_, after, ok := bytes.Cut(line, keyNeedle)
+	if !ok {
 		return 0, false
 	}
-	rest := bytes.TrimSpace(line[pos+len(keyNeedle):])
+	rest := bytes.TrimSpace(after)
 	if len(rest) == 0 || rest[0] != ':' {
 		return 0, false
 	}

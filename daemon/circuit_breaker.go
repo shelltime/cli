@@ -14,7 +14,7 @@ type DaemonCircuitBreaker interface {
 	IsOpen() bool
 	RecordSuccess()
 	RecordFailure()
-	SaveForRetry(ctx context.Context, payload interface{}) error
+	SaveForRetry(ctx context.Context, payload any) error
 }
 
 // Global instance
@@ -41,7 +41,7 @@ func NewSyncCircuitBreakerService(publisher message.Publisher) *SyncCircuitBreak
 }
 
 // SaveForRetry wraps payload in SocketMessage before saving
-func (w *SyncCircuitBreakerWrapper) SaveForRetry(ctx context.Context, payload interface{}) error {
+func (w *SyncCircuitBreakerWrapper) SaveForRetry(ctx context.Context, payload any) error {
 	socketMsg := SocketMessage{
 		Type:    SocketMessageTypeSync,
 		Payload: payload,

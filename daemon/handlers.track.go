@@ -27,7 +27,7 @@ func trackStore() model.CommandStore {
 	return newFallbackStore()
 }
 
-func parseTrackEvent(payload interface{}) (model.Command, time.Time, error) {
+func parseTrackEvent(payload any) (model.Command, time.Time, error) {
 	pb, err := json.Marshal(payload)
 	if err != nil {
 		return model.Command{}, time.Time{}, err
@@ -45,7 +45,7 @@ func parseTrackEvent(payload interface{}) (model.Command, time.Time, error) {
 
 // handlePubSubTrackPre persists a pre-execution command to the active bucket,
 // unless config marks the command as excluded.
-func handlePubSubTrackPre(ctx context.Context, payload interface{}) error {
+func handlePubSubTrackPre(ctx context.Context, payload any) error {
 	cmd, recordingTime, err := parseTrackEvent(payload)
 	if err != nil {
 		slog.Error("Failed to parse track_pre payload", slog.Any("err", err))
@@ -119,7 +119,7 @@ func setRunPreSaved(id string, saved bool) {
 // only before both halves are stored, and a redelivery stores only what is
 // missing: once they are, a failed sync leaves the commands buffered for the
 // next post instead of having both halves appended again.
-func handlePubSubTrackRun(ctx context.Context, payload interface{}) error {
+func handlePubSubTrackRun(ctx context.Context, payload any) error {
 	pb, err := json.Marshal(payload)
 	if err != nil {
 		return err
@@ -168,7 +168,7 @@ func handlePubSubTrackRun(ctx context.Context, payload interface{}) error {
 // handlePubSubTrackPost persists a post-execution command, then runs the
 // flush/sync/cursor/prune cycle against the active store — the daemon-side
 // equivalent of commands.trySyncLocalToServer.
-func handlePubSubTrackPost(ctx context.Context, payload interface{}) error {
+func handlePubSubTrackPost(ctx context.Context, payload any) error {
 	cmd, recordingTime, err := parseTrackEvent(payload)
 	if err != nil {
 		slog.Error("Failed to parse track_post payload", slog.Any("err", err))

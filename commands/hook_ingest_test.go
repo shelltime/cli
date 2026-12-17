@@ -86,7 +86,7 @@ func pendingHookEvents(t *testing.T) []agenthook.Event {
 	}
 	require.NoError(t, err)
 	var events []agenthook.Event
-	for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+	for line := range strings.SplitSeq(strings.TrimSpace(string(data)), "\n") {
 		var ev agenthook.Event
 		require.NoError(t, json.Unmarshal([]byte(line), &ev))
 		events = append(events, ev)

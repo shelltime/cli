@@ -271,7 +271,7 @@ func DetectProject(cwd, home string) *QueryProjectContext {
 	seenPackageJSON, seenMakefile, seenJustfile := false, false, false
 
 	dir := filepath.Clean(cwd)
-	for depth := 0; depth < queryProjectMaxDepth; depth++ {
+	for range queryProjectMaxDepth {
 		if home != "" && dir == filepath.Clean(home) {
 			break
 		}
@@ -460,7 +460,7 @@ func ParseMakeTargets(content string) []string {
 		if strings.ContainsAny(head, "=%$") {
 			continue
 		}
-		for _, t := range strings.Fields(head) {
+		for t := range strings.FieldsSeq(head) {
 			if strings.HasPrefix(t, ".") || strings.Contains(t, "/") {
 				continue
 			}

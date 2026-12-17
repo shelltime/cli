@@ -97,7 +97,7 @@ func TestCircuitBreakerService_RecordSuccess_ResetsCounter(t *testing.T) {
 	assert.Equal(t, 0, svc.GetConsecutiveFailures())
 
 	// Now it takes 5 more failures to open circuit
-	for i := 0; i < 4; i++ {
+	for range 4 {
 		svc.RecordFailure()
 		assert.False(t, svc.IsOpen())
 	}
@@ -290,7 +290,7 @@ func TestCircuitBreakerService_ThreadSafety(t *testing.T) {
 
 	// Concurrent RecordFailure
 	wg.Add(iterations)
-	for i := 0; i < iterations; i++ {
+	for range iterations {
 		go func() {
 			defer wg.Done()
 			svc.RecordFailure()
@@ -303,7 +303,7 @@ func TestCircuitBreakerService_ThreadSafety(t *testing.T) {
 
 	// Concurrent RecordSuccess should reset
 	wg.Add(iterations)
-	for i := 0; i < iterations; i++ {
+	for range iterations {
 		go func() {
 			defer wg.Done()
 			svc.RecordSuccess()

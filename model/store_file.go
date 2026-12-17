@@ -407,7 +407,7 @@ func readStoreFile(path string) ([]byte, error) {
 // that don't parse, as the readers do.
 func parseCommandLines(content []byte) []*Command {
 	commands := make([]*Command, 0)
-	for _, line := range bytes.Split(content, []byte("\n")) {
+	for line := range bytes.SplitSeq(content, []byte("\n")) {
 		if len(line) == 0 {
 			continue
 		}

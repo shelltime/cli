@@ -509,8 +509,7 @@ func agentHookSendCanWait(err error) bool {
 	if isRetryableSyncError(err) {
 		return true
 	}
-	var statusErr *model.HTTPStatusError
-	if errors.As(err, &statusErr) {
+	if statusErr, ok := errors.AsType[*model.HTTPStatusError](err); ok {
 		return statusErr.StatusCode == http.StatusNotFound || statusErr.StatusCode == http.StatusMethodNotAllowed
 	}
 	return false

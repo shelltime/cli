@@ -212,7 +212,7 @@ func TestCCStatuslineCache_ConcurrentAccess(t *testing.T) {
 	done := make(chan bool, 20)
 
 	// Concurrent reads
-	for i := 0; i < 10; i++ {
+	for range 10 {
 		go func() {
 			CCStatuslineCacheGet()
 			CCStatuslineCacheGetLastValue()
@@ -221,7 +221,7 @@ func TestCCStatuslineCache_ConcurrentAccess(t *testing.T) {
 	}
 
 	// Concurrent writes
-	for i := 0; i < 5; i++ {
+	for i := range 5 {
 		go func(val float64) {
 			CCStatuslineCacheSet(CCStatuslineDailyStats{Cost: val, SessionSeconds: int(val) * 100})
 			done <- true
@@ -229,7 +229,7 @@ func TestCCStatuslineCache_ConcurrentAccess(t *testing.T) {
 	}
 
 	// Concurrent fetch attempts
-	for i := 0; i < 5; i++ {
+	for range 5 {
 		go func() {
 			if CCStatuslineCacheStartFetch() {
 				CCStatuslineCacheEndFetch()
@@ -239,7 +239,7 @@ func TestCCStatuslineCache_ConcurrentAccess(t *testing.T) {
 	}
 
 	// Wait for all goroutines
-	for i := 0; i < 20; i++ {
+	for range 20 {
 		<-done
 	}
 }

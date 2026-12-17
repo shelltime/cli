@@ -30,10 +30,10 @@ func TestX3ImportAliases_SendsFishAliases(t *testing.T) {
 	configService = mc
 	t.Cleanup(func() { configService = orig })
 
-	var calls int32
+	var calls atomic.Int32
 	var lastPath string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		atomic.AddInt32(&calls, 1)
+		calls.Add(1)
 		lastPath = r.URL.Path
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"success":true,"count":1}`))
@@ -55,7 +55,7 @@ func TestX3ImportAliases_SendsFishAliases(t *testing.T) {
 		"--fish-config", fishPath,
 	})
 	require.NoError(t, err)
-	assert.Equal(t, int32(1), atomic.LoadInt32(&calls), "exactly one import call for fish")
+	assert.Equal(t, int32(1), calls.Load(), "exactly one import call for fish")
 	assert.Equal(t, "/api/v1/import-alias", lastPath)
 }
 

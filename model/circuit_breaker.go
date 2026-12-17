@@ -68,10 +68,8 @@ func NewCircuitBreakerService(config CircuitBreakerConfig, republishFn Republish
 // Start begins the periodic reset/retry timer
 func (s *CircuitBreakerService) Start(ctx context.Context) error {
 	s.ticker = time.NewTicker(s.config.ResetInterval)
-	s.wg.Add(1)
 
-	go func() {
-		defer s.wg.Done()
+	s.wg.Go(func() {
 
 		for {
 			select {
@@ -83,7 +81,7 @@ func (s *CircuitBreakerService) Start(ctx context.Context) error {
 				return
 			}
 		}
-	}()
+	})
 
 	slog.Info("Circuit breaker service started", slog.Duration("interval", s.config.ResetInterval))
 	return nil

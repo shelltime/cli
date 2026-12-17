@@ -13,6 +13,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -247,8 +248,8 @@ func detectVaultAgent(getenv func(string) string, procs []string) (agent, sessio
 	case getenv("OPENCODE") != "":
 		return "opencode", ""
 	}
-	for i := len(procs) - 1; i >= 0; i-- {
-		if a, ok := vaultAgentProcesses[strings.ToLower(procs[i])]; ok {
+	for _, proc := range slices.Backward(procs) {
+		if a, ok := vaultAgentProcesses[strings.ToLower(proc)]; ok {
 			return a, ""
 		}
 	}

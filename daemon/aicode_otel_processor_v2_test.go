@@ -123,7 +123,7 @@ func TestParseLogRecord_ClaudeSpecEvents(t *testing.T) {
 			),
 			check: func(t *testing.T, ev *model.AICodeOtelEvent) {
 				assert.Equal(t, model.AICodeEventUserPrompt, ev.EventType)
-				assert.Equal(t, model.IntRef(18), ev.PromptLength)
+				assert.Equal(t, new(18), ev.PromptLength)
 				assert.Equal(t, "fix the failing test", ev.Prompt)
 				assert.Equal(t, "msg-uuid-1", ev.Attributes["message.uuid"])
 				assert.Equal(t, "compact", ev.Attributes["command_name"])
@@ -140,7 +140,7 @@ func TestParseLogRecord_ClaudeSpecEvents(t *testing.T) {
 			),
 			check: func(t *testing.T, ev *model.AICodeOtelEvent) {
 				assert.Empty(t, ev.Prompt)
-				assert.Equal(t, model.IntRef(18), ev.PromptLength)
+				assert.Equal(t, new(18), ev.PromptLength)
 				assert.NotContains(t, ev.Attributes, "prompt")
 			},
 		},
@@ -164,7 +164,7 @@ func TestParseLogRecord_ClaudeSpecEvents(t *testing.T) {
 			check: func(t *testing.T, ev *model.AICodeOtelEvent) {
 				assert.Equal(t, model.AICodeEventAssistantResponse, ev.EventType)
 				assert.Equal(t, "Done! I fixed it.", ev.Response)
-				assert.Equal(t, model.IntRef(17), ev.ResponseLength)
+				assert.Equal(t, new(17), ev.ResponseLength)
 				assert.Equal(t, "claude-sonnet-5", ev.Model)
 				assert.Equal(t, "req_011CXabc", ev.RequestID)
 				assert.Equal(t, "repl_main_thread", ev.QuerySource)
@@ -175,7 +175,7 @@ func TestParseLogRecord_ClaudeSpecEvents(t *testing.T) {
 			record: claudeRecord("assistant_response", kv("response_length", intVal(17)), kv("response", strVal("<REDACTED>"))),
 			check: func(t *testing.T, ev *model.AICodeOtelEvent) {
 				assert.Empty(t, ev.Response)
-				assert.Equal(t, model.IntRef(17), ev.ResponseLength)
+				assert.Equal(t, new(17), ev.ResponseLength)
 			},
 		},
 		{
@@ -198,8 +198,8 @@ func TestParseLogRecord_ClaudeSpecEvents(t *testing.T) {
 				assert.Equal(t, model.AICodeEventToolResult, ev.EventType)
 				assert.Equal(t, "Bash", ev.ToolName)
 				assert.Equal(t, "toolu_01", ev.CallID)
-				assert.Equal(t, model.BoolRef(false), ev.Success)
-				assert.Equal(t, model.IntRef(1234), ev.DurationMs)
+				assert.Equal(t, new(false), ev.Success)
+				assert.Equal(t, new(1234), ev.DurationMs)
 				assert.Equal(t, "Command failed with exit code 1", ev.Error, "error wins over error_type")
 				assert.Equal(t, "ShellError", ev.Attributes["error_type"])
 				assert.Equal(t, `{"command":"go test ./...","description":"Run tests"}`, ev.ToolInput)
@@ -265,12 +265,12 @@ func TestParseLogRecord_ClaudeSpecEvents(t *testing.T) {
 			),
 			check: func(t *testing.T, ev *model.AICodeOtelEvent) {
 				assert.Equal(t, model.AICodeEventApiRequest, ev.EventType)
-				assert.Equal(t, model.Float64Ref(0), ev.CostUSD, "an int-encoded 0 is kept")
-				assert.Equal(t, model.IntRef(0), ev.InputTokens)
-				assert.Equal(t, model.IntRef(350), ev.OutputTokens)
-				assert.Equal(t, model.IntRef(12000), ev.CacheReadTokens)
-				assert.Equal(t, model.IntRef(0), ev.CacheCreationTokens)
-				assert.Equal(t, model.IntRef(2100), ev.DurationMs)
+				assert.Equal(t, new(float64(0)), ev.CostUSD, "an int-encoded 0 is kept")
+				assert.Equal(t, new(0), ev.InputTokens)
+				assert.Equal(t, new(350), ev.OutputTokens)
+				assert.Equal(t, new(12000), ev.CacheReadTokens)
+				assert.Equal(t, new(0), ev.CacheCreationTokens)
+				assert.Equal(t, new(2100), ev.DurationMs)
 				assert.Equal(t, "req_011CXdef", ev.RequestID)
 				assert.Equal(t, "fast", ev.Speed)
 				assert.Equal(t, "repl_main_thread", ev.QuerySource)
@@ -284,7 +284,7 @@ func TestParseLogRecord_ClaudeSpecEvents(t *testing.T) {
 			name:   "api_request with int cost",
 			record: claudeRecord("api_request", kv("cost_usd", intVal(1)), kv("cost_usd_micros", intVal(1_000_000))),
 			check: func(t *testing.T, ev *model.AICodeOtelEvent) {
-				assert.Equal(t, model.Float64Ref(1), ev.CostUSD)
+				assert.Equal(t, new(float64(1)), ev.CostUSD)
 			},
 		},
 		{
@@ -306,8 +306,8 @@ func TestParseLogRecord_ClaudeSpecEvents(t *testing.T) {
 			check: func(t *testing.T, ev *model.AICodeOtelEvent) {
 				assert.Equal(t, model.AICodeEventApiError, ev.EventType)
 				assert.Equal(t, "Overloaded", ev.Error)
-				assert.Equal(t, model.IntRef(529), ev.StatusCode)
-				assert.Equal(t, model.IntRef(3), ev.Attempt)
+				assert.Equal(t, new(529), ev.StatusCode)
+				assert.Equal(t, new(3), ev.Attempt)
 			},
 		},
 		{
@@ -321,8 +321,8 @@ func TestParseLogRecord_ClaudeSpecEvents(t *testing.T) {
 			),
 			check: func(t *testing.T, ev *model.AICodeOtelEvent) {
 				assert.Equal(t, "compaction", ev.EventType)
-				assert.Equal(t, model.BoolRef(true), ev.Success)
-				assert.Equal(t, model.IntRef(5000), ev.DurationMs)
+				assert.Equal(t, new(true), ev.Success)
+				assert.Equal(t, new(5000), ev.DurationMs)
 				assert.Equal(t, "auto", ev.Attributes["trigger"])
 				assert.Equal(t, int64(150000), ev.Attributes["pre_tokens"])
 				assert.Equal(t, int64(20000), ev.Attributes["post_tokens"])
@@ -365,7 +365,7 @@ func TestParseLogRecord_ClaudeSpecEvents(t *testing.T) {
 			),
 			check: func(t *testing.T, ev *model.AICodeOtelEvent) {
 				assert.Equal(t, "subagent_completed", ev.EventType)
-				assert.Equal(t, model.IntRef(60000), ev.DurationMs)
+				assert.Equal(t, new(60000), ev.DurationMs)
 				assert.Equal(t, "claude-haiku-5", ev.Model)
 				assert.Equal(t, "Explore", ev.Attributes["agent_type"])
 				assert.Equal(t, true, ev.Attributes["is_built_in"])
@@ -388,7 +388,7 @@ func TestParseLogRecord_ClaudeSpecEvents(t *testing.T) {
 			assert.Equal(t, int64(1_791_446_400_123), ev.TimestampMs)
 			assert.Equal(t, "2026-10-08T08:00:00.123Z", ev.EventTimestamp)
 			assert.Equal(t, "6f1c1d6e-prompt", ev.PromptID)
-			assert.Equal(t, model.Int64Ref(41), ev.Sequence)
+			assert.Equal(t, new(int64(41)), ev.Sequence)
 			assert.Equal(t, "sess-claude", ev.SessionID)
 			assert.Equal(t, "acct-uuid", ev.UserAccountUUID, "user.account_uuid wins over user.account_id")
 			assert.Equal(t, "cli", ev.Entrypoint)
@@ -434,8 +434,8 @@ func TestParseLogRecord_CodexSpecEvents(t *testing.T) {
 				assert.Equal(t, "openai", ev.Provider)
 				assert.Equal(t, "high", ev.ReasoningEffort)
 				assert.Equal(t, "auto", ev.ReasoningSummary)
-				assert.Equal(t, model.IntRef(272000), ev.ContextWindow)
-				assert.Equal(t, model.IntRef(244800), ev.AutoCompactTokenLimit)
+				assert.Equal(t, new(272000), ev.ContextWindow)
+				assert.Equal(t, new(244800), ev.AutoCompactTokenLimit)
 				assert.Equal(t, "on-request", ev.ApprovalPolicy)
 				assert.Equal(t, "workspace-write", ev.SandboxPolicy)
 				assert.Equal(t, []string{"filesystem", "github"}, ev.MCPServers)
@@ -459,11 +459,11 @@ func TestParseLogRecord_CodexSpecEvents(t *testing.T) {
 			check: func(t *testing.T, ev *model.AICodeOtelEvent) {
 				assert.Equal(t, model.AICodeEventSSEEvent, ev.EventType)
 				assert.Equal(t, "response.completed", ev.EventKind)
-				assert.Equal(t, model.IntRef(1000), ev.InputTokens)
-				assert.Equal(t, model.IntRef(200), ev.OutputTokens)
-				assert.Equal(t, model.IntRef(800), ev.CacheReadTokens)
-				assert.Equal(t, model.IntRef(0), ev.CacheCreationTokens)
-				assert.Equal(t, model.IntRef(64), ev.ReasoningTokens)
+				assert.Equal(t, new(1000), ev.InputTokens)
+				assert.Equal(t, new(200), ev.OutputTokens)
+				assert.Equal(t, new(800), ev.CacheReadTokens)
+				assert.Equal(t, new(0), ev.CacheCreationTokens)
+				assert.Equal(t, new(64), ev.ReasoningTokens)
 				assert.Nil(t, ev.ToolTokens, "tool_token_count is total_tokens, not tool tokens")
 				assert.Equal(t, int64(1200), ev.Attributes["total_token_count"])
 				assert.Equal(t, int64(350), ev.Attributes["ttft_ms"])
@@ -479,7 +479,7 @@ func TestParseLogRecord_CodexSpecEvents(t *testing.T) {
 			),
 			check: func(t *testing.T, ev *model.AICodeOtelEvent) {
 				assert.Equal(t, "stream disconnected before completion", ev.Error)
-				assert.Equal(t, model.IntRef(12), ev.DurationMs)
+				assert.Equal(t, new(12), ev.DurationMs)
 			},
 		},
 		{
@@ -502,8 +502,8 @@ func TestParseLogRecord_CodexSpecEvents(t *testing.T) {
 				assert.Equal(t, model.AICodeEventToolResult, ev.EventType)
 				assert.Equal(t, "apply_patch", ev.ToolName)
 				assert.Equal(t, "call_abc", ev.CallID)
-				assert.Equal(t, model.IntRef(37), ev.DurationMs)
-				assert.Equal(t, model.BoolRef(true), ev.Success)
+				assert.Equal(t, new(37), ev.DurationMs)
+				assert.Equal(t, new(true), ev.Success)
 				assert.Equal(t, "*** Begin Patch\n*** Update File: main.go\n@@\n-old\n+new\n*** End Patch", ev.ToolInput, "freeform arguments are kept raw")
 				assert.Nil(t, ev.ToolArguments)
 				assert.Equal(t, "Success. Updated the following files:\nM main.go", ev.ToolOutput)
@@ -525,7 +525,7 @@ func TestParseLogRecord_CodexSpecEvents(t *testing.T) {
 				kv("output", strVal("exit status 1")),
 			),
 			check: func(t *testing.T, ev *model.AICodeOtelEvent) {
-				assert.Equal(t, model.BoolRef(false), ev.Success)
+				assert.Equal(t, new(false), ev.Success)
 				assert.Equal(t, `{"command":["bash","-lc","go test ./..."],"workdir":"/repo"}`, ev.ToolInput)
 				assert.Nil(t, ev.ToolArguments, "arguments no longer fill toolArguments")
 			},
@@ -578,7 +578,7 @@ func TestParseLogRecord_CodexSpecEvents(t *testing.T) {
 			check: func(t *testing.T, ev *model.AICodeOtelEvent) {
 				assert.Equal(t, model.AICodeEventAgentResponse, ev.EventType)
 				assert.Equal(t, "Here is the summary", ev.Response)
-				assert.Equal(t, model.IntRef(19), ev.ResponseLength)
+				assert.Equal(t, new(19), ev.ResponseLength)
 				assert.Equal(t, "main", ev.Attributes["agent.type"])
 				assert.Equal(t, "msg_1", ev.Attributes["item.id"])
 			},
@@ -599,7 +599,7 @@ func TestParseLogRecord_CodexSpecEvents(t *testing.T) {
 			),
 			check: func(t *testing.T, ev *model.AICodeOtelEvent) {
 				assert.Equal(t, "Found two issues", ev.Response)
-				assert.Equal(t, model.IntRef(70000), ev.ResponseLength, "the length before Codex's 64 KB cap")
+				assert.Equal(t, new(70000), ev.ResponseLength, "the length before Codex's 64 KB cap")
 				assert.Equal(t, "subagent", ev.Attributes["agent.type"])
 				assert.Equal(t, "conv-parent", ev.Attributes["parent.conversation.id"])
 				assert.Equal(t, "turn-3", ev.Attributes["parent.turn.id"])
@@ -669,9 +669,9 @@ func TestParseLogRecord_CodexSpecEvents(t *testing.T) {
 			),
 			check: func(t *testing.T, ev *model.AICodeOtelEvent) {
 				// Raw meanings are kept: the server takes the reads and writes out of input.
-				assert.Equal(t, model.IntRef(100), ev.InputTokens)
-				assert.Equal(t, model.IntRef(40), ev.CacheReadTokens)
-				assert.Equal(t, model.IntRef(60), ev.CacheCreationTokens)
+				assert.Equal(t, new(100), ev.InputTokens)
+				assert.Equal(t, new(40), ev.CacheReadTokens)
+				assert.Equal(t, new(60), ev.CacheCreationTokens)
 				assert.Equal(t, int64(110), ev.Attributes["total_token_count"])
 			},
 		},
@@ -681,7 +681,7 @@ func TestParseLogRecord_CodexSpecEvents(t *testing.T) {
 			check: func(t *testing.T, ev *model.AICodeOtelEvent) {
 				assert.Equal(t, model.AICodeEventUserPrompt, ev.EventType)
 				assert.Empty(t, ev.Prompt)
-				assert.Equal(t, model.IntRef(15), ev.PromptLength)
+				assert.Equal(t, new(15), ev.PromptLength)
 			},
 		},
 		{
@@ -693,9 +693,9 @@ func TestParseLogRecord_CodexSpecEvents(t *testing.T) {
 				kv("endpoint", strVal("/responses")),
 			),
 			check: func(t *testing.T, ev *model.AICodeOtelEvent) {
-				assert.Equal(t, model.IntRef(830), ev.DurationMs)
-				assert.Equal(t, model.IntRef(200), ev.StatusCode)
-				assert.Equal(t, model.IntRef(1), ev.Attempt)
+				assert.Equal(t, new(830), ev.DurationMs)
+				assert.Equal(t, new(200), ev.StatusCode)
+				assert.Equal(t, new(1), ev.Attempt)
 				assert.Equal(t, "/responses", ev.Attributes["endpoint"])
 				assert.Empty(t, ev.Error)
 			},
@@ -1020,7 +1020,7 @@ func TestParseMetric_CumulativeTemporalityWarnsOnce(t *testing.T) {
 	p := NewAICodeOtelProcessor(model.ShellTimeConfig{})
 	res := newOtelResource(claudeTestResource(), model.AICodeOtelSourceClaudeCode)
 	cumulative := metricsv1.AggregationTemporality_AGGREGATION_TEMPORALITY_CUMULATIVE
-	for i := 0; i < 3; i++ {
+	for range 3 {
 		got := p.parseMetric(sumMetric("claude_code.session.count", cumulative, 1), res, "")
 		require.Len(t, got, 1, "cumulative data is still forwarded")
 	}
@@ -1044,7 +1044,7 @@ func (l *lockedWriter) Write(p []byte) (int, error) {
 
 func TestParseLogRecord_AttributeCaps(t *testing.T) {
 	attrs := []*commonv1.KeyValue{kv("event.name", strVal("tool_result"))}
-	for i := 0; i < 100; i++ {
+	for i := range 100 {
 		attrs = append(attrs, kv(fmt.Sprintf("custom.attr_%03d", i), intVal(int64(i))))
 	}
 	long := strings.Repeat("é", 4000) // 8000 bytes
@@ -1106,7 +1106,7 @@ func TestProcessLogs_ChunkedSending(t *testing.T) {
 	p.maxRequestBytes = limit
 
 	var records []*logsv1.LogRecord
-	for i := 0; i < 40; i++ {
+	for i := range 40 {
 		records = append(records, claudeRecord("tool_result",
 			kv("tool_use_id", strVal(fmt.Sprintf("toolu_%02d", i))),
 			kv("tool_input", strVal(strings.Repeat("x", 1500))),
@@ -1143,7 +1143,7 @@ func TestProcessMetrics_ChunkedSending(t *testing.T) {
 	cp.processor.maxRequestBytes = 4 << 10
 
 	var metrics []*metricsv1.Metric
-	for i := 0; i < 30; i++ {
+	for i := range 30 {
 		metrics = append(metrics, sumMetric("claude_code.token.usage", metricsv1.AggregationTemporality_AGGREGATION_TEMPORALITY_DELTA, int64(i), kv("type", strVal("input"))))
 	}
 	req := &collmetricsv1.ExportMetricsServiceRequest{ResourceMetrics: []*metricsv1.ResourceMetrics{{

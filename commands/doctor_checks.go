@@ -35,6 +35,7 @@ var errDoctorServiceUnsupported = errors.New("daemon service is not supported on
 // Seams so tests can stub out the parts of doctor that touch the system or the network.
 var (
 	doctorLookPath                = exec.LookPath
+	doctorHookSearchDirs          = model.ProjectHookSearchDirs
 	doctorDialTCP                 = net.DialTimeout
 	doctorFetchLatestVersion      = model.FetchLatestVersion
 	doctorResolveDaemonBinary     = model.ResolveDaemonBinaryPath
@@ -1163,7 +1164,7 @@ func projectHookToolFound(bin string) bool {
 	if err != nil {
 		return false
 	}
-	for _, dir := range model.ProjectHookSearchDirs(home) {
+	for _, dir := range doctorHookSearchDirs(home) {
 		info, err := os.Stat(filepath.Join(dir, bin))
 		if err == nil && !info.IsDir() && info.Mode().Perm()&0o111 != 0 {
 			return true

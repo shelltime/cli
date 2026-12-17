@@ -267,8 +267,7 @@ func executeCommand(ctx context.Context, command string) error {
 	if err := cmd.Run(); err != nil {
 		color.Red.Printf("\nCommand failed: %v\n", err)
 		// The command's own exit: shelltime exits with its code, as `vault run` does
-		var exitErr *exec.ExitError
-		if errors.As(err, &exitErr) {
+		if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
 			return commandExitError{code: ranCommandExit(exitErr), err: err}
 		}
 		return reported(err)

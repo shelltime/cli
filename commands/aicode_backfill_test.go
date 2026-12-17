@@ -131,7 +131,7 @@ func writeClaudeSession(t *testing.T, projects, sessionID string, start time.Tim
 		"origin":  map[string]any{"kind": "human"},
 		"message": map[string]any{"role": "user", "content": "prompt for " + sessionID},
 	}}
-	for i := 0; i < responses; i++ {
+	for i := range responses {
 		lines = append(lines, map[string]any{
 			"type": "assistant", "uuid": sessionID + "-a" + string(rune('0'+i)), "sessionId": sessionID,
 			"timestamp": ts(time.Duration(i+1) * time.Second), "requestId": sessionID + "-req" + string(rune('0'+i)),
@@ -189,7 +189,7 @@ func TestCCBackfill_SplitsLargeBackfills(t *testing.T) {
 	bs := setupBackfillTest(t, "test-token")
 	root := t.TempDir()
 	start := time.Now().AddDate(0, 0, -5)
-	for i := 0; i < model.AICodeBackfillMaxCompleted+5; i++ {
+	for i := range model.AICodeBackfillMaxCompleted + 5 {
 		writeClaudeSession(t, filepath.Join(root, "projects"), "sess-"+strings.Repeat("x", i+1), start.Add(time.Duration(i)*time.Minute), 1)
 	}
 	t.Setenv("CLAUDE_CONFIG_DIR", root)

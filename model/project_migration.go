@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -44,10 +45,8 @@ func ProjectMigrationHosts(settingsMachineName string) []string {
 		if h == "" || genericHostNames[strings.ToLower(h)] || len(hosts) >= ProjectRepositoriesMaxHosts {
 			return
 		}
-		for _, existing := range hosts {
-			if existing == h {
-				return
-			}
+		if slices.Contains(hosts, h) {
+			return
 		}
 		hosts = append(hosts, h)
 	}
@@ -109,7 +108,7 @@ func MigrateProjectRepositories(ctx context.Context, endpoint Endpoint, hosts []
 
 	var after *UnresolvedProject
 	unanswered := 0
-	for page := 0; page < projectMigrationMaxPages; page++ {
+	for range projectMigrationMaxPages {
 		projects, truncated, err := FetchUnresolvedProjects(ctx, endpoint, hosts, after)
 		if err != nil {
 			return result, err

@@ -46,7 +46,7 @@ func TestSchemaCommand_WritesToFile(t *testing.T) {
 	data, err := os.ReadFile(out)
 	require.NoError(t, err)
 	// Produced file must be valid JSON with the expected title.
-	var parsed map[string]interface{}
+	var parsed map[string]any
 	require.NoError(t, json.Unmarshal(data, &parsed))
 	assert.Equal(t, "ShellTime Configuration", parsed["title"])
 }

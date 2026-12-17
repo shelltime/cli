@@ -56,11 +56,11 @@ func TestCB_StateTransitions(t *testing.T) {
 func TestCB_StartTimerResetsAndRetries(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 
-	var republished int32
+	var republished atomic.Int32
 	cb := NewCircuitBreakerService(
 		CircuitBreakerConfig{MaxConsecutiveFailures: 1, ResetInterval: 5 * time.Millisecond},
 		func(data []byte) error {
-			atomic.AddInt32(&republished, 1)
+			republished.Add(1)
 			return nil
 		},
 	)
@@ -77,7 +77,7 @@ func TestCB_StartTimerResetsAndRetries(t *testing.T) {
 
 	// Timer should reset the breaker to closed and replay the pending line.
 	assert.Eventually(t, func() bool {
-		return !cb.IsOpen() && atomic.LoadInt32(&republished) >= 1
+		return !cb.IsOpen() && republished.Load() >= 1
 	}, 2*time.Second, 5*time.Millisecond, "timer should reset circuit and retry")
 
 	// After a successful replay the pending file is removed (rewriteLogFile

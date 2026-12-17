@@ -83,8 +83,7 @@ func commandInit(c *cli.Context) error {
 // printDaemonStep reports the daemon step: its failure, unless the step printed it in
 // its own words (reported), or, quiet, one line that it worked.
 func printDaemonStep(verbose bool, err error) {
-	var marked reportedError
-	if errors.As(err, &marked) {
+	if _, ok := errors.AsType[reportedError](err); ok {
 		return
 	}
 	if err != nil {
@@ -210,8 +209,7 @@ func printAgentTelemetrySummary(verbose bool, agents []agentSetupStep) {
 	for _, a := range agents {
 		if a.err != nil {
 			// A step that already printed why it failed (reported) isn't printed again
-			var marked reportedError
-			if !errors.As(a.err, &marked) {
+			if _, ok := errors.AsType[reportedError](a.err); !ok {
 				color.Red.Printf("❌ Failed to install %s: %v\n", a.config, a.err)
 			}
 			continue

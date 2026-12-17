@@ -227,7 +227,7 @@ func collectJSONL(roots []string, since time.Time) ([]string, error) {
 // CLAUDE_CONFIG_DIR and CODEX_HOME environment variables.
 func splitPathList(value string) []string {
 	var out []string
-	for _, p := range strings.Split(value, ",") {
+	for p := range strings.SplitSeq(value, ",") {
 		if p = strings.TrimSpace(p); p != "" {
 			out = append(out, p)
 		}

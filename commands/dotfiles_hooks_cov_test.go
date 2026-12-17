@@ -46,10 +46,10 @@ func TestX3PushDotfiles_SendsCollectedDotfilesToServer(t *testing.T) {
 	// Seed a bash dotfile so CollectDotfiles produces at least one item.
 	require.NoError(t, os.WriteFile(filepath.Join(home, ".bashrc"), []byte("export FOO=1\n"), 0644))
 
-	var calls int32
+	var calls atomic.Int32
 	var gotPath string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		atomic.AddInt32(&calls, 1)
+		calls.Add(1)
 		gotPath = r.URL.Path
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = io.WriteString(w, `{"success":1,"failed":0,"userId":42,"results":[]}`)
@@ -66,7 +66,7 @@ func TestX3PushDotfiles_SendsCollectedDotfilesToServer(t *testing.T) {
 	// Filter to just bash to keep collection deterministic.
 	require.NoError(t, app.Run([]string{"t", "dotfiles", "push", "--apps", "bash"}))
 
-	assert.Equal(t, int32(1), atomic.LoadInt32(&calls), "exactly one push call")
+	assert.Equal(t, int32(1), calls.Load(), "exactly one push call")
 	assert.Equal(t, "/api/v1/dotfiles/push", gotPath)
 }
 

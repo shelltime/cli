@@ -10,7 +10,7 @@ import (
 )
 
 func TestHTTPRequestOptions_Defaults(t *testing.T) {
-	opts := HTTPRequestOptions[interface{}, interface{}]{
+	opts := HTTPRequestOptions[any, any]{
 		Context:  context.Background(),
 		Endpoint: Endpoint{APIEndpoint: "http://localhost", Token: "test"},
 		Method:   http.MethodGet,
@@ -78,7 +78,7 @@ func TestSendHTTPRequestJSON_NoContent(t *testing.T) {
 	}))
 	defer server.Close()
 
-	err := SendHTTPRequestJSON(HTTPRequestOptions[map[string]string, interface{}]{
+	err := SendHTTPRequestJSON(HTTPRequestOptions[map[string]string, any]{
 		Context:  context.Background(),
 		Endpoint: Endpoint{APIEndpoint: server.URL, Token: "token"},
 		Method:   http.MethodPost,
@@ -98,7 +98,7 @@ func TestSendHTTPRequestJSON_ErrorResponse(t *testing.T) {
 	}))
 	defer server.Close()
 
-	err := SendHTTPRequestJSON(HTTPRequestOptions[map[string]string, interface{}]{
+	err := SendHTTPRequestJSON(HTTPRequestOptions[map[string]string, any]{
 		Context:  context.Background(),
 		Endpoint: Endpoint{APIEndpoint: server.URL, Token: "token"},
 		Method:   http.MethodPost,
@@ -124,7 +124,7 @@ func TestSendHTTPRequestJSON_CustomContentType(t *testing.T) {
 	}))
 	defer server.Close()
 
-	err := SendHTTPRequestJSON(HTTPRequestOptions[map[string]string, interface{}]{
+	err := SendHTTPRequestJSON(HTTPRequestOptions[map[string]string, any]{
 		Context:     context.Background(),
 		Endpoint:    Endpoint{APIEndpoint: server.URL, Token: "token"},
 		Method:      http.MethodPost,
@@ -167,7 +167,7 @@ func TestSendHTTPRequestJSON_ServerError(t *testing.T) {
 	}))
 	defer server.Close()
 
-	err := SendHTTPRequestJSON(HTTPRequestOptions[map[string]string, interface{}]{
+	err := SendHTTPRequestJSON(HTTPRequestOptions[map[string]string, any]{
 		Context:  context.Background(),
 		Endpoint: Endpoint{APIEndpoint: server.URL, Token: "token"},
 		Method:   http.MethodPost,
@@ -181,7 +181,7 @@ func TestSendHTTPRequestJSON_ServerError(t *testing.T) {
 }
 
 func TestSendHTTPRequestJSON_InvalidURL(t *testing.T) {
-	err := SendHTTPRequestJSON(HTTPRequestOptions[map[string]string, interface{}]{
+	err := SendHTTPRequestJSON(HTTPRequestOptions[map[string]string, any]{
 		Context:  context.Background(),
 		Endpoint: Endpoint{APIEndpoint: "http://invalid-url-that-doesnt-exist.local:99999", Token: "token"},
 		Method:   http.MethodPost,
@@ -203,7 +203,7 @@ func TestSendHTTPRequestJSON_NilResponse(t *testing.T) {
 	defer server.Close()
 
 	// Response is nil - should still work
-	err := SendHTTPRequestJSON(HTTPRequestOptions[map[string]string, interface{}]{
+	err := SendHTTPRequestJSON(HTTPRequestOptions[map[string]string, any]{
 		Context:  context.Background(),
 		Endpoint: Endpoint{APIEndpoint: server.URL, Token: "token"},
 		Method:   http.MethodPost,
@@ -227,10 +227,10 @@ func TestGraphQLResponse_Structure(t *testing.T) {
 		Errors: []GraphQLError{
 			{
 				Message: "test error",
-				Extensions: map[string]interface{}{
+				Extensions: map[string]any{
 					"code": "TEST_ERROR",
 				},
-				Path: []interface{}{"query", "field"},
+				Path: []any{"query", "field"},
 			},
 		},
 	}
@@ -262,11 +262,11 @@ func TestGraphQLResponse_Structure(t *testing.T) {
 func TestGraphQLError_Structure(t *testing.T) {
 	err := GraphQLError{
 		Message: "Field not found",
-		Extensions: map[string]interface{}{
+		Extensions: map[string]any{
 			"code":      "NOT_FOUND",
 			"timestamp": "2024-01-15",
 		},
-		Path: []interface{}{"query", "user", 0, "name"},
+		Path: []any{"query", "user", 0, "name"},
 	}
 
 	data, marshalErr := json.Marshal(err)
@@ -303,7 +303,7 @@ func TestSendGraphQLRequest_Success(t *testing.T) {
 		}
 
 		// Parse request body
-		var body map[string]interface{}
+		var body map[string]any
 		json.NewDecoder(r.Body).Decode(&body)
 
 		if body["query"] == nil {
@@ -312,7 +312,7 @@ func TestSendGraphQLRequest_Success(t *testing.T) {
 
 		// Send response
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]interface{}{
+		json.NewEncoder(w).Encode(map[string]any{
 			"data": map[string]string{"result": "success"},
 		})
 	}))
@@ -343,7 +343,7 @@ func TestSendGraphQLRequest_Success(t *testing.T) {
 
 func TestSendGraphQLRequest_WithVariables(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var body map[string]interface{}
+		var body map[string]any
 		json.NewDecoder(r.Body).Decode(&body)
 
 		// Verify variables are present
@@ -351,13 +351,13 @@ func TestSendGraphQLRequest_WithVariables(t *testing.T) {
 			t.Error("Request should contain variables")
 		}
 
-		vars := body["variables"].(map[string]interface{})
+		vars := body["variables"].(map[string]any)
 		if vars["id"] != "123" {
 			t.Errorf("Expected id '123', got '%v'", vars["id"])
 		}
 
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]interface{}{
+		json.NewEncoder(w).Encode(map[string]any{
 			"data": map[string]string{"id": "123"},
 		})
 	}))
@@ -374,7 +374,7 @@ func TestSendGraphQLRequest_WithVariables(t *testing.T) {
 		Context:  context.Background(),
 		Endpoint: Endpoint{APIEndpoint: server.URL, Token: "token"},
 		Query:    "query GetItem($id: ID!) { item(id: $id) { id } }",
-		Variables: map[string]interface{}{
+		Variables: map[string]any{
 			"id": "123",
 		},
 		Response: &resp,
@@ -389,11 +389,11 @@ func TestSendGraphQLRequest_CustomTimeout(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		time.Sleep(100 * time.Millisecond)
 		w.WriteHeader(http.StatusOK)
-		json.NewEncoder(w).Encode(map[string]interface{}{})
+		json.NewEncoder(w).Encode(map[string]any{})
 	}))
 	defer server.Close()
 
-	err := SendGraphQLRequest(GraphQLRequestOptions[interface{}]{
+	err := SendGraphQLRequest(GraphQLRequestOptions[any]{
 		Context:  context.Background(),
 		Endpoint: Endpoint{APIEndpoint: server.URL, Token: "token"},
 		Query:    "query { test }",
@@ -406,7 +406,7 @@ func TestSendGraphQLRequest_CustomTimeout(t *testing.T) {
 }
 
 func TestGraphQLRequestOptions_DefaultTimeout(t *testing.T) {
-	opts := GraphQLRequestOptions[interface{}]{
+	opts := GraphQLRequestOptions[any]{
 		Context:  context.Background(),
 		Endpoint: Endpoint{},
 		Query:    "query { test }",
