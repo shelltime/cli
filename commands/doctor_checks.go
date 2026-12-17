@@ -20,7 +20,7 @@ import (
 	"github.com/malamtime/cli/agenthook"
 	"github.com/malamtime/cli/daemon"
 	"github.com/malamtime/cli/model"
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 )
 
 const (
@@ -253,8 +253,8 @@ func doctorDaemonInstallFix(env *doctorEnv) *doctorFix {
 	return &doctorFix{
 		Key:   "daemon.install",
 		Label: "Install and start the daemon service (shelltime daemon install)",
-		Run: func(c *cli.Context) error {
-			if err := doctorRunDaemonInstall(c); err != nil {
+		Run: func(ctx context.Context, c *cli.Command) error {
+			if err := doctorRunDaemonInstall(ctx, c); err != nil {
 				return err
 			}
 			// Give the freshly started daemon a moment to open its socket before re-checking.
@@ -371,7 +371,7 @@ func doctorCheckStorage(env *doctorEnv) []doctorResult {
 				AutoFix: &doctorFix{
 					Key:   "storage.log",
 					Label: fmt.Sprintf("Delete the oversized %s (a fresh one is started)", logPath),
-					Run: func(*cli.Context) error {
+					Run: func(context.Context, *cli.Command) error {
 						_, err := model.CleanLogFile(logPath, thresholdMB*1024*1024, false)
 						return err
 					},
@@ -782,7 +782,7 @@ func doctorCheckHooks(env *doctorEnv) []doctorResult {
 	fix := &doctorFix{
 		Key:   "hooks." + name,
 		Label: fmt.Sprintf("Install the %s hook (shelltime hooks install)", name),
-		Run:   func(*cli.Context) error { return svc.Install() },
+		Run:   func(context.Context, *cli.Command) error { return svc.Install() },
 	}
 	fixHint := "Run `shelltime hooks install`, then open a new terminal."
 	results := []doctorResult{{ID: "hooks.shell", Status: doctorInfo, Message: fmt.Sprintf("Current shell: %s", env.shell)}}
@@ -1202,7 +1202,7 @@ func doctorCheckGlobalHooks(a doctorAgentHooks, file agentHooksFile, status mode
 	rewrite := &doctorFix{
 		Key:   id,
 		Label: fmt.Sprintf("Rewrite the ShellTime hooks in %s (%s --global)", file.Path(), a.command),
-		Run:   func(*cli.Context) error { return installAgentHooks(a.hooks, true) },
+		Run:   func(context.Context, *cli.Command) error { return installAgentHooks(a.hooks, true) },
 	}
 	rewriteHint := fmt.Sprintf("Run `%s --global` to rewrite them, or `%s --global` to remove them.", a.command, uninstallCommand(a.hooks))
 

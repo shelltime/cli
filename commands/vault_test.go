@@ -2,6 +2,7 @@ package commands
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -18,7 +19,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 )
 
 // vaultRequest is one call the fake server saw.
@@ -157,8 +158,8 @@ func setupVaultTest(t *testing.T, stdin string, stdinTTY, stdoutTTY bool) *vault
 }
 
 func runVault(args ...string) error {
-	app := &cli.App{Name: "t", Commands: []*cli.Command{VaultCommand}}
-	return app.Run(append([]string{"t", "vault"}, args...))
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{VaultCommand}}
+	return app.Run(context.Background(), append([]string{"t", "vault"}, args...))
 }
 
 func TestVaultGet_FullAfterTheNameAndPiped(t *testing.T) {

@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -10,7 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/trace/noop"
 )
@@ -74,8 +75,8 @@ func TestPrintPullResults_DryRunWouldUpdate(t *testing.T) {
 func TestPushDotfiles_ConfigReadError(t *testing.T) {
 	mc := setupDotfilesTest(t)
 	mc.On("ReadConfigFile", mock.Anything).Return(model.ShellTimeConfig{}, assert.AnError)
-	app := &cli.App{Name: "t", Commands: []*cli.Command{DotfilesCommand}}
-	err := app.Run([]string{"t", "dotfiles", "push"})
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{DotfilesCommand}}
+	err := app.Run(context.Background(), []string{"t", "dotfiles", "push"})
 	require.Error(t, err)
 	assert.Equal(t, assert.AnError, err)
 }
@@ -83,8 +84,8 @@ func TestPushDotfiles_ConfigReadError(t *testing.T) {
 func TestPushDotfiles_NoToken(t *testing.T) {
 	mc := setupDotfilesTest(t)
 	mc.On("ReadConfigFile", mock.Anything).Return(model.ShellTimeConfig{Token: ""}, nil)
-	app := &cli.App{Name: "t", Commands: []*cli.Command{DotfilesCommand}}
-	err := app.Run([]string{"t", "dotfiles", "push"})
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{DotfilesCommand}}
+	err := app.Run(context.Background(), []string{"t", "dotfiles", "push"})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "no token found")
 }
@@ -99,9 +100,9 @@ func TestPushDotfiles_NoDotfilesFound(t *testing.T) {
 		WebEndpoint: "https://shelltime.xyz",
 	}, nil)
 
-	app := &cli.App{Name: "t", Commands: []*cli.Command{DotfilesCommand}}
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{DotfilesCommand}}
 	// Filter to a single app to keep collection minimal and deterministic.
-	err := app.Run([]string{"t", "dotfiles", "push", "--apps", "bash"})
+	err := app.Run(context.Background(), []string{"t", "dotfiles", "push", "--apps", "bash"})
 	require.NoError(t, err)
 }
 
@@ -114,9 +115,9 @@ func TestPushDotfiles_UnknownAppStillSucceeds(t *testing.T) {
 		WebEndpoint: "https://shelltime.xyz",
 	}, nil)
 
-	app := &cli.App{Name: "t", Commands: []*cli.Command{DotfilesCommand}}
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{DotfilesCommand}}
 	// Unknown app name -> warned, selectedApps empty -> no dotfiles -> nil.
-	err := app.Run([]string{"t", "dotfiles", "push", "--apps", "not-a-real-app"})
+	err := app.Run(context.Background(), []string{"t", "dotfiles", "push", "--apps", "not-a-real-app"})
 	require.NoError(t, err)
 }
 
@@ -125,8 +126,8 @@ func TestPushDotfiles_UnknownAppStillSucceeds(t *testing.T) {
 func TestPullDotfiles_ConfigReadError(t *testing.T) {
 	mc := setupDotfilesTest(t)
 	mc.On("ReadConfigFile", mock.Anything).Return(model.ShellTimeConfig{}, assert.AnError)
-	app := &cli.App{Name: "t", Commands: []*cli.Command{DotfilesCommand}}
-	err := app.Run([]string{"t", "dotfiles", "pull"})
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{DotfilesCommand}}
+	err := app.Run(context.Background(), []string{"t", "dotfiles", "pull"})
 	require.Error(t, err)
 	assert.Equal(t, assert.AnError, err)
 }
@@ -134,8 +135,8 @@ func TestPullDotfiles_ConfigReadError(t *testing.T) {
 func TestPullDotfiles_NoToken(t *testing.T) {
 	mc := setupDotfilesTest(t)
 	mc.On("ReadConfigFile", mock.Anything).Return(model.ShellTimeConfig{Token: ""}, nil)
-	app := &cli.App{Name: "t", Commands: []*cli.Command{DotfilesCommand}}
-	err := app.Run([]string{"t", "dotfiles", "pull"})
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{DotfilesCommand}}
+	err := app.Run(context.Background(), []string{"t", "dotfiles", "pull"})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "no token found")
 }
@@ -154,8 +155,8 @@ func TestPullDotfiles_FetchError(t *testing.T) {
 		WebEndpoint: "https://shelltime.xyz",
 	}, nil)
 
-	app := &cli.App{Name: "t", Commands: []*cli.Command{DotfilesCommand}}
-	err := app.Run([]string{"t", "dotfiles", "pull"})
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{DotfilesCommand}}
+	err := app.Run(context.Background(), []string{"t", "dotfiles", "pull"})
 	require.Error(t, err)
 }
 
@@ -173,9 +174,9 @@ func TestPullDotfiles_NoDotfilesOnServer(t *testing.T) {
 		WebEndpoint: "https://shelltime.xyz",
 	}, nil)
 
-	app := &cli.App{Name: "t", Commands: []*cli.Command{DotfilesCommand}}
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{DotfilesCommand}}
 	// Empty apps list -> "No dotfiles found on server", returns nil.
-	err := app.Run([]string{"t", "dotfiles", "pull"})
+	err := app.Run(context.Background(), []string{"t", "dotfiles", "pull"})
 	require.NoError(t, err)
 }
 
@@ -229,9 +230,9 @@ func TestPullDotfiles_DryRunProcessesServerDotfile(t *testing.T) {
 		WebEndpoint: "https://shelltime.xyz",
 	}, nil)
 
-	app := &cli.App{Name: "t", Commands: []*cli.Command{DotfilesCommand}}
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{DotfilesCommand}}
 	// dry-run: exercises the deep processing path (record selection, IsEqual,
 	// Backup, Save) without mutating any real files, then printPullResults.
-	err := app.Run([]string{"t", "dotfiles", "pull", "--dry-run"})
+	err := app.Run(context.Background(), []string{"t", "dotfiles", "pull", "--dry-run"})
 	require.NoError(t, err)
 }

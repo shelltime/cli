@@ -2,6 +2,7 @@ package commands
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,7 +14,7 @@ import (
 
 	"github.com/gookit/color"
 	"github.com/malamtime/cli/model"
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 )
 
 // ErrDoctorFoundProblems is returned by `shelltime doctor` when at least one check fails, so the
@@ -44,8 +45,9 @@ var DoctorCommand *cli.Command = &cli.Command{
 			Usage:   "with --fix, apply the fixes without asking",
 		},
 	},
-	Action: commandDoctor,
-	OnUsageError: func(cCtx *cli.Context, err error, isSubcommand bool) error {
+	Action:       commandDoctor,
+	StopOnNthArg: flagsEndAtFirstArg,
+	OnUsageError: func(ctx context.Context, cCtx *cli.Command, err error, isSubcommand bool) error {
 		color.Red.Println(err.Error())
 		return nil
 	},
@@ -74,9 +76,9 @@ type doctorResult struct {
 
 // doctorFix is a safe, idempotent fix that `doctor --fix` can apply. Fixes are deduplicated by Key.
 type doctorFix struct {
-	Key   string                     `json:"key"`
-	Label string                     `json:"label"`
-	Run   func(c *cli.Context) error `json:"-"`
+	Key   string                                          `json:"key"`
+	Label string                                          `json:"label"`
+	Run   func(ctx context.Context, c *cli.Command) error `json:"-"`
 }
 
 type doctorSummary struct {
@@ -95,7 +97,7 @@ type doctorReport struct {
 	Checks  []doctorResult `json:"checks"`
 }
 
-func commandDoctor(c *cli.Context) error {
+func commandDoctor(ctx context.Context, c *cli.Command) error {
 	format := c.String("format")
 	if format != "table" && format != "json" {
 		return fmt.Errorf("unsupported format: %s (use table or json)", format)
@@ -116,7 +118,7 @@ func commandDoctor(c *cli.Context) error {
 	opts := doctorOptions{offline: c.Bool("offline")}
 
 	if format == "json" {
-		results := runDoctorChecks(c.Context, opts)
+		results := runDoctorChecks(ctx, opts)
 		if err := writeDoctorJSON(results); err != nil {
 			return err
 		}
@@ -124,7 +126,7 @@ func commandDoctor(c *cli.Context) error {
 	}
 
 	color.Cyan.Println("🩺 Running shelltime doctor...")
-	results := runDoctorChecks(c.Context, opts)
+	results := runDoctorChecks(ctx, opts)
 	printDoctorReport(results)
 
 	fixes := collectDoctorFixes(results)
@@ -133,9 +135,9 @@ func commandDoctor(c *cli.Context) error {
 	case fix && len(fixes) == 0 && summary.Fail+summary.Warn > 0:
 		color.Yellow.Println("\nNone of these problems can be fixed automatically; follow the steps above.")
 	case fix && len(fixes) > 0:
-		if applyDoctorFixes(c, fixes, c.Bool("yes")) {
+		if applyDoctorFixes(ctx, c, fixes, c.Bool("yes")) {
 			color.Cyan.Println("\n🩺 Re-running checks...")
-			results = runDoctorChecks(c.Context, opts)
+			results = runDoctorChecks(ctx, opts)
 			printDoctorSummary(results, false)
 		}
 	case len(fixes) > 0:
@@ -321,7 +323,7 @@ func collectDoctorFixes(results []doctorResult) []*doctorFix {
 
 // applyDoctorFixes asks for confirmation (unless assumeYes) and runs the fixes. It reports whether
 // any fix was attempted.
-func applyDoctorFixes(c *cli.Context, fixes []*doctorFix, assumeYes bool) bool {
+func applyDoctorFixes(ctx context.Context, c *cli.Command, fixes []*doctorFix, assumeYes bool) bool {
 	fmt.Println()
 	color.Style{color.FgCyan, color.OpBold}.Println("Automatic fixes")
 	for i, f := range fixes {
@@ -340,7 +342,7 @@ func applyDoctorFixes(c *cli.Context, fixes []*doctorFix, assumeYes bool) bool {
 
 	for _, f := range fixes {
 		color.Cyan.Printf("\n→ %s\n", f.Label)
-		if err := f.Run(c); err != nil {
+		if err := f.Run(ctx, c); err != nil {
 			// A fix that printed why it failed (reported) gets the status line alone
 			if _, ok := errors.AsType[reportedError](err); ok {
 				printError("Fix failed.")

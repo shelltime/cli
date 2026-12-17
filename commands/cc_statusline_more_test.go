@@ -14,7 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/trace/noop"
 )
@@ -115,8 +115,8 @@ func TestC2CommandCCStatusline_SendsSessionProjectViaDaemon(t *testing.T) {
 	require.NoError(t, err)
 	c2StatuslineStdin(t, payload)
 
-	app := &cli.App{Name: "t", Commands: []*cli.Command{CCStatuslineCommand}}
-	require.NoError(t, app.Run([]string{"t", "statusline"}))
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{CCStatuslineCommand}}
+	require.NoError(t, app.Run(context.Background(), []string{"t", "statusline"}))
 
 	// At least one message (the session-project mapping) must have reached the daemon.
 	select {
@@ -152,8 +152,8 @@ func TestC2CommandCCStatusline_WorkspaceProjectDirFallback(t *testing.T) {
 	require.NoError(t, err)
 	c2StatuslineStdin(t, payload)
 
-	app := &cli.App{Name: "t", Commands: []*cli.Command{CCStatuslineCommand}}
-	require.NoError(t, app.Run([]string{"t", "statusline"}))
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{CCStatuslineCommand}}
+	require.NoError(t, app.Run(context.Background(), []string{"t", "statusline"}))
 }
 
 // TestC2ReadStdinWithTimeout_ContextCancelled covers the ctx.Done() branch of

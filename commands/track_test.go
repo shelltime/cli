@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"flag"
 	"fmt"
 	"io"
 	"net/http"
@@ -22,7 +21,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/suite"
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/trace/noop"
 )
@@ -72,7 +71,7 @@ func (s *trackTestSuite) TestMultipTrackWithPre() {
 			"-p=pre",
 		}
 		go func(cmd []string) {
-			err := commandTrack(trackActionContext(cmd))
+			err := commandTrack(context.Background(), trackActionContext(cmd))
 			assert.Nil(s.T(), err)
 			wg.Done()
 		}(command)
@@ -105,7 +104,7 @@ func (s *trackTestSuite) TestTrackRedactsVaultValue() {
 	model.InitFolder(s.baseTimeFolder + "-vault")
 	s.Require().NoError(os.MkdirAll(os.ExpandEnv("$HOME/"+model.COMMAND_STORAGE_FOLDER), os.ModePerm))
 
-	err := commandTrack(trackActionContext([]string{
+	err := commandTrack(context.Background(), trackActionContext([]string{
 		"mtt", "track", "-s=zsh", "-id=42",
 		"-cmd=shelltime vault set --name=API_KEY --value=sk-very-secret",
 		"-p=pre",
@@ -166,7 +165,7 @@ func (s *trackTestSuite) TestTrackWithSendData() {
 	err := os.MkdirAll(filepath.Join(os.Getenv("HOME"), model.COMMAND_STORAGE_FOLDER), os.ModePerm)
 	assert.Nil(s.T(), err)
 
-	app := &cli.App{
+	app := &cli.Command{
 		// mtt for malamtime-testing
 		Name:  "mtt2",
 		Usage: "just for testing",
@@ -191,7 +190,7 @@ func (s *trackTestSuite) TestTrackWithSendData() {
 		"-cmd=unfinished_cmd kangjinloong",
 		"-p=pre",
 	}
-	err = app.Run(unfinishedCommand)
+	err = app.Run(context.Background(), unfinishedCommand)
 	assert.Nil(s.T(), err)
 	time.Sleep(time.Millisecond * 300)
 
@@ -213,10 +212,10 @@ func (s *trackTestSuite) TestTrackWithSendData() {
 			"-p=post",
 		}
 		go func(cmd []string, pc []string) {
-			err := commandTrack(trackActionContext(cmd))
+			err := commandTrack(context.Background(), trackActionContext(cmd))
 			assert.Nil(s.T(), err)
 			time.Sleep(time.Millisecond * 100)
-			err = commandTrack(trackActionContext(pc))
+			err = commandTrack(context.Background(), trackActionContext(pc))
 			assert.Nil(s.T(), err)
 			wg.Done()
 		}(command, postCommand)
@@ -296,7 +295,7 @@ func (s *trackTestSuite) TestTrackWithSendData() {
 		"--slc",
 	}
 
-	gcErr := app.Run(gcCmd)
+	gcErr := app.Run(context.Background(), gcCmd)
 	assert.Nil(s.T(), gcErr)
 
 	// Check the cursor file should be only one line
@@ -335,31 +334,26 @@ func (s *trackTestSuite) TearDownSuite() {
 }
 
 // Each hook process has independent parsing state. Exercise the same concurrent
-// action calls here without sharing urfave/cli's mutable App or flag objects.
-func trackActionContext(args []string) *cli.Context {
-	flags := flag.NewFlagSet("track", flag.ContinueOnError)
-	flags.String("shell", "", "")
-	flags.Int64("sessionId", 0, "")
-	flags.String("command", "", "")
-	flags.String("phase", "", "")
-	flags.Int("result", 0, "")
-	flags.Int("ppid", 0, "")
-	aliases := map[string]string{"s": "shell", "id": "sessionId", "cmd": "command", "p": "phase"}
-	for _, arg := range args[2:] {
-		name, value, ok := strings.Cut(strings.TrimPrefix(arg, "-"), "=")
-		if !ok {
-			panic("tracking argument is missing its value")
-		}
-		if canonical, ok := aliases[name]; ok {
-			name = canonical
-		}
-		if err := flags.Set(name, value); err != nil {
-			panic(err)
-		}
+// action calls here without sharing urfave/cli's mutable command or flag objects.
+func trackActionContext(args []string) *cli.Command {
+	cmd := &cli.Command{
+		Name: "track",
+		Flags: []cli.Flag{
+			&cli.StringFlag{Name: "shell", Aliases: []string{"s"}},
+			&cli.Int64Flag{Name: "sessionId", Aliases: []string{"id"}},
+			&cli.StringFlag{Name: "command", Aliases: []string{"cmd"}},
+			&cli.StringFlag{Name: "phase", Aliases: []string{"p"}},
+			&cli.IntFlag{Name: "result", Aliases: []string{"r"}},
+			&cli.IntFlag{Name: "ppid"},
+			&cli.Int64Flag{Name: "end-us"},
+			&cli.DurationFlag{Name: "duration"},
+		},
+		Action: func(context.Context, *cli.Command) error { return nil },
 	}
-	ctx := cli.NewContext(nil, flags, nil)
-	ctx.Context = context.Background()
-	return ctx
+	if err := cmd.Run(context.Background(), args[1:]); err != nil {
+		panic(err)
+	}
+	return cmd
 }
 
 func TestTrackTestSuite(t *testing.T) {

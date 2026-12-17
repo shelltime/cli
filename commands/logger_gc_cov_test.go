@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -9,7 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/trace/noop"
 )
@@ -71,9 +72,9 @@ func TestX3CommandGC_CreatesLoggerWhenNotSkipped(t *testing.T) {
 		Storage:    &model.StorageConfig{Engine: model.StorageEngineBolt}, // skip txt compaction
 	}, nil)
 
-	app := &cli.App{Name: "t", Commands: []*cli.Command{GCCommand}}
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{GCCommand}}
 	// No --skipLogCreation: commandGC sets up (and defers closing) the logger.
-	require.NoError(t, app.Run([]string{"t", "gc"}))
+	require.NoError(t, app.Run(context.Background(), []string{"t", "gc"}))
 
 	// The logger setup should have created log.log under the storage folder.
 	_, statErr := os.Stat(filepath.Join(baseDir, "log.log"))

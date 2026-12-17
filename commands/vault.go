@@ -2,6 +2,7 @@ package commands
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -17,7 +18,7 @@ import (
 
 	"github.com/gookit/color"
 	"github.com/malamtime/cli/model"
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 	"go.opentelemetry.io/otel/trace"
 	"golang.org/x/term"
 )
@@ -68,7 +69,7 @@ Run a command with secrets as environment variables:
 Hand them to podman containers, read from the vault at each start:
   podman run $(shelltime vault podman-sync --tags prod) my-image
 A change or delete keeps what the item held for 90 days: vault history, vault restore.`,
-	Subcommands: []*cli.Command{
+	Commands: []*cli.Command{
 		{
 			Name:      "ls",
 			Aliases:   []string{"list"},
@@ -83,6 +84,7 @@ A change or delete keeps what the item held for 90 days: vault history, vault re
 				vaultFormatFlag(),
 			},
 			Action:       commandVaultList,
+			StopOnNthArg: flagsEndAtFirstArg,
 			OnUsageError: vaultUsageError,
 		},
 		{
@@ -129,6 +131,7 @@ Given alone, they change only that and stdin isn't read; --value - reads a value
 				},
 			},
 			Action:       commandVaultSet,
+			StopOnNthArg: flagsEndAtFirstArg,
 			OnUsageError: vaultUsageError,
 		},
 		{
@@ -159,6 +162,7 @@ Every get is recorded in the vault's access log: shelltime vault logs`,
 				vaultFormatFlag(),
 			},
 			Action:       commandVaultGet,
+			StopOnNthArg: flagsEndAtFirstArg,
 			OnUsageError: vaultUsageError,
 		},
 		{
@@ -189,6 +193,7 @@ Every get is recorded in the vault's access log: shelltime vault logs`,
 				vaultFormatFlag(),
 			},
 			Action:       commandVaultLogs,
+			StopOnNthArg: flagsEndAtFirstArg,
 			OnUsageError: vaultUsageError,
 		},
 		vaultRunCommand,
@@ -202,7 +207,7 @@ Every get is recorded in the vault's access log: shelltime vault logs`,
 	},
 }
 
-func vaultUsageError(_ *cli.Context, err error, _ bool) error {
+func vaultUsageError(ctx context.Context, _ *cli.Command, err error, _ bool) error {
 	return vaultFail(err)
 }
 
@@ -228,14 +233,14 @@ type vaultParsedArgs struct {
 // argument) and returns the arguments left. A --tags or --actions value
 // ending in a comma takes the very next argument too, so `--tags a, b` is the
 // tags a and b; a flag in between ends it.
-func vaultArgs(c *cli.Context) ([]string, error) {
-	p, err := vaultParseArgs(c)
+func vaultArgs(ctx context.Context, c *cli.Command) ([]string, error) {
+	p, err := vaultParseArgs(ctx, c)
 	return p.rest, err
 }
 
-func vaultParseArgs(c *cli.Context) (vaultParsedArgs, error) {
+func vaultParseArgs(ctx context.Context, c *cli.Command) (vaultParsedArgs, error) {
 	flags := map[string]cli.Flag{}
-	for _, f := range c.Command.Flags {
+	for _, f := range c.Flags {
 		for _, n := range f.Names() {
 			flags[n] = f
 		}
@@ -244,7 +249,7 @@ func vaultParseArgs(c *cli.Context) (vaultParsedArgs, error) {
 	// pending is the list flag whose value ends in a comma, waiting for the
 	// next argument; any other argument or flag ends the wait
 	pending := ""
-	args := vaultRawArgs(c)
+	args := vaultRawArgs(ctx, c)
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		if a == "--" {
@@ -300,11 +305,11 @@ func vaultParseArgs(c *cli.Context) (vaultParsedArgs, error) {
 // flag. Read again, those flags get the values they already have. Without
 // the parent's arguments it is the arguments urfave/cli left, and a trailing
 // comma before them takes nothing.
-func vaultRawArgs(c *cli.Context) []string {
+func vaultRawArgs(ctx context.Context, c *cli.Command) []string {
 	rest := c.Args().Slice()
-	if l := c.Lineage(); len(l) > 1 && l[1] != nil && c.Command != nil {
+	if l := c.Lineage(); len(l) > 1 && l[1] != nil {
 		parent := l[1].Args()
-		if parent.Present() && c.Command.HasName(parent.First()) {
+		if parent.Present() && c.HasName(parent.First()) {
 			raw := parent.Tail()
 			if len(raw) >= len(rest) && slices.Equal(raw[len(raw)-len(rest):], rest) {
 				return raw
@@ -314,8 +319,8 @@ func vaultRawArgs(c *cli.Context) []string {
 	return rest
 }
 
-func vaultEndpoint(c *cli.Context) (model.Endpoint, error) {
-	cfg, err := configService.ReadConfigFile(c.Context)
+func vaultEndpoint(ctx context.Context, c *cli.Command) (model.Endpoint, error) {
+	cfg, err := configService.ReadConfigFile(ctx)
 	if err != nil {
 		return model.Endpoint{}, fmt.Errorf("failed to read config: %w", err)
 	}
@@ -325,7 +330,7 @@ func vaultEndpoint(c *cli.Context) (model.Endpoint, error) {
 	return model.Endpoint{APIEndpoint: cfg.APIEndpoint, Token: cfg.Token}, nil
 }
 
-func vaultCheckFormat(c *cli.Context) (string, error) {
+func vaultCheckFormat(ctx context.Context, c *cli.Command) (string, error) {
 	format := c.String("format")
 	if format != "table" && format != "json" {
 		return "", fmt.Errorf("unsupported format: %s. Use 'table' or 'json'", format)
@@ -389,20 +394,20 @@ func vaultTruncate(s string, n int) string {
 	return string(r[:n-1]) + "…"
 }
 
-func commandVaultList(c *cli.Context) error {
-	ctx, span := commandTracer.Start(c.Context, "vault-ls", trace.WithSpanKind(trace.SpanKindClient))
+func commandVaultList(ctx context.Context, c *cli.Command) error {
+	ctx, span := commandTracer.Start(ctx, "vault-ls", trace.WithSpanKind(trace.SpanKindClient))
 	defer span.End()
 	SetupLogger(os.ExpandEnv("$HOME/" + model.COMMAND_BASE_STORAGE_FOLDER))
 
-	rest, err := vaultArgs(c)
+	rest, err := vaultArgs(ctx, c)
 	if err != nil {
 		return vaultFail(err)
 	}
-	format, err := vaultCheckFormat(c)
+	format, err := vaultCheckFormat(ctx, c)
 	if err != nil {
 		return vaultFail(err)
 	}
-	endpoint, err := vaultEndpoint(c)
+	endpoint, err := vaultEndpoint(ctx, c)
 	if err != nil {
 		return vaultFail(err)
 	}
@@ -449,16 +454,16 @@ func vaultSize(n int) string {
 	return fmt.Sprintf("%.1f KiB", float64(n)/1024)
 }
 
-func commandVaultGet(c *cli.Context) error {
-	ctx, span := commandTracer.Start(c.Context, "vault-get", trace.WithSpanKind(trace.SpanKindClient))
+func commandVaultGet(ctx context.Context, c *cli.Command) error {
+	ctx, span := commandTracer.Start(ctx, "vault-get", trace.WithSpanKind(trace.SpanKindClient))
 	defer span.End()
 	SetupLogger(os.ExpandEnv("$HOME/" + model.COMMAND_BASE_STORAGE_FOLDER))
 
-	rest, err := vaultArgs(c)
+	rest, err := vaultArgs(ctx, c)
 	if err != nil {
 		return vaultFail(err)
 	}
-	format, err := vaultCheckFormat(c)
+	format, err := vaultCheckFormat(ctx, c)
 	if err != nil {
 		return vaultFail(err)
 	}
@@ -469,7 +474,7 @@ func commandVaultGet(c *cli.Context) error {
 	if err != nil {
 		return vaultFail(err)
 	}
-	endpoint, err := vaultEndpoint(c)
+	endpoint, err := vaultEndpoint(ctx, c)
 	if err != nil {
 		return vaultFail(err)
 	}
@@ -751,12 +756,12 @@ func vaultReadFile(path, contentType string) (*model.VaultFileUpload, error) {
 	return upload, nil
 }
 
-func commandVaultSet(c *cli.Context) error {
-	ctx, span := commandTracer.Start(c.Context, "vault-set", trace.WithSpanKind(trace.SpanKindClient))
+func commandVaultSet(ctx context.Context, c *cli.Command) error {
+	ctx, span := commandTracer.Start(ctx, "vault-set", trace.WithSpanKind(trace.SpanKindClient))
 	defer span.End()
 	SetupLogger(os.ExpandEnv("$HOME/" + model.COMMAND_BASE_STORAGE_FOLDER))
 
-	parsed, err := vaultParseArgs(c)
+	parsed, err := vaultParseArgs(ctx, c)
 	if err != nil {
 		return vaultFail(err)
 	}
@@ -859,7 +864,7 @@ func commandVaultSet(c *cli.Context) error {
 		req.Value = &v
 	}
 
-	endpoint, err := vaultEndpoint(c)
+	endpoint, err := vaultEndpoint(ctx, c)
 	if err != nil {
 		return vaultFail(err)
 	}

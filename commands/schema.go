@@ -1,13 +1,14 @@
 package commands
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
 
 	"github.com/invopop/jsonschema"
 	"github.com/malamtime/cli/model"
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 )
 
 var SchemaCommand = &cli.Command{
@@ -20,7 +21,8 @@ var SchemaCommand = &cli.Command{
 			Usage:   "Output file path (default: stdout)",
 		},
 	},
-	Action: func(c *cli.Context) error {
+	StopOnNthArg: flagsEndAtFirstArg,
+	Action: func(ctx context.Context, c *cli.Command) error {
 		reflector := &jsonschema.Reflector{
 			AllowAdditionalProperties: false,
 		}

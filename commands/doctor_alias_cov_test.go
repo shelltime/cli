@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -12,7 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/trace/noop"
 )
@@ -49,8 +50,8 @@ func TestX3ImportAliases_SendsFishAliases(t *testing.T) {
 	fishPath := filepath.Join(dir, "config.fish")
 	require.NoError(t, os.WriteFile(fishPath, []byte("alias gs 'git status'\n"), 0644))
 
-	app := &cli.App{Name: "t", Commands: []*cli.Command{AliasCommand}}
-	err := app.Run([]string{"t", "alias", "import",
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{AliasCommand}}
+	err := app.Run(context.Background(), []string{"t", "alias", "import",
 		"--zsh-config", filepath.Join(dir, "missing-zsh"),
 		"--fish-config", fishPath,
 	})
@@ -83,8 +84,8 @@ func TestX3ImportAliases_FishServerErrorPropagates(t *testing.T) {
 	fishPath := filepath.Join(dir, "config.fish")
 	require.NoError(t, os.WriteFile(fishPath, []byte("alias gs 'git status'\n"), 0644))
 
-	app := &cli.App{Name: "t", Commands: []*cli.Command{AliasCommand}}
-	err := app.Run([]string{"t", "alias", "import",
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{AliasCommand}}
+	err := app.Run(context.Background(), []string{"t", "alias", "import",
 		"--zsh-config", filepath.Join(dir, "missing-zsh"),
 		"--fish-config", fishPath,
 	})

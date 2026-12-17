@@ -1,8 +1,8 @@
 package commands
 
 import (
+	"context"
 	"encoding/json"
-	"flag"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -14,7 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/trace/noop"
 )
@@ -112,32 +112,29 @@ func TestParseFlexibleDate_Garbage(t *testing.T) {
 	}
 }
 
-// --- buildGrepFilter (uses a built *cli.Context) ------------------------------
+// --- buildGrepFilter (uses a parsed *cli.Command) ------------------------------
 
-// newGrepContext builds a *cli.Context whose flag set mirrors GrepCommand's
-// flags, so buildGrepFilter can read them.
-func newGrepContext(t *testing.T, set func(fs *flag.FlagSet)) *cli.Context {
+// newGrepContext parses args against flags that mirror GrepCommand's, so
+// buildGrepFilter can read them.
+func newGrepContext(t *testing.T, args ...string) *cli.Command {
 	t.Helper()
-	fs := flag.NewFlagSet("rg", flag.ContinueOnError)
-	fs.String("shell", "", "")
-	fs.String("hostname", "", "")
-	fs.String("username", "", "")
-	fs.Int("result", -1, "")
-	fs.String("main-command", "", "")
-	fs.String("since", "", "")
-	fs.String("until", "", "")
-	fs.Int("limit", 50, "")
-	fs.Int("last-id", 0, "")
-	fs.String("format", "table", "")
-	if set != nil {
-		set(fs)
-	}
-	return cli.NewContext(cli.NewApp(), fs, nil)
+	return parseTestCommand(t, []cli.Flag{
+		&cli.StringFlag{Name: "shell"},
+		&cli.StringFlag{Name: "hostname"},
+		&cli.StringFlag{Name: "username"},
+		&cli.IntFlag{Name: "result", Value: -1},
+		&cli.StringFlag{Name: "main-command"},
+		&cli.StringFlag{Name: "since"},
+		&cli.StringFlag{Name: "until"},
+		&cli.IntFlag{Name: "limit", Value: 50},
+		&cli.IntFlag{Name: "last-id"},
+		&cli.StringFlag{Name: "format", Value: "table"},
+	}, args...)
 }
 
 func TestBuildGrepFilter_DefaultsEmpty(t *testing.T) {
-	c := newGrepContext(t, nil)
-	filter, err := buildGrepFilter(c, "git status")
+	c := newGrepContext(t)
+	filter, err := buildGrepFilter(context.Background(), c, "git status")
 	require.NoError(t, err)
 
 	assert.Equal(t, "git status", filter.Command)
@@ -153,14 +150,8 @@ func TestBuildGrepFilter_DefaultsEmpty(t *testing.T) {
 }
 
 func TestBuildGrepFilter_AllOptionalFilters(t *testing.T) {
-	c := newGrepContext(t, func(fs *flag.FlagSet) {
-		require.NoError(t, fs.Set("shell", "zsh"))
-		require.NoError(t, fs.Set("hostname", "myhost"))
-		require.NoError(t, fs.Set("username", "alice"))
-		require.NoError(t, fs.Set("result", "0"))
-		require.NoError(t, fs.Set("main-command", "git"))
-	})
-	filter, err := buildGrepFilter(c, "log")
+	c := newGrepContext(t, "--shell=zsh", "--hostname=myhost", "--username=alice", "--result=0", "--main-command=git")
+	filter, err := buildGrepFilter(context.Background(), c, "log")
 	require.NoError(t, err)
 
 	assert.Equal(t, []string{"zsh"}, filter.Shell)
@@ -172,20 +163,15 @@ func TestBuildGrepFilter_AllOptionalFilters(t *testing.T) {
 }
 
 func TestBuildGrepFilter_ResultNegativeNotApplied(t *testing.T) {
-	c := newGrepContext(t, func(fs *flag.FlagSet) {
-		require.NoError(t, fs.Set("result", "-1"))
-	})
-	filter, err := buildGrepFilter(c, "x")
+	c := newGrepContext(t, "--result=-1")
+	filter, err := buildGrepFilter(context.Background(), c, "x")
 	require.NoError(t, err)
 	assert.Empty(t, filter.Result, "result=-1 means 'any' and should not filter")
 }
 
 func TestBuildGrepFilter_SinceAndUntilTimeWindow(t *testing.T) {
-	c := newGrepContext(t, func(fs *flag.FlagSet) {
-		require.NoError(t, fs.Set("since", "2024"))
-		require.NoError(t, fs.Set("until", "2024-06"))
-	})
-	filter, err := buildGrepFilter(c, "x")
+	c := newGrepContext(t, "--since=2024", "--until=2024-06")
+	filter, err := buildGrepFilter(context.Background(), c, "x")
 	require.NoError(t, err)
 
 	// The server reads the window in unix seconds.
@@ -198,10 +184,8 @@ func TestBuildGrepFilter_SinceAndUntilTimeWindow(t *testing.T) {
 }
 
 func TestBuildGrepFilter_SinceOnlyRunsUntilNow(t *testing.T) {
-	c := newGrepContext(t, func(fs *flag.FlagSet) {
-		require.NoError(t, fs.Set("since", "2024-01-15"))
-	})
-	filter, err := buildGrepFilter(c, "x")
+	c := newGrepContext(t, "--since=2024-01-15")
+	filter, err := buildGrepFilter(context.Background(), c, "x")
 	require.NoError(t, err)
 
 	// A single value would be read as "that one day", so the end is filled in.
@@ -212,10 +196,8 @@ func TestBuildGrepFilter_SinceOnlyRunsUntilNow(t *testing.T) {
 }
 
 func TestBuildGrepFilter_UntilOnlyStartsAtEpoch(t *testing.T) {
-	c := newGrepContext(t, func(fs *flag.FlagSet) {
-		require.NoError(t, fs.Set("until", "2024-01-15"))
-	})
-	filter, err := buildGrepFilter(c, "x")
+	c := newGrepContext(t, "--until=2024-01-15")
+	filter, err := buildGrepFilter(context.Background(), c, "x")
 	require.NoError(t, err)
 
 	require.Len(t, filter.Time, 2)
@@ -225,19 +207,15 @@ func TestBuildGrepFilter_UntilOnlyStartsAtEpoch(t *testing.T) {
 }
 
 func TestBuildGrepFilter_InvalidSince(t *testing.T) {
-	c := newGrepContext(t, func(fs *flag.FlagSet) {
-		require.NoError(t, fs.Set("since", "garbage"))
-	})
-	_, err := buildGrepFilter(c, "x")
+	c := newGrepContext(t, "--since=garbage")
+	_, err := buildGrepFilter(context.Background(), c, "x")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "invalid --since date")
 }
 
 func TestBuildGrepFilter_InvalidUntil(t *testing.T) {
-	c := newGrepContext(t, func(fs *flag.FlagSet) {
-		require.NoError(t, fs.Set("until", "garbage"))
-	})
-	_, err := buildGrepFilter(c, "x")
+	c := newGrepContext(t, "--until=garbage")
+	_, err := buildGrepFilter(context.Background(), c, "x")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "invalid --until date")
 }
@@ -298,16 +276,16 @@ func TestOutputGrepTable_NoSummaryWhenAllShown(t *testing.T) {
 
 func TestCommandGrep_UnsupportedFormat(t *testing.T) {
 	setupGrepActionTest(t) // config not consulted before format check
-	app := &cli.App{Name: "t", Commands: []*cli.Command{GrepCommand}}
-	err := app.Run([]string{"t", "rg", "-f", "xml", "needle"})
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{GrepCommand}}
+	err := app.Run(context.Background(), []string{"t", "rg", "-f", "xml", "needle"})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "unsupported format")
 }
 
 func TestCommandGrep_MissingSearchText(t *testing.T) {
 	setupGrepActionTest(t)
-	app := &cli.App{Name: "t", Commands: []*cli.Command{GrepCommand}}
-	err := app.Run([]string{"t", "rg"})
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{GrepCommand}}
+	err := app.Run(context.Background(), []string{"t", "rg"})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "search text is required")
 }
@@ -315,8 +293,8 @@ func TestCommandGrep_MissingSearchText(t *testing.T) {
 func TestCommandGrep_ConfigReadError(t *testing.T) {
 	mc := setupGrepActionTest(t)
 	mc.On("ReadConfigFile", mock.Anything).Return(model.ShellTimeConfig{}, assert.AnError)
-	app := &cli.App{Name: "t", Commands: []*cli.Command{GrepCommand}}
-	err := app.Run([]string{"t", "rg", "needle"})
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{GrepCommand}}
+	err := app.Run(context.Background(), []string{"t", "rg", "needle"})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "failed to read config")
 }
@@ -325,8 +303,8 @@ func TestCommandGrep_NotAuthenticated(t *testing.T) {
 	mc := setupGrepActionTest(t)
 	// Empty token -> "not authenticated" error.
 	mc.On("ReadConfigFile", mock.Anything).Return(model.ShellTimeConfig{Token: ""}, nil)
-	app := &cli.App{Name: "t", Commands: []*cli.Command{GrepCommand}}
-	err := app.Run([]string{"t", "rg", "needle"})
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{GrepCommand}}
+	err := app.Run(context.Background(), []string{"t", "rg", "needle"})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "not authenticated")
 }
@@ -337,9 +315,9 @@ func TestCommandGrep_InvalidSinceDate(t *testing.T) {
 		Token:       "tok",
 		APIEndpoint: "https://example.invalid",
 	}, nil)
-	app := &cli.App{Name: "t", Commands: []*cli.Command{GrepCommand}}
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{GrepCommand}}
 	// buildGrepFilter should fail on a bad --since before any network call.
-	err := app.Run([]string{"t", "rg", "--since", "not-a-date", "needle"})
+	err := app.Run(context.Background(), []string{"t", "rg", "--since", "not-a-date", "needle"})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "invalid --since date")
 }
@@ -362,8 +340,8 @@ func TestCommandGrep_SuccessJSON(t *testing.T) {
 		APIEndpoint: server.URL,
 	}, nil)
 
-	app := &cli.App{Name: "t", Commands: []*cli.Command{GrepCommand}}
-	err := app.Run([]string{"t", "rg", "-f", "json", "git"})
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{GrepCommand}}
+	err := app.Run(context.Background(), []string{"t", "rg", "-f", "json", "git"})
 	require.NoError(t, err)
 	// The GraphQL request carries the search term in its variables payload.
 	assert.True(t, strings.Contains(gotBody, "fetchCommands"), "request body should contain the query")
@@ -391,9 +369,9 @@ func TestCommandGrep_UnquotedWordsFormOnePhrase(t *testing.T) {
 		APIEndpoint: server.URL,
 	}, nil)
 
-	app := &cli.App{Name: "t", Commands: []*cli.Command{GrepCommand}}
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{GrepCommand}}
 	// `shelltime rg git sub` must search "git sub", not just "git".
-	require.NoError(t, app.Run([]string{"t", "rg", "git", "sub"}))
+	require.NoError(t, app.Run(context.Background(), []string{"t", "rg", "git", "sub"}))
 	assert.Equal(t, "git sub", gotFilter.Command)
 }
 
@@ -410,9 +388,9 @@ func TestCommandGrep_NoResults(t *testing.T) {
 		APIEndpoint: server.URL,
 	}, nil)
 
-	app := &cli.App{Name: "t", Commands: []*cli.Command{GrepCommand}}
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{GrepCommand}}
 	// "No commands found" path returns nil (not an error).
-	err := app.Run([]string{"t", "rg", "git"})
+	err := app.Run(context.Background(), []string{"t", "rg", "git"})
 	require.NoError(t, err)
 }
 
@@ -429,8 +407,8 @@ func TestCommandGrep_ServerErrorJSONFormat(t *testing.T) {
 		APIEndpoint: server.URL,
 	}, nil)
 
-	app := &cli.App{Name: "t", Commands: []*cli.Command{GrepCommand}}
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{GrepCommand}}
 	// On fetch error the action prints (json error output) and returns nil.
-	err := app.Run([]string{"t", "rg", "-f", "json", "git"})
+	err := app.Run(context.Background(), []string{"t", "rg", "-f", "json", "git"})
 	require.NoError(t, err)
 }

@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -9,7 +10,7 @@ import (
 	"syscall"
 
 	"github.com/gookit/color"
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 )
 
 // alreadyReported are the errors whose command printed why it failed; main only needs
@@ -43,8 +44,8 @@ func (e hookError) Unwrap() error { return e.err }
 // hookAction wraps the action of a command the shell hooks run, so its failure never
 // fails the shell.
 func hookAction(action cli.ActionFunc) cli.ActionFunc {
-	return func(c *cli.Context) error {
-		if err := action(c); err != nil {
+	return func(ctx context.Context, c *cli.Command) error {
+		if err := action(ctx, c); err != nil {
 			return hookError{err}
 		}
 		return nil
@@ -108,7 +109,7 @@ func ShouldLog(err error) bool {
 // know is neither printed nor logged (the logger isn't set up before an action runs, so
 // a log line would land on stderr at every prompt), and it exits 0, like any failure of
 // a hook command. A hook script newer than the binary is fixed by `shelltime hooks install`.
-func hookUsageError(_ *cli.Context, err error, _ bool) error {
+func hookUsageError(ctx context.Context, _ *cli.Command, err error, _ bool) error {
 	return hookError{usageError{err}}
 }
 
@@ -160,38 +161,35 @@ func ReportError(w io.Writer, err error) {
 
 // UsageError is the OnUsageError of the app and of every command without its own: it
 // prints what urfave/cli's default prints (the error, a "Did you mean" for a mistyped
-// flag, and the command's help unless it hides it) and returns
+// flag, and the command's help unless it hides it) to the app's Writer and returns
 // the error as a usageError, so main exits 1 without printing or logging it again.
-func UsageError(cCtx *cli.Context, err error, isSubcommand bool) error {
-	_, _ = fmt.Fprintf(cCtx.App.Writer, "Incorrect Usage: %s\n\n", err)
-	if suggestion := suggestFlag(cCtx, err, isSubcommand); suggestion != "" {
-		_, _ = fmt.Fprintf(cCtx.App.Writer, cli.SuggestDidYouMeanTemplate+"\n\n", suggestion)
+func UsageError(_ context.Context, cmd *cli.Command, err error, _ bool) error {
+	w := cmd.Root().Writer
+	_, _ = fmt.Fprintf(w, "Incorrect Usage: %s\n\n", err)
+	if suggestion := suggestFlag(cmd, err); suggestion != "" {
+		_, _ = fmt.Fprintf(w, cli.SuggestDidYouMeanTemplate+"\n\n", suggestion)
 	}
-	if lineage := cCtx.Lineage(); isSubcommand && len(lineage) > 1 && cCtx.Command != nil {
-		if !cCtx.Command.HideHelp {
-			_ = cli.ShowCommandHelp(lineage[1], cCtx.Command.Name)
+	if !cmd.HideHelp {
+		if cmd.Root() == cmd {
+			_ = cli.ShowRootCommandHelp(cmd)
+		} else {
+			_ = cli.ShowSubcommandHelp(cmd)
 		}
-	} else if !cCtx.App.HideHelp {
-		_ = cli.ShowAppHelp(cCtx)
 	}
 	return usageError{err}
 }
 
-// suggestFlag is the flag the user likely meant by an unknown one, as urfave/cli's
-// default handler suggests it while app.Suggest is on; "" for none.
-func suggestFlag(cCtx *cli.Context, err error, isSubcommand bool) string {
-	if !cCtx.App.Suggest || cli.SuggestFlag == nil {
+// suggestFlag is the flag of cmd the user likely meant by an unknown one, as urfave/cli's
+// default handler suggests it while the app's Suggest is on; "" for none.
+func suggestFlag(cmd *cli.Command, err error) string {
+	if !cmd.Root().Suggest || cli.SuggestFlag == nil {
 		return ""
 	}
 	name, ok := strings.CutPrefix(err.Error(), "flag provided but not defined: -")
 	if !ok {
 		return ""
 	}
-	flags, hideHelp := cCtx.App.Flags, cCtx.App.HideHelp
-	if isSubcommand && cCtx.Command != nil {
-		flags, hideHelp = cCtx.Command.Flags, cCtx.Command.HideHelp
-	}
-	return cli.SuggestFlag(flags, name, hideHelp)
+	return cli.SuggestFlag(cmd.Flags, name, cmd.HideHelp)
 }
 
 // SetUsageErrors gives every command in cmds, subcommands included, that has no
@@ -201,6 +199,6 @@ func SetUsageErrors(cmds []*cli.Command) {
 		if c.OnUsageError == nil {
 			c.OnUsageError = UsageError
 		}
-		SetUsageErrors(c.Subcommands)
+		SetUsageErrors(c.Commands)
 	}
 }

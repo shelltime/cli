@@ -45,7 +45,7 @@ func (s *queryTestSuite) TestQueryCommandSendsContext() {
 			args.Get(3).(func(token string))("git status")
 		}).Return(nil)
 
-	s.Require().NoError(s.app.Run([]string{"shelltime-test", "query", "show changes"}))
+	s.Require().NoError(s.app.Run(context.Background(), []string{"shelltime-test", "query", "show changes"}))
 	s.Equal(1, s.gatherCalls)
 }
 
@@ -62,7 +62,7 @@ func (s *queryTestSuite) TestQueryCommandShareContextDisabled() {
 			args.Get(3).(func(token string))("ls")
 		}).Return(nil)
 
-	s.Require().NoError(s.app.Run([]string{"shelltime-test", "query", "list files"}))
+	s.Require().NoError(s.app.Run(context.Background(), []string{"shelltime-test", "query", "list files"}))
 	s.Zero(s.gatherCalls, "no context is collected when sharing is off")
 }
 
@@ -71,7 +71,7 @@ func (s *queryTestSuite) TestQueryCommandShowContextIsDryRun() {
 	// No QueryCommandStream expectation: the mock fails the test if it is called.
 
 	out := captureStdout(s.T(), func() {
-		s.Require().NoError(s.app.Run([]string{"shelltime-test", "query", "--show-context", "run the tests"}))
+		s.Require().NoError(s.app.Run(context.Background(), []string{"shelltime-test", "query", "--show-context", "run the tests"}))
 	})
 
 	var vars model.CommandSuggestVariables
@@ -86,7 +86,7 @@ func (s *queryTestSuite) TestQueryCommandShowContextWithoutAIService() {
 	s.mockConfig.On("ReadConfigFile", mock.Anything).Return(model.ShellTimeConfig{}, nil)
 
 	out := captureStdout(s.T(), func() {
-		s.Require().NoError(s.app.Run([]string{"shelltime-test", "query", "--show-context", "x"}))
+		s.Require().NoError(s.app.Run(context.Background(), []string{"shelltime-test", "query", "--show-context", "x"}))
 	})
 	s.Contains(out, `"query": "x"`)
 }

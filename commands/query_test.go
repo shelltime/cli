@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/suite"
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/trace/noop"
 )
@@ -22,7 +22,7 @@ type queryTestSuite struct {
 	suite.Suite
 	mockAI     *model.MockAIService
 	mockConfig *model.MockConfigService
-	app        *cli.App
+	app        *cli.Command
 	origAI     model.AIService
 
 	origGather  func(context.Context, string) *model.QueryContext
@@ -60,7 +60,7 @@ func (s *queryTestSuite) SetupTest() {
 	parentProcessNameFn = func() string { return "" }
 
 	// Create test app
-	s.app = &cli.App{
+	s.app = &cli.Command{
 		Name:  "shelltime-test",
 		Usage: "test app for query command",
 		Commands: []*cli.Command{
@@ -89,7 +89,7 @@ func (s *queryTestSuite) TestQueryCommandNoAIService() {
 		"list files",
 	}
 
-	err := s.app.Run(command)
+	err := s.app.Run(context.Background(), command)
 	assert.NotNil(s.T(), err)
 	assert.Contains(s.T(), err.Error(), "AI service is not available")
 }
@@ -100,7 +100,7 @@ func (s *queryTestSuite) TestQueryCommandNoArguments() {
 		"query",
 	}
 
-	err := s.app.Run(command)
+	err := s.app.Run(context.Background(), command)
 	assert.NotNil(s.T(), err)
 	assert.Contains(s.T(), err.Error(), "query is required")
 }
@@ -130,7 +130,7 @@ func (s *queryTestSuite) TestQueryCommandSuccess() {
 		query,
 	}
 
-	err := s.app.Run(command)
+	err := s.app.Run(context.Background(), command)
 	assert.Nil(s.T(), err)
 }
 
@@ -156,7 +156,7 @@ func (s *queryTestSuite) TestQueryCommandWithMultipleArgs() {
 
 	command := append([]string{"shelltime-test", "query"}, queryParts...)
 
-	err := s.app.Run(command)
+	err := s.app.Run(context.Background(), command)
 	assert.Nil(s.T(), err)
 }
 
@@ -180,7 +180,7 @@ func (s *queryTestSuite) TestQueryCommandAIError() {
 		query,
 	}
 
-	err := s.app.Run(command)
+	err := s.app.Run(context.Background(), command)
 	assert.NotNil(s.T(), err)
 	assert.Contains(s.T(), err.Error(), "AI service error")
 }
@@ -215,7 +215,7 @@ func (s *queryTestSuite) TestQueryCommandWithAutoRunView() {
 		query,
 	}
 
-	err := s.app.Run(command)
+	err := s.app.Run(context.Background(), command)
 	s.Nil(err)
 }
 
@@ -252,7 +252,7 @@ func (s *queryTestSuite) TestQueryCommandWithAutoRunEdit() {
 		query,
 	}
 
-	err := s.app.Run(command)
+	err := s.app.Run(context.Background(), command)
 	s.Nil(err)
 }
 
@@ -286,7 +286,7 @@ func (s *queryTestSuite) TestQueryCommandWithAutoRunDeleteDisabled() {
 		query,
 	}
 
-	err := s.app.Run(command)
+	err := s.app.Run(context.Background(), command)
 	assert.Nil(s.T(), err)
 }
 
@@ -302,7 +302,7 @@ func (s *queryTestSuite) TestQueryCommandConfigReadError() {
 		query,
 	}
 
-	err := s.app.Run(command)
+	err := s.app.Run(context.Background(), command)
 	assert.NotNil(s.T(), err)
 	assert.Contains(s.T(), err.Error(), "failed to read config")
 }
@@ -330,7 +330,7 @@ func (s *queryTestSuite) TestQueryCommandTrimWhitespace() {
 		query,
 	}
 
-	err := s.app.Run(command)
+	err := s.app.Run(context.Background(), command)
 	assert.Nil(s.T(), err)
 }
 
@@ -394,7 +394,7 @@ func (s *queryTestSuite) TestQueryCommandWithAlias() {
 		query,
 	}
 
-	err := s.app.Run(command)
+	err := s.app.Run(context.Background(), command)
 	assert.Nil(s.T(), err)
 }
 
@@ -449,7 +449,7 @@ func (s *queryTestSuite) TestQueryCommandAutoRunOtherType() {
 	}
 
 	// Other type commands should not auto-run
-	err := s.app.Run(command)
+	err := s.app.Run(context.Background(), command)
 	assert.Nil(s.T(), err)
 }
 
@@ -473,7 +473,7 @@ func (s *queryTestSuite) TestQueryCommandEmptyAIResponse() {
 		query,
 	}
 
-	err := s.app.Run(command)
+	err := s.app.Run(context.Background(), command)
 	assert.Nil(s.T(), err)
 }
 

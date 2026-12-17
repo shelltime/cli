@@ -2,6 +2,7 @@ package commands
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -18,7 +19,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/trace/noop"
 )
@@ -66,8 +67,8 @@ func setupHookIngest(t *testing.T, stdin io.Reader) *hookIngestTest {
 func (h *hookIngestTest) run(t *testing.T, args ...string) {
 	t.Helper()
 	colorOut := captureColor(t)
-	app := &cli.App{Name: "t", Commands: []*cli.Command{HookIngestCommand}, Writer: h.stdout, ErrWriter: io.Discard}
-	require.NoError(t, app.Run(append([]string{"t", "hook-ingest"}, args...)))
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{HookIngestCommand}, Writer: h.stdout, ErrWriter: io.Discard}
+	require.NoError(t, app.Run(context.Background(), append([]string{"t", "hook-ingest"}, args...)))
 	assert.Empty(t, colorOut.String(), "nothing printed in color")
 }
 

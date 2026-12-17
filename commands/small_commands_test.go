@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -10,7 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/trace/noop"
 )
@@ -30,17 +31,17 @@ func setupSmallCmdTest(t *testing.T) *model.MockConfigService {
 
 func TestSchemaCommand_Stdout(t *testing.T) {
 	otel.SetTracerProvider(noop.NewTracerProvider())
-	app := &cli.App{Name: "t", Commands: []*cli.Command{SchemaCommand}}
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{SchemaCommand}}
 	// Stdout path: just prints valid JSON schema and returns nil.
-	err := app.Run([]string{"t", "schema"})
+	err := app.Run(context.Background(), []string{"t", "schema"})
 	require.NoError(t, err)
 }
 
 func TestSchemaCommand_WritesToFile(t *testing.T) {
 	otel.SetTracerProvider(noop.NewTracerProvider())
 	out := filepath.Join(t.TempDir(), "schema.json")
-	app := &cli.App{Name: "t", Commands: []*cli.Command{SchemaCommand}}
-	err := app.Run([]string{"t", "schema", "--output", out})
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{SchemaCommand}}
+	err := app.Run(context.Background(), []string{"t", "schema", "--output", out})
 	require.NoError(t, err)
 
 	data, err := os.ReadFile(out)
@@ -55,8 +56,8 @@ func TestSchemaCommand_WriteErrorOnBadPath(t *testing.T) {
 	otel.SetTracerProvider(noop.NewTracerProvider())
 	// Output path points into a non-existent directory -> write fails.
 	bad := filepath.Join(t.TempDir(), "no-such-dir", "schema.json")
-	app := &cli.App{Name: "t", Commands: []*cli.Command{SchemaCommand}}
-	err := app.Run([]string{"t", "schema", "-o", bad})
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{SchemaCommand}}
+	err := app.Run(context.Background(), []string{"t", "schema", "-o", bad})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "failed to write schema file")
 }
@@ -66,8 +67,8 @@ func TestSchemaCommand_WriteErrorOnBadPath(t *testing.T) {
 func TestWebCommand_ConfigReadError(t *testing.T) {
 	mc := setupSmallCmdTest(t)
 	mc.On("ReadConfigFile", mock.Anything).Return(model.ShellTimeConfig{}, assert.AnError)
-	app := &cli.App{Name: "t", Commands: []*cli.Command{WebCommand}}
-	err := app.Run([]string{"t", "web"})
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{WebCommand}}
+	err := app.Run(context.Background(), []string{"t", "web"})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "failed to read config")
 }
@@ -75,8 +76,8 @@ func TestWebCommand_ConfigReadError(t *testing.T) {
 func TestWebCommand_EmptyWebEndpoint(t *testing.T) {
 	mc := setupSmallCmdTest(t)
 	mc.On("ReadConfigFile", mock.Anything).Return(model.ShellTimeConfig{WebEndpoint: ""}, nil)
-	app := &cli.App{Name: "t", Commands: []*cli.Command{WebCommand}}
-	err := app.Run([]string{"t", "web"})
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{WebCommand}}
+	err := app.Run(context.Background(), []string{"t", "web"})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "web endpoint is not configured")
 }
@@ -86,8 +87,8 @@ func TestWebCommand_EmptyWebEndpoint(t *testing.T) {
 func TestSyncCommand_ConfigReadError(t *testing.T) {
 	mc := setupSmallCmdTest(t)
 	mc.On("ReadConfigFile", mock.Anything).Return(model.ShellTimeConfig{}, assert.AnError)
-	app := &cli.App{Name: "t", Commands: []*cli.Command{SyncCommand}}
-	err := app.Run([]string{"t", "sync"})
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{SyncCommand}}
+	err := app.Run(context.Background(), []string{"t", "sync"})
 	require.Error(t, err)
 	assert.Equal(t, assert.AnError, err)
 }
@@ -115,9 +116,9 @@ func TestSyncCommand_NoLocalDataSucceeds(t *testing.T) {
 		SocketPath:  filepath.Join(home, "missing.sock"),
 	}, nil)
 
-	app := &cli.App{Name: "t", Commands: []*cli.Command{SyncCommand}}
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{SyncCommand}}
 	// No post commands -> trySyncLocalToServer short-circuits with nil.
-	err := app.Run([]string{"t", "sync", "--dry-run"})
+	err := app.Run(context.Background(), []string{"t", "sync", "--dry-run"})
 	require.NoError(t, err)
 }
 
@@ -129,8 +130,8 @@ func TestCodexInstall_WritesConfig(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 
-	app := &cli.App{Name: "t", Commands: []*cli.Command{CodexCommand}}
-	err := app.Run([]string{"t", "codex", "install"})
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{CodexCommand}}
+	err := app.Run(context.Background(), []string{"t", "codex", "install"})
 	require.NoError(t, err)
 
 	cfgPath := filepath.Join(home, ".codex", "config.toml")
@@ -145,14 +146,14 @@ func TestCodexUninstall_RemovesConfig(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 
-	app := &cli.App{Name: "t", Commands: []*cli.Command{CodexCommand}}
-	require.NoError(t, app.Run([]string{"t", "codex", "install"}))
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{CodexCommand}}
+	require.NoError(t, app.Run(context.Background(), []string{"t", "codex", "install"}))
 
 	cfgPath := filepath.Join(home, ".codex", "config.toml")
 	data, _ := os.ReadFile(cfgPath)
 	require.Contains(t, string(data), "otlp-grpc")
 
-	require.NoError(t, app.Run([]string{"t", "codex", "uninstall"}))
+	require.NoError(t, app.Run(context.Background(), []string{"t", "codex", "uninstall"}))
 	data, readErr := os.ReadFile(cfgPath)
 	require.NoError(t, readErr)
 	assert.NotContains(t, string(data), "otlp-grpc", "uninstall should strip OTEL config")
@@ -162,9 +163,9 @@ func TestCodexUninstall_NoConfigSucceeds(t *testing.T) {
 	otel.SetTracerProvider(noop.NewTracerProvider())
 	SKIP_LOGGER_SETTINGS = true
 	t.Setenv("HOME", t.TempDir())
-	app := &cli.App{Name: "t", Commands: []*cli.Command{CodexCommand}}
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{CodexCommand}}
 	// Nothing to uninstall -> Uninstall returns nil.
-	err := app.Run([]string{"t", "codex", "uninstall"})
+	err := app.Run(context.Background(), []string{"t", "codex", "uninstall"})
 	require.NoError(t, err)
 }
 

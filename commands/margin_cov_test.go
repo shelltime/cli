@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -11,7 +12,7 @@ import (
 	"github.com/malamtime/cli/model"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/trace/noop"
 )
@@ -64,9 +65,9 @@ func TestX3PullDotfiles_HostSpecificOnlyUsesLatest(t *testing.T) {
 		WebEndpoint: "https://shelltime.xyz",
 	}, nil)
 
-	app := &cli.App{Name: "t", Commands: []*cli.Command{DotfilesCommand}}
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{DotfilesCommand}}
 	// dry-run avoids any disk writes while still exercising the selection logic.
-	require.NoError(t, app.Run([]string{"t", "dotfiles", "pull", "--apps", "bash", "--dry-run"}))
+	require.NoError(t, app.Run(context.Background(), []string{"t", "dotfiles", "pull", "--apps", "bash", "--dry-run"}))
 }
 
 // TestX3CodexUninstall_MalformedConfigErrors covers the uninstall error branch of
@@ -83,8 +84,8 @@ func TestX3CodexUninstall_MalformedConfigErrors(t *testing.T) {
 	// Invalid TOML -> toml.Unmarshal fails inside Uninstall.
 	require.NoError(t, os.WriteFile(filepath.Join(codexDir, "config.toml"), []byte("this is = = not valid toml ]["), 0o644))
 
-	app := &cli.App{Name: "t", Commands: []*cli.Command{CodexCommand}}
-	err := app.Run([]string{"t", "codex", "uninstall"})
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{CodexCommand}}
+	err := app.Run(context.Background(), []string{"t", "codex", "uninstall"})
 	require.Error(t, err)
 }
 
@@ -99,6 +100,6 @@ func TestX3ConfigView_TableNoToken(t *testing.T) {
 		// DataMasking left nil -> "<not set>" pointer branch.
 	}, nil)
 
-	app := &cli.App{Name: "t", Commands: []*cli.Command{ConfigViewCommand}}
-	require.NoError(t, app.Run([]string{"t", "view"}))
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{ConfigViewCommand}}
+	require.NoError(t, app.Run(context.Background(), []string{"t", "view"}))
 }

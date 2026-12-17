@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"github.com/malamtime/cli/model"
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 )
@@ -15,11 +15,12 @@ import (
 var AliasCommand *cli.Command = &cli.Command{
 	Name:  "alias",
 	Usage: "manage shell aliases",
-	Subcommands: []*cli.Command{
+	Commands: []*cli.Command{
 		{
-			Name:   "import",
-			Usage:  "import aliases from shell configuration files",
-			Action: importAliases,
+			Name:         "import",
+			Usage:        "import aliases from shell configuration files",
+			Action:       importAliases,
+			StopOnNthArg: flagsEndAtFirstArg,
 			Flags: []cli.Flag{
 				&cli.BoolFlag{
 					Name:    "fully-refresh",
@@ -42,13 +43,13 @@ var AliasCommand *cli.Command = &cli.Command{
 			},
 		},
 	},
-	OnUsageError: func(cCtx *cli.Context, err error, isSubcommand bool) error {
+	OnUsageError: func(ctx context.Context, cCtx *cli.Command, err error, isSubcommand bool) error {
 		return nil
 	},
 }
 
-func importAliases(c *cli.Context) error {
-	ctx, span := commandTracer.Start(c.Context, "alias-import", trace.WithSpanKind(trace.SpanKindClient))
+func importAliases(ctx context.Context, c *cli.Command) error {
+	ctx, span := commandTracer.Start(ctx, "alias-import", trace.WithSpanKind(trace.SpanKindClient))
 	defer span.End()
 	SetupLogger(os.ExpandEnv("$HOME/" + model.COMMAND_BASE_STORAGE_FOLDER))
 

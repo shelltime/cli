@@ -14,7 +14,7 @@ import (
 	"github.com/gookit/color"
 	"github.com/malamtime/cli/daemon"
 	"github.com/malamtime/cli/model"
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 )
 
 const claudeUsageURL = "https://claude.ai/settings/usage"
@@ -24,9 +24,10 @@ func wrapOSC8Link(url, text string) string {
 }
 
 var CCStatuslineCommand = &cli.Command{
-	Name:   "statusline",
-	Usage:  "Output statusline for Claude Code (reads JSON from stdin)",
-	Action: commandCCStatusline,
+	Name:         "statusline",
+	Usage:        "Output statusline for Claude Code (reads JSON from stdin)",
+	Action:       commandCCStatusline,
+	StopOnNthArg: flagsEndAtFirstArg,
 }
 
 // ccStatuslineResult combines daily stats with git info from daemon
@@ -42,9 +43,9 @@ type ccStatuslineResult struct {
 	WebEndpoint         string
 }
 
-func commandCCStatusline(c *cli.Context) error {
+func commandCCStatusline(ctx context.Context, c *cli.Command) error {
 	// Hard timeout for entire operation - statusline must be fast
-	ctx, cancel := context.WithTimeout(c.Context, 100*time.Millisecond)
+	ctx, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
 	defer cancel()
 
 	// Read from stdin

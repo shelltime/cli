@@ -1,15 +1,17 @@
 package commands
 
 import (
+	"context"
+
 	"github.com/gookit/color"
 	"github.com/malamtime/cli/model"
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 )
 
 var CCCommand = &cli.Command{
 	Name:  "cc",
 	Usage: "Claude Code integration commands",
-	Subcommands: []*cli.Command{
+	Commands: []*cli.Command{
 		CCInstallCommand,
 		CCUninstallCommand,
 		CCStatuslineCommand,
@@ -20,17 +22,19 @@ var CCCommand = &cli.Command{
 }
 
 var CCInstallCommand = &cli.Command{
-	Name:    "install",
-	Aliases: []string{"i"},
-	Usage:   "Install Claude Code OTEL environment configuration into ~/.claude/settings.json",
-	Action:  commandCCInstall,
+	Name:         "install",
+	Aliases:      []string{"i"},
+	Usage:        "Install Claude Code OTEL environment configuration into ~/.claude/settings.json",
+	Action:       commandCCInstall,
+	StopOnNthArg: flagsEndAtFirstArg,
 }
 
 var CCUninstallCommand = &cli.Command{
-	Name:    "uninstall",
-	Aliases: []string{"u"},
-	Usage:   "Remove Claude Code OTEL environment configuration from ~/.claude/settings.json",
-	Action:  commandCCUninstall,
+	Name:         "uninstall",
+	Aliases:      []string{"u"},
+	Usage:        "Remove Claude Code OTEL environment configuration from ~/.claude/settings.json",
+	Action:       commandCCUninstall,
+	StopOnNthArg: flagsEndAtFirstArg,
 }
 
 // legacyAICodeOtelEnvServices returns the shell rc services that older versions of `cc install`
@@ -43,7 +47,7 @@ func legacyAICodeOtelEnvServices() []model.AICodeOtelEnvService {
 	}
 }
 
-func commandCCInstall(c *cli.Context) error {
+func commandCCInstall(ctx context.Context, c *cli.Command) error {
 	settingsPath, err := installCCOtelConfig()
 	if err != nil {
 		return err
@@ -90,7 +94,7 @@ func printCCPrivacyNote(settingsPath string) {
 	color.Gray.Printf("OTEL_LOG_ASSISTANT_RESPONSES to 0 in the env of %s (re-running install resets them).\n", settingsPath)
 }
 
-func commandCCUninstall(c *cli.Context) error {
+func commandCCUninstall(ctx context.Context, c *cli.Command) error {
 	color.Yellow.Println("Removing Claude Code OTEL configuration...")
 
 	settingsService := model.NewClaudeSettingsAICodeOtelEnvService()

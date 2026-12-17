@@ -16,7 +16,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/suite"
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 )
 
 type CCStatuslineTestSuite struct {
@@ -669,8 +669,8 @@ func (s *CCStatuslineTestSuite) TestCommandCCStatusline_ValidInput() {
 		Token:      "",
 	}, nil)
 
-	app := &cli.App{Name: "t", Commands: []*cli.Command{CCStatuslineCommand}}
-	err = app.Run([]string{"t", "statusline"})
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{CCStatuslineCommand}}
+	err = app.Run(context.Background(), []string{"t", "statusline"})
 	s.Require().NoError(err)
 }
 
@@ -678,7 +678,7 @@ func (s *CCStatuslineTestSuite) TestCommandCCStatusline_InvalidJSONFallsBack() {
 	withStdin(s.T(), []byte("this is not json\n"))
 	// On unmarshal failure the action prints a fallback line and returns nil
 	// WITHOUT reading config, so no mock expectation is set.
-	app := &cli.App{Name: "t", Commands: []*cli.Command{CCStatuslineCommand}}
-	err := app.Run([]string{"t", "statusline"})
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{CCStatuslineCommand}}
+	err := app.Run(context.Background(), []string{"t", "statusline"})
 	s.Require().NoError(err)
 }

@@ -1,14 +1,16 @@
 package commands
 
 import (
-	"github.com/urfave/cli/v2"
+	"context"
+
+	"github.com/urfave/cli/v3"
 )
 
 var AgyCommand = &cli.Command{
 	Name:    "agy",
 	Aliases: []string{"antigravity"},
 	Usage:   "Google Antigravity integration commands",
-	Subcommands: []*cli.Command{
+	Commands: []*cli.Command{
 		AgyInstallCommand,
 		AgyUninstallCommand,
 		AgyBackfillCommand,
@@ -26,7 +28,8 @@ var AgyInstallCommand = &cli.Command{
 			Usage:   "install into ~/.gemini/config/hooks.json, which Antigravity runs in every workspace on this machine (its Gemini API sandbox reads only a repository's hooks)",
 		},
 	},
-	Action: commandAgyInstall,
+	Action:       commandAgyInstall,
+	StopOnNthArg: flagsEndAtFirstArg,
 }
 
 var AgyUninstallCommand = &cli.Command{
@@ -40,17 +43,18 @@ var AgyUninstallCommand = &cli.Command{
 			Usage:   "remove only the ShellTime hooks in ~/.gemini/config/hooks.json, leaving the repository's",
 		},
 	},
-	Action: commandAgyUninstall,
+	Action:       commandAgyUninstall,
+	StopOnNthArg: flagsEndAtFirstArg,
 }
 
-func commandAgyInstall(c *cli.Context) error {
-	if err := installAgentHooks(antigravityHooks, globalFlag(c)); err != nil {
+func commandAgyInstall(ctx context.Context, c *cli.Command) error {
+	if err := installAgentHooks(antigravityHooks, globalFlag(ctx, c)); err != nil {
 		return err
 	}
 	printAgentHooksPrivacyNote("Antigravity")
 	return nil
 }
 
-func commandAgyUninstall(c *cli.Context) error {
-	return uninstallAgentHooks(antigravityHooks, globalFlag(c))
+func commandAgyUninstall(ctx context.Context, c *cli.Command) error {
+	return uninstallAgentHooks(antigravityHooks, globalFlag(ctx, c))
 }

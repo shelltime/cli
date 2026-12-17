@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -8,7 +9,7 @@ import (
 	"github.com/malamtime/cli/model"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/trace/noop"
 )
@@ -82,15 +83,15 @@ func setupConfigSetTest(t *testing.T, config string) string {
 
 func TestConfigEnableAndDisable(t *testing.T) {
 	path := setupConfigSetTest(t, "token: abc\n\n# ShellTime\nflushCount: 5\n")
-	app := &cli.App{Name: "t", Commands: []*cli.Command{ConfigCommand}}
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{ConfigCommand}}
 
-	require.NoError(t, app.Run([]string{"t", "config", "enable", "ai.agent", "view,edit,delete"}))
+	require.NoError(t, app.Run(context.Background(), []string{"t", "config", "enable", "ai.agent", "view,edit,delete"}))
 	data, err := os.ReadFile(path)
 	require.NoError(t, err)
 	assert.Equal(t, "token: abc\n\n# ShellTime\nflushCount: 5\nai:\n  agent:\n    view: true\n    edit: true\n    delete: true\n", string(data))
 
-	require.NoError(t, app.Run([]string{"t", "config", "disable", "ai.agent", "delete"}))
-	require.NoError(t, app.Run([]string{"t", "config", "disable", "ai.showTips"}))
+	require.NoError(t, app.Run(context.Background(), []string{"t", "config", "disable", "ai.agent", "delete"}))
+	require.NoError(t, app.Run(context.Background(), []string{"t", "config", "disable", "ai.showTips"}))
 	data, err = os.ReadFile(path)
 	require.NoError(t, err)
 	assert.Equal(t, "token: abc\n\n# ShellTime\nflushCount: 5\nai:\n  agent:\n    view: true\n    edit: true\n    delete: false\n  showTips: false\n", string(data))
@@ -102,16 +103,16 @@ func TestConfigEnableAndDisable(t *testing.T) {
 
 func TestConfigEnableErrors(t *testing.T) {
 	path := setupConfigSetTest(t, "token: abc\n")
-	app := &cli.App{Name: "t", Commands: []*cli.Command{ConfigCommand}}
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{ConfigCommand}}
 
-	assert.Error(t, app.Run([]string{"t", "config", "enable", "ai.agent"}))
-	assert.Error(t, app.Run([]string{"t", "config", "enable", "ai.agent", "run"}))
+	assert.Error(t, app.Run(context.Background(), []string{"t", "config", "enable", "ai.agent"}))
+	assert.Error(t, app.Run(context.Background(), []string{"t", "config", "enable", "ai.agent", "run"}))
 	data, err := os.ReadFile(path)
 	require.NoError(t, err)
 	assert.Equal(t, "token: abc\n", string(data), "nothing is written for a setting it doesn't know")
 
 	require.NoError(t, os.Remove(path))
-	err = app.Run([]string{"t", "config", "enable", "ai.agent.view"})
+	err = app.Run(context.Background(), []string{"t", "config", "enable", "ai.agent.view"})
 	assert.ErrorIs(t, err, model.ErrConfigNotFound)
 }
 

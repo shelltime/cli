@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -10,7 +11,7 @@ import (
 	"github.com/malamtime/cli/model"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 )
 
 // setupAgentHooksCommand gives the test a temp HOME and runs it in a new repository, whose root
@@ -37,15 +38,15 @@ func TestCursorInstallAndUninstallCommands(t *testing.T) {
 	// records nothing
 	userPath := filepath.Join(home, ".cursor", "hooks.json")
 	installUserHooksFor(t, userPath, "cursor", []string{"stop"}, filepath.Join(home, "gone", "shelltime"))
-	app := &cli.App{Name: "t", Commands: []*cli.Command{CursorCommand}}
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{CursorCommand}}
 
 	out := captureColor(t)
-	require.NoError(t, app.Run([]string{"t", "cursor", "install"}))
+	require.NoError(t, app.Run(context.Background(), []string{"t", "cursor", "install"}))
 	assert.NotContains(t, stripANSI(out.String()), "keep recording your other folders")
 
 	installUserHooksFor(t, userPath, "cursor", []string{"stop"}, "")
 	out.Reset()
-	require.NoError(t, app.Run([]string{"t", "cursor", "install"}))
+	require.NoError(t, app.Run(context.Background(), []string{"t", "cursor", "install"}))
 	text := stripANSI(out.String())
 	assert.Contains(t, text, "Cursor hooks installed in "+path)
 	assert.Contains(t, text, "The ShellTime hooks in "+userPath+" keep recording your other folders")
@@ -65,7 +66,7 @@ func TestCursorInstallAndUninstallCommands(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, userStatus.Installed, "the older version's hooks still record the other folders")
 
-	require.NoError(t, app.Run([]string{"t", "cursor", "u"}))
+	require.NoError(t, app.Run(context.Background(), []string{"t", "cursor", "u"}))
 	userStatus, err = model.NewCursorHooksService().Status()
 	require.NoError(t, err)
 	assert.False(t, userStatus.Installed, "uninstall removes them too")
@@ -79,10 +80,10 @@ func TestCursorInstallCommand_RefusesInvalidFile(t *testing.T) {
 	path := filepath.Join(repo, ".cursor", "hooks.json")
 	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0755))
 	require.NoError(t, os.WriteFile(path, []byte(`{"version":1,`), 0644))
-	app := &cli.App{Name: "t", Commands: []*cli.Command{CursorCommand}}
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{CursorCommand}}
 
 	out := captureColor(t)
-	err := app.Run([]string{"t", "cursor", "i"})
+	err := app.Run(context.Background(), []string{"t", "cursor", "i"})
 	assert.ErrorIs(t, err, model.ErrHookFileInvalid)
 	assert.Contains(t, out.String(), "Failed to install the Cursor hooks")
 	assert.NotContains(t, out.String(), "Privacy")
@@ -93,10 +94,10 @@ func TestCursorInstallCommand_RefusesWindows(t *testing.T) {
 	orig := agentHooksGOOS
 	agentHooksGOOS = "windows"
 	t.Cleanup(func() { agentHooksGOOS = orig })
-	app := &cli.App{Name: "t", Commands: []*cli.Command{CursorCommand}}
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{CursorCommand}}
 
 	out := captureColor(t)
-	err := app.Run([]string{"t", "cursor", "install"})
+	err := app.Run(context.Background(), []string{"t", "cursor", "install"})
 	assert.ErrorIs(t, err, model.ErrProjectHooksUnsupported)
 	assert.Contains(t, stripANSI(out.String()), "macOS and Linux only")
 	assert.NoFileExists(t, filepath.Join(repo, ".cursor", "hooks.json"))
@@ -105,10 +106,10 @@ func TestCursorInstallCommand_RefusesWindows(t *testing.T) {
 func TestCursorInstallCommand_RefusesTheHomeFolder(t *testing.T) {
 	home, _ := setupAgentHooksCommand(t)
 	t.Chdir(home)
-	app := &cli.App{Name: "t", Commands: []*cli.Command{CursorCommand}}
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{CursorCommand}}
 
 	out := captureColor(t)
-	err := app.Run([]string{"t", "cursor", "install"})
+	err := app.Run(context.Background(), []string{"t", "cursor", "install"})
 	assert.ErrorIs(t, err, model.ErrHomeIsNotAProject)
 	text := stripANSI(out.String())
 	assert.Contains(t, text, "Failed to find the project")
@@ -128,10 +129,10 @@ func TestCursorInstallCommand_Global(t *testing.T) {
 	data, err := json.Marshal(file)
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(userPath, data, 0644))
-	app := &cli.App{Name: "t", Commands: []*cli.Command{CursorCommand}}
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{CursorCommand}}
 
 	out := captureColor(t)
-	require.NoError(t, app.Run([]string{"t", "cursor", "install", "--global"}))
+	require.NoError(t, app.Run(context.Background(), []string{"t", "cursor", "install", "--global"}))
 	text := stripANSI(out.String())
 	assert.Contains(t, text, "Cursor hooks installed in "+userPath)
 	assert.Contains(t, text, "They record Cursor in every folder on this machine")
@@ -154,10 +155,10 @@ func TestCursorInstallCommand_Global(t *testing.T) {
 	// Both can be installed; --global uninstall leaves the repository's file
 	t.Chdir(repo)
 	out.Reset()
-	require.NoError(t, app.Run([]string{"t", "cursor", "install"}))
+	require.NoError(t, app.Run(context.Background(), []string{"t", "cursor", "install"}))
 	assert.Contains(t, stripANSI(out.String()), "The ShellTime hooks in "+userPath+" keep recording your other folders")
 	out.Reset()
-	require.NoError(t, app.Run([]string{"t", "cursor", "uninstall", "-g"}))
+	require.NoError(t, app.Run(context.Background(), []string{"t", "cursor", "uninstall", "-g"}))
 	assert.Contains(t, stripANSI(out.String()), "Cursor hooks removed from "+userPath)
 	status, err = model.NewCursorHooksService().Status()
 	require.NoError(t, err)
@@ -168,7 +169,7 @@ func TestCursorInstallCommand_Global(t *testing.T) {
 	assert.True(t, projectStatus.Installed, "the repository's hooks stay")
 
 	out.Reset()
-	require.NoError(t, app.Run([]string{"t", "cursor", "uninstall", "--global"}))
+	require.NoError(t, app.Run(context.Background(), []string{"t", "cursor", "uninstall", "--global"}))
 	assert.Contains(t, stripANSI(out.String()), "No ShellTime hooks for Cursor to remove in "+userPath)
 }
 
@@ -177,10 +178,10 @@ func TestCursorInstallCommand_GlobalRefusesWindows(t *testing.T) {
 	orig := agentHooksGOOS
 	agentHooksGOOS = "windows"
 	t.Cleanup(func() { agentHooksGOOS = orig })
-	app := &cli.App{Name: "t", Commands: []*cli.Command{CursorCommand}}
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{CursorCommand}}
 
 	captureColor(t)
-	assert.ErrorIs(t, app.Run([]string{"t", "cursor", "install", "--global"}), model.ErrProjectHooksUnsupported)
+	assert.ErrorIs(t, app.Run(context.Background(), []string{"t", "cursor", "install", "--global"}), model.ErrProjectHooksUnsupported)
 	assert.NoFileExists(t, filepath.Join(home, ".cursor", "hooks.json"))
 }
 
@@ -189,10 +190,10 @@ func TestCursorUninstallCommand_GlobalInvalidFileIsAnError(t *testing.T) {
 	userPath := filepath.Join(home, ".cursor", "hooks.json")
 	require.NoError(t, os.MkdirAll(filepath.Dir(userPath), 0755))
 	require.NoError(t, os.WriteFile(userPath, []byte(`{"hooks":`), 0644))
-	app := &cli.App{Name: "t", Commands: []*cli.Command{CursorCommand}}
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{CursorCommand}}
 
 	out := captureColor(t)
-	assert.ErrorIs(t, app.Run([]string{"t", "cursor", "uninstall", "--global"}), model.ErrHookFileInvalid)
+	assert.ErrorIs(t, app.Run(context.Background(), []string{"t", "cursor", "uninstall", "--global"}), model.ErrHookFileInvalid)
 	assert.Contains(t, stripANSI(out.String()), "Failed to remove the Cursor hooks from "+userPath)
 }
 
@@ -202,10 +203,10 @@ func TestAgyInstallCommand_Global(t *testing.T) {
 	require.NoError(t, os.MkdirAll(filepath.Dir(userPath), 0755))
 	// An older version's group between two of the user's
 	require.NoError(t, os.WriteFile(userPath, []byte(`{"a":{},"shelltime":{"Stop":[{"type":"command","command":"/usr/local/bin/shelltime hook-ingest --agent agy --event Stop","timeout":15}]},"z":{}}`), 0644))
-	app := &cli.App{Name: "t", Commands: []*cli.Command{AgyCommand}}
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{AgyCommand}}
 
 	out := captureColor(t)
-	require.NoError(t, app.Run([]string{"t", "agy", "install", "--global"}))
+	require.NoError(t, app.Run(context.Background(), []string{"t", "agy", "install", "--global"}))
 	text := stripANSI(out.String())
 	assert.Contains(t, text, "Antigravity hooks installed in "+userPath)
 	assert.Contains(t, text, "They record Antigravity in every folder on this machine")
@@ -220,7 +221,7 @@ func TestAgyInstallCommand_Global(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, agenthook.AntigravityEvents, status.GlobalEvents)
 
-	require.NoError(t, app.Run([]string{"t", "agy", "uninstall", "--global"}))
+	require.NoError(t, app.Run(context.Background(), []string{"t", "agy", "uninstall", "--global"}))
 	assert.JSONEq(t, `{"a":{},"z":{}}`, string(mustReadFile(t, userPath)))
 }
 
@@ -229,10 +230,10 @@ func TestCursorUninstallCommand_OutsideAProjectCleansTheUserFile(t *testing.T) {
 	t.Chdir(home)
 	userPath := filepath.Join(home, ".cursor", "hooks.json")
 	installUserHooksFor(t, userPath, "cursor", agenthook.CursorEvents, "/usr/local/bin/shelltime")
-	app := &cli.App{Name: "t", Commands: []*cli.Command{CursorCommand}}
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{CursorCommand}}
 
 	out := captureColor(t)
-	require.NoError(t, app.Run([]string{"t", "cursor", "uninstall"}))
+	require.NoError(t, app.Run(context.Background(), []string{"t", "cursor", "uninstall"}))
 	assert.Contains(t, stripANSI(out.String()), "Cursor hooks removed from "+userPath)
 	status, err := model.NewCursorHooksService().Status()
 	require.NoError(t, err)
@@ -242,19 +243,19 @@ func TestCursorUninstallCommand_OutsideAProjectCleansTheUserFile(t *testing.T) {
 func TestCursorUninstallCommand_NothingToRemoveOutsideAProject(t *testing.T) {
 	home, _ := setupAgentHooksCommand(t)
 	t.Chdir(home)
-	app := &cli.App{Name: "t", Commands: []*cli.Command{CursorCommand}}
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{CursorCommand}}
 
 	out := captureColor(t)
-	require.NoError(t, app.Run([]string{"t", "cursor", "uninstall"}))
+	require.NoError(t, app.Run(context.Background(), []string{"t", "cursor", "uninstall"}))
 	assert.Contains(t, stripANSI(out.String()), "No ShellTime hooks for Cursor to remove here")
 }
 
 func TestCursorUninstallCommand_RepositoryWithoutHooksIsNoRemoval(t *testing.T) {
 	setupAgentHooksCommand(t)
-	app := &cli.App{Name: "t", Commands: []*cli.Command{CursorCommand}}
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{CursorCommand}}
 
 	out := captureColor(t)
-	require.NoError(t, app.Run([]string{"t", "cursor", "uninstall"}))
+	require.NoError(t, app.Run(context.Background(), []string{"t", "cursor", "uninstall"}))
 	text := stripANSI(out.String())
 	assert.NotContains(t, text, "removed from", "nothing was there to remove")
 	assert.Contains(t, text, "No ShellTime hooks for Cursor to remove here")
@@ -266,10 +267,10 @@ func TestCursorUninstallCommand_CleansTheUserFileWhenTheProjectFileIsInvalid(t *
 	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0755))
 	require.NoError(t, os.WriteFile(path, []byte(`{"version":1,`), 0644))
 	installUserHooksFor(t, filepath.Join(home, ".cursor", "hooks.json"), "cursor", agenthook.CursorEvents, "/usr/local/bin/shelltime")
-	app := &cli.App{Name: "t", Commands: []*cli.Command{CursorCommand}}
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{CursorCommand}}
 
 	captureColor(t)
-	err := app.Run([]string{"t", "cursor", "uninstall"})
+	err := app.Run(context.Background(), []string{"t", "cursor", "uninstall"})
 	assert.ErrorIs(t, err, model.ErrHookFileInvalid, "the project file's failure is still reported")
 	status, statusErr := model.NewCursorHooksService().Status()
 	require.NoError(t, statusErr)
@@ -278,15 +279,15 @@ func TestCursorUninstallCommand_CleansTheUserFileWhenTheProjectFileIsInvalid(t *
 
 func TestAgyUninstallCommand_InvalidGlobalFileIsAWarning(t *testing.T) {
 	home, repo := setupAgentHooksCommand(t)
-	app := &cli.App{Name: "t", Commands: []*cli.Command{AgyCommand}}
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{AgyCommand}}
 	captureColor(t)
-	require.NoError(t, app.Run([]string{"t", "agy", "install"}))
+	require.NoError(t, app.Run(context.Background(), []string{"t", "agy", "install"}))
 	userPath := filepath.Join(home, ".gemini", "config", "hooks.json")
 	require.NoError(t, os.MkdirAll(filepath.Dir(userPath), 0755))
 	require.NoError(t, os.WriteFile(userPath, []byte("{\n// mine\n}"), 0644))
 
 	out := captureColor(t)
-	require.NoError(t, app.Run([]string{"t", "agy", "uninstall"}), "the project's hooks were removed, which is what was asked")
+	require.NoError(t, app.Run(context.Background(), []string{"t", "agy", "uninstall"}), "the project's hooks were removed, which is what was asked")
 	text := stripANSI(out.String())
 	assert.Contains(t, text, "Antigravity hooks removed from "+filepath.Join(repo, ".agents", "hooks.json"))
 	assert.Contains(t, text, "Couldn't read "+userPath)
@@ -298,10 +299,10 @@ func TestAgyInstallAndUninstallCommands(t *testing.T) {
 	repo := t.TempDir()
 	t.Chdir(repo) // not a repository: the folder itself
 	path := filepath.Join(repo, ".agents", "hooks.json")
-	app := &cli.App{Name: "t", Commands: []*cli.Command{AgyCommand}}
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{AgyCommand}}
 
 	out := captureColor(t)
-	require.NoError(t, app.Run([]string{"t", "antigravity", "install"}))
+	require.NoError(t, app.Run(context.Background(), []string{"t", "antigravity", "install"}))
 	text := stripANSI(out.String())
 	assert.Contains(t, text, "Antigravity hooks installed in "+path)
 	assert.Contains(t, text, "Gemini API sandbox")
@@ -316,7 +317,7 @@ func TestAgyInstallAndUninstallCommands(t *testing.T) {
 	assert.Len(t, root["shelltime"], 5)
 	assert.NoFileExists(t, filepath.Join(home, ".gemini", "config", "hooks.json"), "the global file is left alone")
 
-	require.NoError(t, app.Run([]string{"t", "agy", "uninstall"}))
+	require.NoError(t, app.Run(context.Background(), []string{"t", "agy", "uninstall"}))
 	data, err = os.ReadFile(path)
 	require.NoError(t, err)
 	assert.JSONEq(t, `{}`, string(data))
@@ -330,10 +331,10 @@ func TestAgyUninstallCommand_RemovesADisabledGroup(t *testing.T) {
 	projectPath := filepath.Join(repo, ".agents", "hooks.json")
 	require.NoError(t, os.MkdirAll(filepath.Dir(projectPath), 0755))
 	require.NoError(t, os.WriteFile(projectPath, []byte(`{"shelltime":{"enabled":false}}`), 0644))
-	app := &cli.App{Name: "t", Commands: []*cli.Command{AgyCommand}}
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{AgyCommand}}
 
 	out := captureColor(t)
-	require.NoError(t, app.Run([]string{"t", "agy", "uninstall"}))
+	require.NoError(t, app.Run(context.Background(), []string{"t", "agy", "uninstall"}))
 	text := stripANSI(out.String())
 	assert.Contains(t, text, "Antigravity hooks removed from "+projectPath)
 	assert.Contains(t, text, "Antigravity hooks removed from "+userPath)
@@ -346,10 +347,10 @@ func TestAgyInstallCommand_LeavesAnInvalidGlobalFileAlone(t *testing.T) {
 	userPath := filepath.Join(home, ".gemini", "config", "hooks.json")
 	require.NoError(t, os.MkdirAll(filepath.Dir(userPath), 0755))
 	require.NoError(t, os.WriteFile(userPath, []byte("{\n// mine\n}"), 0644))
-	app := &cli.App{Name: "t", Commands: []*cli.Command{AgyCommand}}
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{AgyCommand}}
 
 	out := captureColor(t)
-	require.NoError(t, app.Run([]string{"t", "agy", "install"}))
+	require.NoError(t, app.Run(context.Background(), []string{"t", "agy", "install"}))
 	assert.NotContains(t, stripANSI(out.String()), "older version")
 	status, err := model.NewAntigravityProjectHooksService(repo).Status()
 	require.NoError(t, err)
@@ -366,16 +367,16 @@ func mustReadFile(t *testing.T, path string) []byte {
 
 func TestConfigDisableAgentHooksSendContent(t *testing.T) {
 	path := setupConfigSetTest(t, "token: abc\n")
-	app := &cli.App{Name: "t", Commands: []*cli.Command{ConfigCommand}}
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{ConfigCommand}}
 
 	out := captureColor(t)
-	require.NoError(t, app.Run([]string{"t", "config", "disable", "agentHooks.sendContent"}))
+	require.NoError(t, app.Run(context.Background(), []string{"t", "config", "disable", "agentHooks.sendContent"}))
 	data, err := os.ReadFile(path)
 	require.NoError(t, err)
 	assert.Equal(t, "token: abc\nagentHooks:\n  sendContent: false\n", string(data))
 	assert.Contains(t, out.String(), "agentHooks.sendContent is off")
 
-	require.NoError(t, app.Run([]string{"t", "config", "enable", "agentHooks", "sendContent"}))
+	require.NoError(t, app.Run(context.Background(), []string{"t", "config", "enable", "agentHooks", "sendContent"}))
 	cfg, err := configService.ReadConfigFile(t.Context(), model.WithSkipCache())
 	require.NoError(t, err)
 	assert.True(t, cfg.AgentHooksSendContent())
@@ -387,10 +388,10 @@ func TestConfigDisableAgentHooksSendContent_TOML(t *testing.T) {
 	require.NoError(t, os.Remove(yamlPath))
 	tomlPath := filepath.Join(dir, "config.toml")
 	require.NoError(t, os.WriteFile(tomlPath, []byte("Token = \"abc\"\n"), 0600))
-	app := &cli.App{Name: "t", Commands: []*cli.Command{ConfigCommand}}
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{ConfigCommand}}
 
 	captureColor(t)
-	require.NoError(t, app.Run([]string{"t", "config", "disable", "agentHooks.sendContent"}))
+	require.NoError(t, app.Run(context.Background(), []string{"t", "config", "disable", "agentHooks.sendContent"}))
 	cfg, err := configService.ReadConfigFile(t.Context(), model.WithSkipCache())
 	require.NoError(t, err)
 	assert.False(t, cfg.AgentHooksSendContent())

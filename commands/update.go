@@ -11,7 +11,7 @@ import (
 
 	"github.com/gookit/color"
 	"github.com/malamtime/cli/model"
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 )
 
 var UpdateCommand *cli.Command = &cli.Command{
@@ -33,11 +33,12 @@ var UpdateCommand *cli.Command = &cli.Command{
 			Usage: "Skip refreshing the daemon service after replacing binaries",
 		},
 	},
-	Action: commandUpdate,
+	Action:       commandUpdate,
+	StopOnNthArg: flagsEndAtFirstArg,
 }
 
-func commandUpdate(c *cli.Context) error {
-	ctx, span := commandTracer.Start(c.Context, "update")
+func commandUpdate(ctx context.Context, c *cli.Command) error {
+	ctx, span := commandTracer.Start(ctx, "update")
 	defer span.End()
 
 	check := c.Bool("check")

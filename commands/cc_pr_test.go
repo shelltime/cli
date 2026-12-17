@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"context"
 	"encoding/json"
 	"net"
 	"net/http"
@@ -14,7 +15,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/trace/noop"
 )
@@ -31,8 +32,8 @@ func setupCCPullRequest(t *testing.T) *model.MockConfigService {
 }
 
 func runCCPullRequest(args ...string) error {
-	app := &cli.App{Name: "t", Commands: []*cli.Command{CCCommand}}
-	return app.Run(append([]string{"t", "cc", "pr"}, args...))
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{CCCommand}}
+	return app.Run(context.Background(), append([]string{"t", "cc", "pr"}, args...))
 }
 
 func TestCCPullRequest_SendsToDaemon(t *testing.T) {

@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -11,7 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 )
 
 func runProjects(t *testing.T, group string, token, endpoint string, args ...string) error {
@@ -28,8 +29,8 @@ func runProjects(t *testing.T, group string, token, endpoint string, args ...str
 	aiCodeProjectsHosts = func() []string { return []string{"mbp"} }
 	t.Cleanup(func() { aiCodeProjectsHosts = originalHosts })
 
-	app := &cli.App{Name: "t", Commands: []*cli.Command{{Name: group, Subcommands: []*cli.Command{AICodeProjectsCommand}}}}
-	return app.Run(append([]string{"t", group, "projects"}, args...))
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{{Name: group, Commands: []*cli.Command{AICodeProjectsCommand}}}}
+	return app.Run(context.Background(), append([]string{"t", group, "projects"}, args...))
 }
 
 func TestAICodeProjectsMovesClones(t *testing.T) {

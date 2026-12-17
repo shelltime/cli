@@ -2,6 +2,7 @@ package commands
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -17,7 +18,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/trace/noop"
 )
@@ -54,8 +55,8 @@ func TestCommandHooksInstall_OnlyBash(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(home, ".bashrc"), []byte("# mine\n"), 0644))
 
 	out := captureColor(t)
-	app := &cli.App{Name: "t", Commands: []*cli.Command{HooksInstallCommand}}
-	require.NoError(t, app.Run([]string{"t", "install"}))
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{HooksInstallCommand}}
+	require.NoError(t, app.Run(context.Background(), []string{"t", "install"}))
 
 	text := out.String()
 	assert.Contains(t, text, "Installed the bash hook in ~/.bashrc")
@@ -391,8 +392,8 @@ func TestCommandGC_SetupHint(t *testing.T) {
 			gcStderr, gcStderrIsTerminal = &stderr, func() bool { return tt.terminal }
 			t.Cleanup(func() { gcStderr, gcStderrIsTerminal = origOut, origTerm })
 
-			app := &cli.App{Name: "t", Commands: []*cli.Command{GCCommand}}
-			require.NoError(t, app.Run([]string{"t", "gc", "--skipLogCreation"}))
+			app := &cli.Command{Name: "t", Commands: []*cli.Command{GCCommand}}
+			require.NoError(t, app.Run(context.Background(), []string{"t", "gc", "--skipLogCreation"}))
 
 			if tt.wantHint {
 				assert.Equal(t, setupHint, stripANSI(stderr.String()))
@@ -407,10 +408,10 @@ func TestCommandGC_SetupHint(t *testing.T) {
 func TestApplyDoctorFixesPrintsAFailureOnce(t *testing.T) {
 	out := captureColor(t)
 	fixes := []*doctorFix{
-		{Label: "printed its own", Run: func(*cli.Context) error { return reported(errors.New("disk full")) }},
-		{Label: "plain", Run: func(*cli.Context) error { return errors.New("no route") }},
+		{Label: "printed its own", Run: func(context.Context, *cli.Command) error { return reported(errors.New("disk full")) }},
+		{Label: "plain", Run: func(context.Context, *cli.Command) error { return errors.New("no route") }},
 	}
-	applyDoctorFixes(nil, fixes, true)
+	applyDoctorFixes(context.Background(), nil, fixes, true)
 	assert.Equal(t, 0, strings.Count(out.String(), "disk full"))
 	assert.Contains(t, out.String(), "✗ Fix failed.")
 	assert.Contains(t, out.String(), "✗ Fix failed: no route")

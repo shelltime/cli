@@ -16,7 +16,7 @@ import (
 	"github.com/malamtime/cli/model"
 	"github.com/malamtime/cli/stloader"
 	"github.com/pkg/browser"
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 	"go.opentelemetry.io/otel/trace"
 	"go.yaml.in/yaml/v3"
 )
@@ -33,7 +33,8 @@ var AuthCommand *cli.Command = &cli.Command{
 		},
 		emailFlag,
 	},
-	Action: commandAuth,
+	Action:       commandAuth,
+	StopOnNthArg: flagsEndAtFirstArg,
 }
 
 // emailFlag signs in by approving a request in the ShellTime iOS app instead
@@ -55,21 +56,21 @@ var (
 	appApprovalSleep      = sleepContext
 )
 
-func commandAuth(c *cli.Context) error {
-	return authenticate(c, true)
+func commandAuth(ctx context.Context, c *cli.Command) error {
+	return authenticate(ctx, c, true)
 }
 
 // authenticate signs in and saves the token in the config file. Quiet (init without
 // --verbose), it prints only what the sign-in needs (the link to open, the app's code and
 // errors), and the caller reports the result.
-func authenticate(c *cli.Context, verbose bool) error {
+func authenticate(ctx context.Context, c *cli.Command, verbose bool) error {
 	newToken := c.String("token")
 	email := c.String("email")
 	if newToken != "" && email != "" {
 		return errors.New("use either --token or --email, not both")
 	}
 
-	ctx, span := commandTracer.Start(c.Context, "auth")
+	ctx, span := commandTracer.Start(ctx, "auth")
 	defer span.End()
 	configDir := os.ExpandEnv("$HOME/" + model.COMMAND_BASE_STORAGE_FOLDER)
 	if _, err := os.Stat(configDir); os.IsNotExist(err) {

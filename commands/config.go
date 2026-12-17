@@ -1,11 +1,11 @@
 package commands
 
-import "github.com/urfave/cli/v2"
+import "github.com/urfave/cli/v3"
 
 var ConfigCommand *cli.Command = &cli.Command{
 	Name:  "config",
 	Usage: "manage shelltime configuration",
-	Subcommands: []*cli.Command{
+	Commands: []*cli.Command{
 		ConfigViewCommand,
 		ConfigEnableCommand,
 		ConfigDisableCommand,

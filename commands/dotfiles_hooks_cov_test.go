@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -14,7 +15,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/trace/noop"
 )
@@ -62,9 +63,9 @@ func TestX3PushDotfiles_SendsCollectedDotfilesToServer(t *testing.T) {
 		WebEndpoint: "https://shelltime.xyz",
 	}, nil)
 
-	app := &cli.App{Name: "t", Commands: []*cli.Command{DotfilesCommand}}
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{DotfilesCommand}}
 	// Filter to just bash to keep collection deterministic.
-	require.NoError(t, app.Run([]string{"t", "dotfiles", "push", "--apps", "bash"}))
+	require.NoError(t, app.Run(context.Background(), []string{"t", "dotfiles", "push", "--apps", "bash"}))
 
 	assert.Equal(t, int32(1), calls.Load(), "exactly one push call")
 	assert.Equal(t, "/api/v1/dotfiles/push", gotPath)
@@ -88,8 +89,8 @@ func TestX3PushDotfiles_ServerErrorPropagates(t *testing.T) {
 		WebEndpoint: "https://shelltime.xyz",
 	}, nil)
 
-	app := &cli.App{Name: "t", Commands: []*cli.Command{DotfilesCommand}}
-	err := app.Run([]string{"t", "dotfiles", "push", "--apps", "bash"})
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{DotfilesCommand}}
+	err := app.Run(context.Background(), []string{"t", "dotfiles", "push", "--apps", "bash"})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "failed to send dotfiles to server")
 }
@@ -117,8 +118,8 @@ func TestX3HooksInstall_InstallsBashHook(t *testing.T) {
 	require.NoError(t, os.MkdirAll(hooksDir, 0755))
 	require.NoError(t, os.WriteFile(filepath.Join(hooksDir, "bash-preexec.sh"), []byte("# stub\n"), 0644))
 
-	app := &cli.App{Name: "t", Commands: []*cli.Command{HooksInstallCommand}}
-	require.NoError(t, app.Run([]string{"t", "install"}))
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{HooksInstallCommand}}
+	require.NoError(t, app.Run(context.Background(), []string{"t", "install"}))
 
 	// bash config is auto-created and carries the shelltime hook marker.
 	data, err := os.ReadFile(filepath.Join(home, ".bashrc"))
@@ -147,8 +148,8 @@ func TestX3HooksInstall_BinaryFoundViaPath(t *testing.T) {
 	require.NoError(t, os.MkdirAll(hooksDir, 0755))
 	require.NoError(t, os.WriteFile(filepath.Join(hooksDir, "bash-preexec.sh"), []byte("# stub\n"), 0644))
 
-	app := &cli.App{Name: "t", Commands: []*cli.Command{HooksInstallCommand}}
-	require.NoError(t, app.Run([]string{"t", "install"}))
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{HooksInstallCommand}}
+	require.NoError(t, app.Run(context.Background(), []string{"t", "install"}))
 
 	data, err := os.ReadFile(filepath.Join(home, ".bashrc"))
 	require.NoError(t, err)
@@ -175,8 +176,8 @@ func TestX3HooksUninstall_RemovesBashHook(t *testing.T) {
 		"source " + filepath.Join(home, model.COMMAND_BASE_STORAGE_FOLDER, "hooks", "bash.bash") + "\n"
 	require.NoError(t, os.WriteFile(bashrc, []byte(content), 0644))
 
-	app := &cli.App{Name: "t", Commands: []*cli.Command{HooksUninstallCommand}}
-	require.NoError(t, app.Run([]string{"t", "uninstall"}))
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{HooksUninstallCommand}}
+	require.NoError(t, app.Run(context.Background(), []string{"t", "uninstall"}))
 
 	data, err := os.ReadFile(bashrc)
 	require.NoError(t, err)

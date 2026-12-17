@@ -25,7 +25,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/trace/noop"
 )
@@ -83,7 +83,7 @@ func setupDoctorTest(t *testing.T) (string, *model.MockConfigService) {
 	doctorResolveDaemonBinary = func() (string, error) { return "/usr/local/bin/shelltime-daemon", nil }
 	doctorCodexInstallationStatus = func() (bool, error) { return true, nil }
 	doctorDaemonServiceCheck = func() error { return nil }
-	doctorRunDaemonInstall = func(*cli.Context) error { return errors.New("daemon install is stubbed in tests") }
+	doctorRunDaemonInstall = func(context.Context, *cli.Command) error { return errors.New("daemon install is stubbed in tests") }
 	doctorDaemonStartWait = 0
 	doctorStdin = strings.NewReader("")
 	doctorOut = io.Discard
@@ -153,8 +153,8 @@ func hasDoctorResult(results []doctorResult, id string) bool {
 	return false
 }
 
-func doctorTestApp() *cli.App {
-	return &cli.App{Name: "t", Commands: []*cli.Command{DoctorCommand}}
+func doctorTestApp() *cli.Command {
+	return &cli.Command{Name: "t", Commands: []*cli.Command{DoctorCommand}}
 }
 
 // --- System -------------------------------------------------------------------
@@ -221,7 +221,7 @@ func TestDoctorCheckStorage(t *testing.T) {
 	logResult := findDoctorResult(t, doctorCheckStorage(env), "storage.log")
 	assert.Equal(t, doctorWarn, logResult.Status)
 	require.NotNil(t, logResult.AutoFix)
-	require.NoError(t, logResult.AutoFix.Run(nil))
+	require.NoError(t, logResult.AutoFix.Run(context.Background(), nil))
 	assert.NoFileExists(t, logPath)
 
 	require.NoError(t, os.WriteFile(logPath, []byte("small\n"), 0644))
@@ -516,7 +516,7 @@ func TestDoctorCheckHooks_ZshMissingThenFixed(t *testing.T) {
 	assert.Equal(t, "hooks.zsh", installed.AutoFix.Key)
 	assert.Equal(t, doctorFail, findDoctorResult(t, results, "hooks.script").Status)
 
-	require.NoError(t, installed.AutoFix.Run(nil))
+	require.NoError(t, installed.AutoFix.Run(context.Background(), nil))
 	results = doctorCheckHooks(env)
 	assert.Equal(t, doctorOK, findDoctorResult(t, results, "hooks.installed").Status)
 	assert.False(t, hasDoctorResult(results, "hooks.script"))
@@ -763,7 +763,7 @@ func TestDoctorCheckCursor(t *testing.T) {
 	require.NotNil(t, user.AutoFix)
 	assert.Equal(t, "cursor.global_hooks", user.AutoFix.Key)
 	captureColor(t)
-	require.NoError(t, user.AutoFix.Run(nil))
+	require.NoError(t, user.AutoFix.Run(context.Background(), nil))
 	user = findDoctorResult(t, doctorCheckCursor(env), "cursor.global_hooks")
 	assert.Equal(t, doctorOK, user.Status, "the fix rewrote them into the global hooks")
 	assert.Contains(t, user.Message, "record Cursor in every folder")
@@ -777,7 +777,7 @@ func TestDoctorCheckCursor(t *testing.T) {
 	assert.Equal(t, doctorWarn, events.Status)
 	assert.Contains(t, events.Message, "beforeSubmitPrompt")
 	require.NotNil(t, events.AutoFix)
-	require.NoError(t, events.AutoFix.Run(nil))
+	require.NoError(t, events.AutoFix.Run(context.Background(), nil))
 	assert.False(t, hasDoctorResult(doctorCheckCursor(env), "cursor.global_hook_events"))
 
 	// A project's command copied into the global file records next to the project's, so events
@@ -791,7 +791,7 @@ func TestDoctorCheckCursor(t *testing.T) {
 	assert.Equal(t, doctorWarn, user.Status)
 	assert.Contains(t, user.Message, "counted twice")
 	require.NotNil(t, user.AutoFix)
-	require.NoError(t, user.AutoFix.Run(nil))
+	require.NoError(t, user.AutoFix.Run(context.Background(), nil))
 	assert.Equal(t, doctorOK, findDoctorResult(t, doctorCheckCursor(env), "cursor.global_hooks").Status)
 
 	// With global hooks, a project without its own is still recorded: a note, and no fix that
@@ -931,16 +931,16 @@ func TestCommandDoctor_FixInstallsAgentHooks(t *testing.T) {
 	chdirToTestRepo(t)
 
 	var ran []string
-	doctorRunCursorInstall = func(*cli.Context) error {
+	doctorRunCursorInstall = func(context.Context, *cli.Command) error {
 		ran = append(ran, "cursor")
 		return nil
 	}
-	doctorRunAgyInstall = func(*cli.Context) error {
+	doctorRunAgyInstall = func(context.Context, *cli.Command) error {
 		ran = append(ran, "agy")
 		return nil
 	}
 
-	_ = doctorTestApp().Run([]string{"t", "doctor", "--offline", "--fix", "--yes"})
+	_ = doctorTestApp().Run(context.Background(), []string{"t", "doctor", "--offline", "--fix", "--yes"})
 	assert.Equal(t, []string{"cursor", "agy"}, ran)
 }
 
@@ -1075,7 +1075,7 @@ func TestCommandDoctor_HealthySetupExitsCleanly(t *testing.T) {
 	require.NoError(t, model.NewZshHookService().Install())
 
 	// The daemon isn't running, but that is only a warning.
-	require.NoError(t, doctorTestApp().Run([]string{"t", "doctor", "--offline"}))
+	require.NoError(t, doctorTestApp().Run(context.Background(), []string{"t", "doctor", "--offline"}))
 }
 
 func TestCommandDoctor_JSONReport(t *testing.T) {
@@ -1086,7 +1086,7 @@ func TestCommandDoctor_JSONReport(t *testing.T) {
 	out := &bytes.Buffer{}
 	doctorOut = out
 
-	err := doctorTestApp().Run([]string{"t", "doctor", "--offline", "--format", "json"})
+	err := doctorTestApp().Run(context.Background(), []string{"t", "doctor", "--offline", "--format", "json"})
 	require.ErrorIs(t, err, ErrDoctorFoundProblems)
 
 	var report doctorReport
@@ -1107,7 +1107,7 @@ func TestCommandDoctor_ConfigErrorKeepsChecking(t *testing.T) {
 	out := &bytes.Buffer{}
 	doctorOut = out
 
-	err := doctorTestApp().Run([]string{"t", "doctor", "--offline", "--format", "json"})
+	err := doctorTestApp().Run(context.Background(), []string{"t", "doctor", "--offline", "--format", "json"})
 	require.ErrorIs(t, err, ErrDoctorFoundProblems)
 
 	var report doctorReport
@@ -1119,11 +1119,11 @@ func TestCommandDoctor_ConfigErrorKeepsChecking(t *testing.T) {
 func TestCommandDoctor_FlagValidation(t *testing.T) {
 	setupDoctorTest(t)
 
-	err := doctorTestApp().Run([]string{"t", "doctor", "--format", "xml"})
+	err := doctorTestApp().Run(context.Background(), []string{"t", "doctor", "--format", "xml"})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "unsupported format")
 
-	err = doctorTestApp().Run([]string{"t", "doctor", "--fix", "--format", "json"})
+	err = doctorTestApp().Run(context.Background(), []string{"t", "doctor", "--fix", "--format", "json"})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "--fix")
 }
@@ -1138,14 +1138,14 @@ func TestCommandDoctor_FixAppliesAutomaticFixes(t *testing.T) {
 	require.NoError(t, os.MkdirAll(filepath.Join(home, ".claude"), 0755))
 
 	daemonInstalls := 0
-	doctorRunDaemonInstall = func(*cli.Context) error {
+	doctorRunDaemonInstall = func(context.Context, *cli.Command) error {
 		daemonInstalls++
 		return nil
 	}
 	doctorDaemonServiceCheck = func() error { return errors.New("inactive") }
 
 	// Problems left after the fixes are only daemon warnings, so doctor exits cleanly.
-	require.NoError(t, doctorTestApp().Run([]string{"t", "doctor", "--offline", "--fix", "--yes"}))
+	require.NoError(t, doctorTestApp().Run(context.Background(), []string{"t", "doctor", "--offline", "--fix", "--yes"}))
 
 	assert.Equal(t, 1, daemonInstalls, "one daemon install for every daemon problem")
 	zshrc, err := os.ReadFile(filepath.Join(home, ".zshrc"))
@@ -1163,7 +1163,7 @@ func TestCommandDoctor_FixDeclined(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(home, ".zshrc"), nil, 0644))
 	doctorStdin = strings.NewReader("n\n")
 
-	err := doctorTestApp().Run([]string{"t", "doctor", "--offline", "--fix"})
+	err := doctorTestApp().Run(context.Background(), []string{"t", "doctor", "--offline", "--fix"})
 	require.ErrorIs(t, err, ErrDoctorFoundProblems)
 
 	zshrc, err := os.ReadFile(filepath.Join(home, ".zshrc"))

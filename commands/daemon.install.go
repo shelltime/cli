@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/user"
@@ -8,17 +9,18 @@ import (
 
 	"github.com/gookit/color"
 	"github.com/malamtime/cli/model"
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 )
 
 var DaemonInstallCommand *cli.Command = &cli.Command{
-	Name:   "install",
-	Usage:  "Install the shelltime daemon service",
-	Action: commandDaemonInstall,
+	Name:         "install",
+	Usage:        "Install the shelltime daemon service",
+	Action:       commandDaemonInstall,
+	StopOnNthArg: flagsEndAtFirstArg,
 }
 
-func commandDaemonInstall(c *cli.Context) error {
-	if err := daemonInstall(c); err != nil {
+func commandDaemonInstall(ctx context.Context, c *cli.Command) error {
+	if err := daemonInstall(ctx, c); err != nil {
 		return err
 	}
 
@@ -29,7 +31,7 @@ func commandDaemonInstall(c *cli.Context) error {
 // daemonInstall installs and starts the daemon service. It prints only what
 // went wrong or took a detour (a daemon binary it had to download, a copy it
 // could not move aside): its callers report success in one line.
-func daemonInstall(c *cli.Context) error {
+func daemonInstall(ctx context.Context, c *cli.Command) error {
 	// Get current user's home directory and username
 	currentUser, err := user.Current()
 	if err != nil {
@@ -52,7 +54,7 @@ func daemonInstall(c *cli.Context) error {
 	if err != nil {
 		cliPath, _ := model.ResolveCLIBinaryPath()
 		color.Yellow.Println("⬇️  shelltime-daemon not found locally, downloading it from GitHub releases...")
-		daemonBinPath, err = model.EnsureDaemonBinary(c.Context, cliPath, commitID)
+		daemonBinPath, err = model.EnsureDaemonBinary(ctx, cliPath, commitID)
 		if err != nil {
 			color.Red.Println("❌ shelltime-daemon binary not found and auto-download failed.")
 			color.Yellow.Printf("   reason: %v\n", err)

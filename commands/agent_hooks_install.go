@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"context"
 	"errors"
 	"os"
 	"runtime"
@@ -8,7 +9,7 @@ import (
 
 	"github.com/gookit/color"
 	"github.com/malamtime/cli/model"
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 )
 
 // agentHooksFile is an agent's hook file ShellTime registers in or removes itself from.
@@ -63,7 +64,7 @@ var antigravityHooks = agentHooks{
 
 // globalFlag reports whether the command was run with --global. doctor runs the install
 // actions with its own context, which has no such flag.
-func globalFlag(c *cli.Context) bool {
+func globalFlag(ctx context.Context, c *cli.Command) bool {
 	return c != nil && c.Bool("global")
 }
 
