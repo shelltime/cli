@@ -1,185 +1,127 @@
 # CLAUDE.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+Guidance for Claude Code when working in this repository.
 
 ## Project Overview
 
-ShellTime CLI is a Go-based command-line tool for tracking DevOps work. It consists of two main binaries:
-- `shelltime`: The main CLI tool for command tracking and management
-- `shelltime-daemon`: A background service for asynchronous command tracking, synchronization, and OTEL data collection
+ShellTime CLI is a Go (**1.27.5+**) monorepo with two binaries:
+- `shelltime` (`cmd/cli/main.go`): CLI for command tracking, search, AI agent integrations, secrets vault, and dotfiles.
+- `shelltime-daemon` (`cmd/daemon/main.go`): Background service for async command sync, editor heartbeats, OTEL gRPC ingestion, agent hooks, and periodic quota sync.
+
+**Naming rule:** Use `ShellTime` / `shelltime.xyz` in public-facing docs and CLI output, and `github.com/malamtime/cli` for Go imports. This mismatch is intentional — never "fix" either.
 
 ## Development Commands
 
-**Requires Go 1.27.5+**
-
-### Building
 ```bash
-# Build the CLI binary
+# Build
 go build -o shelltime ./cmd/cli/main.go
-
-# Build the daemon binary
 go build -o shelltime-daemon ./cmd/daemon/main.go
-
-# Build with all ldflags (version, commit, date, Uptrace DSN)
 go build -ldflags "-X main.version=v0.1.0 -X main.commit=$(git rev-parse HEAD) -X main.date=$(date -u +%Y-%m-%d) -X main.uptraceDsn=<dsn>" -o shelltime ./cmd/cli/main.go
-```
 
-### Testing
-```bash
-# Run all tests with coverage
+# Test
 go test -timeout 3m -coverprofile=coverage.txt -covermode=atomic ./...
-
-# Run tests for a specific package
-go test ./commands/...
-go test ./daemon/...
-go test ./model/...
-
-# Run a single test
+go test ./commands/... ./daemon/... ./model/... ./agenthook/...
 go test -run TestHandlerName ./daemon/
-```
 
-Tests use **testify** (assertions + suites). Suite-based tests use `suite.Suite` with `SetupTest`/`TearDownTest` lifecycle hooks (see `daemon/cc_info_handler_test.go` for example). Simple functions use table-driven tests.
+# Mocks & lint (CI runs mockery before tests; outputs gitignored model/mock_*.go)
+mockery
+go fmt ./... && go vet ./...
 
-Tests must never reach the daemon running on the machine (yours, or a Claude Code cloud session's): it uploads to a real account. `commands/main_test.go` points `track`'s fast-path socket (`trackSocketPath`) at a path that doesn't exist, and every other test uses a temp `socketPath`. The `commands` and `daemon` `TestMain`s clear `CLAUDE_CODE_REMOTE*` and `SHELLTIME_CLOUD`, and they, the `model` and the `agenthook` ones stub `agenthook.OSUserLookup` (the OS user `antigravity` counts as a cloud VM), so tests behave the same inside a cloud session as on CI. The `daemon` and `model` `TestMain`s also give their suites a temporary `HOME`: what the daemon couldn't send is queued under `~/.shelltime` (`sync-pending.jsonl`, `coding-heartbeat.data.log`), where the machine's daemon would pick it up and resend it, and a test that swaps a storage path without setting `HOME` would otherwise write into the real one.
-
-### Performance (`shelltime track` latency)
-`perf/` is a separate Go module (root `./...` skips it). It benchmarks the real binary the way the shell hooks run it: daemon and direct paths, pre and post, plus a sync. See `perf/README.md`.
-```bash
-# Benchmark the current tree
+# Latency benchmarks (perf/ is a separate Go module; skipped by root ./...)
 go -C perf test -run '^$' -bench . -benchtime 50x -count 5
-
-# Compare a base commit with the working tree, as CI does
 perf/compare.sh origin/main
 ```
-The `Track Perf` workflow (`.github/workflows/perf.yaml`) runs this on every PR and push to `main`. It posts the report as a PR comment and in the job summary. A scenario that gets more than 10% slower (and more than 0.25 ms, with p < 0.05) raises a warning, never a failure. `Track/*` scenarios skip while a real daemon owns `/tmp/shelltime.sock`.
 
-### Code Generation
-```bash
-# Generate mocks (uses .mockery.yml configuration, Mockery v3)
-mockery
-```
+- `Track/*` benchmarks skip when a live daemon owns `/tmp/shelltime.sock`. `.github/workflows/perf.yaml` warns (never fails) on >10% and >0.25 ms regressions (`p < 0.05`). See `perf/README.md`.
 
-CI runs `mockery` before tests. Generated files: `model/mock_*.go` (testify mocks for service interfaces).
+## Repository Layout
 
-### Linting
-```bash
-go vet ./...
-go fmt ./...
-```
+| Path | Responsibility |
+|------|----------------|
+| `cmd/cli/`, `cmd/daemon/` | Entrypoints, flag/telemetry setup, DI wiring |
+| `commands/` | CLI commands (`urfave/cli/v3`), one file per command; `base.go` holds injected services |
+| `daemon/` | Unix socket server, Watermill pub/sub, OTEL gRPC collector, batchers, periodic timers |
+| `model/` | Config, API clients, crypto, command stores, shell hooks, service installers, dotfiles, vault helpers |
+| `agenthook/` | Cursor & Antigravity hook normalization, PR URL extraction, pass-through responses (no dependency on `model`) |
+| `stloader/` | Terminal spinner/loader helper |
+| `perf/` | Standalone Go module for `shelltime track` latency benchmarks and release diff reporting |
+| `fixtures/`, `docs/` | Reusable test fixtures and user-facing documentation (`CONFIG.md`, `AI_AGENTS.md`, `CC_STATUSLINE.md`, `VAULT.md`) |
 
-## Architecture
+Keep code within these package boundaries — do not mix CLI wiring, daemon internals, and model logic.
 
-### Package Structure
-- **cmd/cli/**: CLI entry point - registers all commands, initializes services via dependency injection
-- **cmd/daemon/**: Daemon entry point - sets up pub/sub, socket handler, and optional AICodeOtel gRPC server
-- **commands/**: CLI command implementations - each command in its own file, `base.go` holds injected services
-- **daemon/**: Daemon internals - socket handler, Watermill pub/sub channel, AICodeOtel gRPC server/processor
-- **model/**: Business logic - API clients, config, crypto, shell hooks, service installers, dotfile handlers
+## Testing Rules & Isolation
 
-### Service Interfaces (model package)
-Three key interfaces with dependency injection:
-- `ConfigService`: Reads and merges config from `config.yaml`/`config.toml` (YAML preferred) plus the matching `config.local.*` overrides
-- `AIService`: streams `shelltime q` command suggestions from the ShellTime API (`POST /api/v1/ai/command-suggest`, server-sent events)
-- `CommandService`: Executable lookup with fallback paths (handles daemon's limited PATH)
+- Use **testify** (`suite.Suite` for stateful daemon flows, e.g. `daemon/cc_info_handler_test.go`; table-driven tests for pure logic).
+- **Never reach the host's live daemon, real `$HOME`, or host CLIs** (a live daemon uploads to a real account):
+  - `commands/main_test.go` redirects `trackSocketPath` and `queryTipCountPath`; all other tests use a temp `socketPath`.
+  - `commands` and `daemon` `TestMain` clear `CLAUDE_CODE_REMOTE*` and `SHELLTIME_CLOUD`.
+  - `commands`, `daemon`, `model`, and `agenthook` `TestMain` stub `agenthook.OSUserLookup` (OS user `antigravity` triggers cloud detection).
+  - `daemon` and `model` `TestMain` set a temporary `HOME` so queued retry files (`sync-pending.jsonl`, `coding-heartbeat.data.log`) never pollute `~/.shelltime`.
+  - `daemon` `TestMain` stubs `fetchAntigravityQuotaFunc` (never runs host `agy`).
+  - Vault Podman tests swap `vaultPodman` and `vaultSelf` (never run host `podman`).
 
-Injection happens in `cmd/*/main.go` via `commands.InjectVar()` and `commands.InjectAIService()`.
+## Architecture & Key Invariants
 
-### Daemon Architecture
-1. **SocketHandler**: Unix domain socket server accepting JSON messages from CLI
-2. **GoChannel**: Watermill pub/sub for decoupled message processing
-3. **SocketTopicProcessor**: Consumes messages and routes to appropriate handlers
+### CLI & Dependency Injection
+- **CLI framework**: `github.com/urfave/cli/v3`. Every command **must** set `StopOnNthArg: flagsEndAtFirstArg` (`commands/cli_parse.go`) so flag parsing stops at the first positional argument (matching v2; essential for `vault run` and pass-through args).
+- **Services** (`model/`): `ConfigService`, `AIService` (SSE streaming via `POST /api/v1/ai/command-suggest`), and `CommandService` (binary lookup with fallback paths for the daemon's limited `PATH`). Injected in `cmd/cli/main.go` via `commands.InjectVar()` and `commands.InjectAIService()`.
+- **Error reporting** (`commands/exit.go`): `main` logs errors where `ShouldLog(err)` is true, prints via `ReportError` unless already `reported(err)`, and exits with `ExitCode(err)` (`VaultRunExitError` forwards the child command's exit code).
 
-Editor heartbeats (the VS Code, JetBrains and Neovim plugins) arrive as `heartbeat` messages. The socket answers
-`{"status":"disabled"}` while code tracking is off in the config on disk (read per message, so turning it on needs no
-restart) and `ok` once the message is queued; the plugins keep a batch until it is acknowledged, then drop it.
-`handlePubSubHeartbeat` posts it to `/api/v1/heartbeats` and on any failure (also a 200 whose `errors` exceed the rows
-without an id or entity) appends it to `~/.shelltime/coding-heartbeat.data.log`. `HeartbeatResyncService` resends each
-saved batch in chunks of at most 500 by the same rule and writes back only the chunks the server didn't store.
-On SIGTERM `SocketHandler.Shutdown` stops accepting, saves heartbeats still queued to that file instead of sending them
-(a send in flight is cut short and saved too) and drains the channel for up to `ShutdownDrainTimeout`. If the drain
-times out (a sync to a slow server holds the single processor), it saves the heartbeats still in the channel
-(`GoChannel.PendingPayloads`) before closing it; one may then be both sent and saved, which the heartbeat id dedupes.
+### Config, Proxy, Auth & Cloud Mode
+- **Config files**: `~/.shelltime/config.yaml` (preferred; `.yml`/`.toml` also supported) merged with `config.local.*`.
+- **Boolean switches**: `shelltime config enable|disable` (`commands/config_set.go`, `model/config_edit.go`) patches only target lines (YAML node positions / TOML `unstable` parser) and verifies the decoded diff before saving.
+- **Outbound proxy**: Configured once at startup via `model.ConfigureProxy` (`proxy.url` / `proxy.noProxy`). **Every outbound HTTP client must use `model.NewHTTPClient` or `model.HTTPTransport()`.**
+- **Auth header**: Always set via `setCLIAuthorization` — never manually. When the token is `model.ProxyInjectedToken` (`proxy-injected`), requests omit `Authorization` so the cloud environment proxy can inject it.
+- **AI cloud only** (`model.IsAICloudOnly`): Auto-enabled when `CLAUDE_CODE_REMOTE=true` or `SHELLTIME_CLOUD=true` (explicit config or `SHELLTIME_CLOUD=false` overrides; OS user `antigravity` only tags Antigravity events as cloud, not the machine). Drops shell tracking, heartbeats, bolt store, circuit breaker, dotfiles, aliases, and shell hooks; allows OTEL, agent hooks, `cc pr`, and session-project.
 
-Commands (`track_post`) are uploaded in batches (`flushTrackStore`, `daemon/handlers.track.go`): the first one
-at once (no cursor yet), then once `flushCount` are pending or the oldest has waited `flushInterval` seconds
-(`TrackingBuildResult.ShouldFlush`, default 30 s, at least 5 s, negative turns the time limit off). A post that
-leaves commands pending arms `trackFlushTimer` (`daemon/track_flush.go`, one `time.AfterFunc` for the earliest due
-time, nothing ticking while nothing is pending), which publishes a `track_flush` message to the channel, so the upload runs on the
-same single processor as the posts and goes by the same `ShouldFlush` (one that isn't due arms the timer again). It
-is also armed 5 s after start, for what an earlier daemon left pending; for the interval while there is no token, so
-commands typed before signing in go soon after it (being signed out is no failure); and after a failed upload, a store
-or config that can't be read, or a cursor that can't be written (the server drops resent commands) (`retry`: the
-interval, 30 s when it is negative, doubled per failure in a row, at most 30 min, replacing a sooner timer; until it
-fires, uploads wait for it, so a server that is down doesn't get one per command typed). A successful upload
-disarms it. The socket never takes `track_flush`. The CLI's own sync (`trySyncLocalToServer`, no daemon) uses the same rule, checked at the next command.
+### Daemon Pipeline & Background Services
+`cmd/daemon/main.go` wires: **Unix socket** (`/tmp/shelltime.sock`) → **Watermill `GoChannel`** → **`SocketTopicProcessor`**. Optional services follow `check enabled → create → start → defer stop` with graceful SIGINT/SIGTERM shutdown.
 
-Optional daemon services (feature-gated via config):
-- **CCInfoTimerService**: Lazy-fetch background timer for Claude Code statusline data (cost, quota, git info), plus an always-on Anthropic usage sync (10-min interval, only while a `claude` process is running) that pushes quota to `/api/v1/anthropic-usage` without needing statusline activity
-- **CodexUsageSyncService**: Syncs Codex usage to `/api/v1/codex-usage` every 10 min, only while a `codex`/`chatgpt` process is running (both intervals share the `usageSyncInterval` const in `daemon/usage_sync.go`)
-- **CursorUsageSyncService**: Syncs Cursor monthly quota (`/api/v1/cursor-usage`) and recent billed token usage (`/api/v1/cc/backfill`) every 10 min while a `cursor` process is running, resolving auth from `CURSOR_AUTH_TOKEN`, `CURSOR_API_KEY`, `config.cursor.apiKey`, `~/.cursor/auth.json`, or local Cursor `state.vscdb`
-- **AntigravityUsageSyncService**: every 10 min while `antigravity`/`agy` is running, reads Antigravity's quota by running `agy usage --json` (`model/antigravity_quota.go`: the Antigravity CLI, found on PATH, else `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`; 20 s budget; a missing agy or a non-`SUCCESS` status is skipped quietly, `AntigravityQuotaSkipReason`) and posts it to `/api/v1/antigravity-usage`: every bucket of every model group as a window with its used share (100 minus `remaining_fraction`), reset time (empty for agy's epoch, a window not started) and length (`5h` 300, `weekly` 10080 minutes). `agy usage` reports no tokens, so the service also scans modified local Antigravity SQLite conversation DBs (`~/.gemini/antigravity*`, `~/.config/antigravity`, or `ANTIGRAVITY_DATA_DIR`) and uploads deduplicated token usage to `/api/v1/cc/backfill`. The `daemon` `TestMain` stubs `fetchAntigravityQuotaFunc`, so no test runs the machine's agy
-- **SyncCircuitBreakerService**: Retry failed syncs with file-based persistence (`~/.shelltime/sync-pending.jsonl`, one sync message per line, of any length) and hourly recovery timer. `SaveForRetry` and the timer's read-republish-rewrite share a lock, and the rewrite keeps lines saved while it was republishing
-- **AICodeOtelServer**: gRPC OTEL collector for AI coding CLI metrics, logs and traces (Claude Code, Codex). Spans (`claude_code.interaction`, `llm_request`, `tool`, ...) go to the same `/api/v1/cc/otel` endpoint in `spans`; a span without `session.id` takes it from another span of its trace in the same export. `shelltime cc install` turns traces on (`CLAUDE_CODE_ENHANCED_TELEMETRY_BETA`, `OTEL_TRACES_EXPORTER=otlp`). In a Claude Code cloud session (`CLAUDE_CODE_REMOTE=true`, where the SessionStart hook starts the daemon) it adds the VM's `CLAUDE_CODE_REMOTE_SESSION_ID` as the `ccr.session.id` attribute to Claude Code records that lack it; the server marks those sessions as cloud sessions. `daemon/main_test.go` clears both variables so tests behave the same inside a cloud session
-- **Codex OTEL** (codex-rs/otel): `shelltime codex install` (`model/codex_otel_config.go`) merges the `[otel]` keys it manages into `~/.codex/config.toml` and keeps the user's others: `exporter` (`otlp-grpc` to the daemon; Codex has one log exporter, so it is replaced), `log_user_prompt`, `log_agent_responses` and `log_guardian_assessments` on (the last two only work with an OTLP `exporter`), and `log_sse_deltas` off. A value the user changed is kept until install runs again; doctor names the managed keys a config from an older install lacks. Codex's `input_token_count` includes cache reads (`cached_token_count`) and cache writes (`cache_write_token_count`, sent as `cacheCreationTokens`), and the daemon forwards them as Codex reports them, as does backfill (`cache_write_input_tokens`). The processor drops every Codex `sse_event` the server never stores (any but `response.completed` or a failure, and every `*.delta`, `isUnusedCodexSSEEvent`), and keeps a `guardian_assessment`'s `rationale` up to 16 KB in the attributes (`AICodeOtelMaxLongAttributeBytes`). Codex metrics carry no conversation id and are not forwarded; `trace_exporter` and `metrics_exporter` are left to the user
-- **Git repositories** (`model/git_repository.go`): the server groups coding agent sessions into projects by git repository, not folder, so a renamed or moved clone, a worktree or a subfolder stays one project. `GitRepositoryResolver` asks the git CLI (found through `CommandService`, so the daemon's limited PATH reaches Homebrew) for a directory's top level and its `origin` remote (else `upstream`, else the first by name; `remote get-url`, so `insteadOf` applies) without optional locks, within one 2 s budget per lookup, since the daemon resolves on the OTLP export path. Concurrent lookups of one directory share one run, which goes on its own goroutine: a stat or git blocked in the kernel (a hung network mount) ignores the context, so the lookup is given up on after the budget (plus `gitRepositoryGrace`), or when its caller's context ends, and the directory gets no other until it returns (its answer is kept then). git runs with `LC_ALL=C`, since its messages are read; a remote's path segments are decoded and escaped again (`url.PathEscape`), like the server's. A migration run stops asking after `projectMigrationMaxUnanswered` folders' stats timed out (a hung mount; git refusing a folder doesn't count), and a folder that doesn't exist counts as missing, one it can't stat otherwise as unchecked. git refusing a repository it doesn't trust (`safe.directory`) or killed by a signal is no answer about the directory; a git binary not found is looked for again every 30 s. It keeps definitive answers, negative ones too (10 min in the daemon), and a timeout or git failing to start for 30 s only, reported as unknown by `Lookup` (`Resolve` drops the flag). `CanonicalRepositoryURL` turns any remote into `https://<host>/<path>` without credentials, port or `.git`, the form Claude Code reports; a local path is no repository. The repository travels as `vcs.repository.url.full` (`model.AICodeRepositoryAttribute`): the OTEL processor adds it to metrics and log events whose resource has a `pwd` and that don't name one (not to spans: the server keys a session from its events), and never when the resource names one (Claude Code's own value wins; git isn't asked then), the socket's `session_project` handler sends it with the statusline's directory, and backfill adds it to uploaded events (Codex's `session_meta.git.repository_url` first, since it was true when the session ran, else the transcript directory's). `aiCodeOtel.sendRepository: false` (`ShellTimeConfig.SendsRepository`) turns all of it off: no resolver in the processor or the socket, the processor removes the attribute from every record (the agent's own too), backfill attaches none, and neither the daemon nor `cc projects` migrates
-- **Project migration** (`daemon/project_migration.go`, `model/project_migration.go`): sessions recorded before the repository was sent are folder projects on the server. A while after start the daemon runs `MigrateProjectRepositories` once, never in AI cloud only mode (marker `~/.shelltime/project-repositories.v1`, written only when the run is `Complete`: a 404 from an older server, a failure, more pages than one run goes through (50), a folder git couldn't answer for, or a machine without a host name of its own leaves none, so the next start tries again): it lists the folder projects of this machine's names (`ProjectMigrationHosts`: the host name, without its domain, and the `machine.name` in `~/.claude/settings.json`, leaving out names many machines share, like `localhost`, `genericHostNames`) from `POST /api/v1/cc/projects/unresolved`, a page at a time by the last project of the page (`after`), and posts the folders that still exist and are clones to `POST /api/v1/cc/projects/repositories`. `shelltime cc projects` / `shelltime codex projects` run it by hand (`--dry-run` lists what would move; skipped in AI cloud only mode)
-- **Agent hooks (Cursor, Antigravity)**: neither has OTEL, so `shelltime cursor install` / `shelltime agy install` (`commands/agent_hooks_install.go`; `model/cursor_hooks.go`, `model/antigravity_hooks.go`, on the ordered-JSON kit of `model/aicode_otel_claude_settings.go`) register the hidden `shelltime hook-ingest --agent cursor|agy --event <name> --project` in the current repository's `.cursor/hooks.json` and in a `shelltime` group of its `.agents/hooks.json` (`model.ProjectHooksRoot`: the nearest folder up with `.git` below the home folder, else the folder itself, never the home folder, `ErrHomeIsNotAProject`), the only files Cursor Cloud Agents and the Antigravity agent's Gemini API sandbox run (never PreToolUse: a reply without a decision denies the tool; a file with a BOM, comments or invalid JSON is refused, never rewritten). With `--global` they write the user-level `~/.cursor/hooks.json` / a `shelltime-global` group of `~/.gemini/config/hooks.json` instead (`NewCursorHooksService`, `NewAntigravityHooksService`; named apart from the project's group in case Antigravity lets a workspace group replace a global one of the same name), which the agents run in every folder but never in their cloud runs, with the same command minus `--project`; that install rewrites what older versions put there (an absolute binary path, and the global `shelltime` group) in place. Windows is refused (`ErrProjectHooksUnsupported`: no daemon there). Project install says when global hooks are installed; `uninstall` cleans both files (a global file it can't read is a warning, never a failure), `uninstall --global` only the global one. doctor checks the global file in and outside repositories: an older version's hooks whose binary is gone fail, a project's command copied there warns (it would count events twice), both with `install --global` as the fix, and a repository without its own hooks is only a note while global hooks are installed. A project's file is committed, a global one may be synced to other machines with the home folder, and the agents disagree on the folder a hook runs in, so each command is self-contained POSIX sh (`hookCommand`): it adds `model.ProjectHookSearchDirs` (`~/.shelltime/bin`, `/opt/homebrew/bin`, `/usr/local/bin`; doctor checks the same) to PATH, runs hook-ingest only when `shelltime` and `shelltime-daemon` are both found, and echoes the pass-through reply otherwise or when hook-ingest fails (a `shelltime` from before it exits non-zero; its stdout is dropped). A `--project` run whose event the global hook file records too (`userHooksRecord`: the file registers that event with the `--global` command, `AgentHooksStatus.GlobalEvents`, which finds the binaries wherever the project's does, or with an older version's absolute, executable binary, `AgentHooksStatus.EventBinaries`; a project's command copied there never counts, and Antigravity hooks and groups marked `"enabled": false` don't either) and that isn't cloud goes to the daemon with `YieldToUserHooks`, and the batcher drops it unless its session is cloud (Cloud Agents run no user-level hooks; Cursor marks only `sessionStart`); without a daemon hook-ingest drops it. The mark never reaches the server (`prepareAgentHookEvents` clears it). `hook-ingest` writes nothing to stdout but `agenthook.PassThrough` (`{"continue":true}` for Cursor's beforeSubmitPrompt, `{"decision":"allow"}` for Antigravity's Stop, else `{}`), exactly once, even on a panic, and exits 0. The `agenthook` package (no dependency on `model`) normalizes the payloads into `agenthook.Event`; for successful `gh pr create` or GitHub MCP `create_pull_request` tool calls (`agenthook/pr.go`), it also extracts normalized PR URLs from Cursor `tool_output` (or Antigravity `transcript.jsonl` / output fields) into daemon-only `PullRequestURLs` without keeping raw tool output. Each event's `cloud` names what showed it ran in a cloud agent's VM (`agenthook.cloudSignal`): Cursor's `is_background_agent` (only in `sessionStart`) or, for Antigravity, the OS user `antigravity` (`agenthook.InAntigravitySandbox`: the user database, else `USER`/`LOGNAME`), else `SHELLTIME_CLOUD=true` or `CLAUDE_CODE_REMOTE=true` in the hook's environment (`agenthook.CloudEnvSignal`), and an explicit `SHELLTIME_CLOUD=false` overrides them all (`agenthook.CloudEnvExplicit`); neither agent marks every hook of a cloud run, and Cursor's `CURSOR_CODE_REMOTE` (any remote workspace, the user's SSH hosts too) is only `metadata.remote_workspace`. An Antigravity remote agent (antigravity.google.com/remote) runs outside its VM and runs no hook there: it sends each command in as `bash -l -c <command>` with `JULES_SESSION_ID` set (the launcher's id of that one command, new for every command, not the conversation's), so `cloud.bash` (installation repo) adds a login profile script that pipes each command to `shelltime hook-ingest --agent agy --event ShellCommand --session <JULES_SESSION_ID> --exit-code <n> [--duration-ms <ms>]` when its shell exits. That mode (`agenthook.NormalizeShellCommand`, Antigravity only) records the command as a `run_command` call (`tool_failure` with `exit status <n>` when non-zero; `metadata.exit_code`, `metadata.source = login_shell`, `metadata.jules_session_id`) under the VM's session, which is the conversation's (each conversation gets a VM of its own): `model.AntigravityRemoteSessionID`, a UUID made at the VM's first command and kept in `~/.shelltime/agy-remote-session` (written aside and linked into place, so commands at once agree on it), else the command's own id; the vault caller's agent session (`detectVaultAgent`) is the same. It records the working directory as the workspace, writes nothing to stdout and drops the command on a usage error. hook-ingest hands it to the daemon (`agent_hook` socket message, acknowledged within 50 ms) or, without one, applies `model.ApplyAgentHookPrivacy` and appends it to `~/.shelltime/agent-hooks.pending.jsonl`; a payload over 4 MiB is recorded from its first 4 MiB, marked `truncated` (`agenthook.NormalizeTruncated`: the top-level fields before the cut). `AgentHookBatcher` (`daemon/agent_hooks.go`) marks the later events of a session an event showed was cloud (for an hour after its last event, `fillCloudLocked`) and sends batches to `POST /api/v1/agent-hooks` every 2 s or 100 events (stripping `PullRequestURLs` from the wire payload and dispatching `model.SendSessionPullRequests` to `POST /api/v1/cc/session-pull-requests` once a chunk succeeds, deduplicated per session+URL within `agentHookSessionTTL` and honoring `Exclude`), readied by `prepareAgentHookEvents` (the workspace's repository under `aiCodeOtel.sendRepository`, and the privacy settings, `agentHooks.sendContent` included, from the config on disk), and saves what can be sent later (no token, the failures `agentHookSendCanWait` names, a 404/405 from a server without the endpoint among them) for `AgentHookResyncService` (30-min interval), which readies saved events and dispatches their saved `PullRequestURLs` the same way; both run in AI cloud only mode too. hook-ingest and the daemon share the pending file under `agent-hooks.pending.lock`, an advisory flock like the command store's: appends hold it shared and the resync's read-and-rewrite exclusively, nobody waits more than 50 ms (an append then goes ahead, a rewrite returns `ErrAgentHookPendingBusy` and the pass changes nothing), and a rewrite carries over the lines appended since its read
-- **HeartbeatResyncService**: Periodic resync of failed heartbeats (30-min interval)
-- **CleanupTimerService**: Periodic log file cleanup (24-hour interval)
+| Service / Component | File(s) | Key Behavior |
+|---------------------|---------|--------------|
+| **Track flush timer** | `daemon/track_flush.go`, `daemon/handlers.track.go` | Uploads first command immediately, then on `flushCount` or `flushInterval` (default 30s, min 5s). Single `time.AfterFunc` publishes internal-only `track_flush`; exponential backoff up to 30m on failure. |
+| **Heartbeat resync** | `daemon/handlers.heartbeat.go`, `daemon/heartbeat_resync.go` | Socket returns `{"status":"disabled"}` if code tracking is off. Posts to `/api/v1/heartbeats`; failed/shutdown-drained batches append to `~/.shelltime/coding-heartbeat.data.log` and retry every 30m in chunks ≤500. |
+| **Sync circuit breaker** | `daemon/sync_circuit_breaker.go` | Persists failed syncs to `~/.shelltime/sync-pending.jsonl` (locked read-republish-rewrite) with hourly recovery. |
+| **AICodeOtel server** | `daemon/aicode_otel*.go` | gRPC OTLP collector on `:54027` (`aiCodeOtel.grpcPort`) forwarding metrics, logs, and spans to `/api/v1/cc/otel`. Drops unused Codex `sse_event`s (`isUnusedCodexSSEEvent`), caps long attributes at `AICodeOtelMaxLongAttributeBytes` (16 KB), tags `ccr.session.id` in Claude Code cloud VMs. |
+| **Agent hook batcher** | `daemon/agent_hooks.go` | Batches Cursor/Antigravity events to `/api/v1/agent-hooks` (2s or 100 events), dispatches extracted `PullRequestURLs` to `/api/v1/cc/session-pull-requests` (never sends raw tool output), retries `~/.shelltime/agent-hooks.pending.jsonl` every 30m (`flock` `agent-hooks.pending.lock`, ≤50ms wait). |
+| **Usage sync (10m)** | `daemon/usage_sync.go`, `daemon/cc_info_timer.go`, `daemon/*_usage_sync.go` | Runs only while each tool is active (`usageSyncInterval`): Claude Code (`/api/v1/anthropic-usage`, OAuth from macOS Keychain or `~/.claude/.credentials.json` + statusline cache), Codex (`/api/v1/codex-usage`), Cursor (`/api/v1/cursor-usage` + `/api/v1/cc/backfill`), Antigravity (`agy usage --json` → `/api/v1/antigravity-usage` + SQLite DB scan → `/api/v1/cc/backfill`). |
+| **Project migration** | `daemon/project_migration.go`, `model/project_migration.go` | One-time startup migration mapping folder projects to git repos (writes `~/.shelltime/project-repositories.v1` only when `Complete`; skipped in `aiCloudOnly`). Manual trigger: `shelltime cc projects`. |
+| **Log cleanup** | `daemon/cleanup_timer.go` | 24h periodic oversized log cleanup. |
 
-Services initialize in `cmd/daemon/main.go`: check enabled flag → create → start → defer stop. All run concurrently with graceful shutdown on SIGINT/SIGTERM.
+### Shell Hooks & Command Store
+- **Zsh fast path** (`model/hooks/zsh.zsh`): Writes `track_pre`/`track_post` directly to `/tmp/shelltime.sock` via `zsh/net/socket` (~0.2ms), falling back to `shelltime track` when no daemon is running or on lines containing `vault` + `value`. Keep its wire format in sync with `daemon.SendTrackEvent` (`daemon/zsh_hook_test.go`).
+- **Bash & Fish**: When `/tmp/shelltime.sock` exists (Bash 5.0+ with `$EPOCHREALTIME`), hooks run one background `shelltime track -p=both` (`track_run` socket message, ~0.3–0.8ms); otherwise foreground `pre`/`post`.
+- **Txt store** (`~/.shelltime/commands/{pre,post,cursor}.txt`, `model/store_file.go`):
+  - Always append via the store / `DoSavePre` / `DoUpdate`, and **rewrite only through `fileStore.compact`** (shared by `gc` and daemon `Prune`).
+  - Uses advisory `flock` (`commands/store.lock`, 200ms wait) plus a pre-rename re-read check (`ErrCommandStoreBusy` / `ErrCommandStoreChanged`).
+  - `cursor.txt` uses the latest timestamp (`parseLastCursor`), never just the last line.
+  - **Do not expire unmatched `pre` entries by age**, and **do not remove `BuildTrackingData`'s unmatched-post skip** (it prevents stray posts from pre-0.1.94 hook scripts from uploading).
+- **Bolt store** (`storage.engine: bolt`): Daemon-owned due to bbolt's exclusive file lock.
 
-### Data Flow
-1. Shell hooks capture commands → CLI stores locally (file-based buffer)
-   - The zsh hook (`model/hooks/zsh.zsh`) skips the CLI when it can: with zsh's `zsh/net/socket` module it writes the `track_pre`/`track_post` message `shelltime track` would send straight to a daemon on `/tmp/shelltime.sock` (about 0.2 ms instead of ~8 ms per event, most of which is starting the Go binary). It falls back to `shelltime track` with no daemon, a line that mentions `vault` and `value` (track hides the value; the daemon's `parseTrackEvent` hides it again), or a control character it can't escape. Keep its message in step with `daemon.SendTrackEvent` (`daemon/zsh_hook_test.go` checks it). Bash and fish have no unix sockets. While `/tmp/shelltime.sock` exists (bash also needs `$EPOCHREALTIME`, 5.0+), their hooks send nothing before a command and start one `shelltime track -p=both` in the background after it (bash inside `( … & )`, so `$!` and the job table stay the user's; fish disowns it), with the end and the duration the shell took (`--end-us`, `--duration`; fish has only `$CMD_DURATION`, so the end is when track runs): ~0.3 to 0.8 ms per command instead of ~14 ms. Otherwise they run `track -p=pre` / `-p=post` in the foreground as before. `track -p=both` hands the pre and post to the daemon in one `track_run` message (`daemon.SendTrackRun`, acknowledged), since the daemon handles each connection on its own goroutine and a pre and post sent a moment apart can be handled post first, which a flush in between turns into a lost command; a daemon from before `track_run` gets the halves 50 ms apart
-2. CLI sends sync message to daemon via Unix socket
-3. Daemon's pub/sub routes to sync handler
-4. Batch sync to shelltime.xyz API with optional encryption
-
-### Txt command store
-`~/.shelltime/commands/{pre,post,cursor}.txt` is the file store (`model/store_file.go`), shared by processes that don't know of each other: a `track` per command (when no daemon takes it), a `gc` per new shell, `sync`, and the daemon unless it uses bolt. Lines are only appended, except by a compaction, which drops synced post commands and the pre commands they complete: the daemon's `Prune` after a sync and `gc` (`model.CompactCommandFiles`, with `.bak` copies) are one implementation, `fileStore.compact`. `cursor.txt` gets a line from every sync, and the store's cursor is the latest of them, not the last line (`parseLastCursor`): two processes can sync the same store, and the one that covered less may write last. A compaction goes by the later of that cursor and the one its caller names, and writes it back as the only line, so nothing moves the cursor backwards. A pre command without a post is kept, however old. It is a command still running or one whose post will never come (the terminal was closed under it, or an older gc dropped the synced post and kept the pre), and the store can't tell which. Don't expire them by age: `BuildTrackingData` leaves out a post that has no pre under its key, so a command that outlived its pre would not be recorded, and that skip can't go either, because it is what keeps the stray posts of hook scripts from before 0.1.94 (a post at every zsh prompt, a repeated post on an empty enter in bash; the scripts stay on disk until `shelltime hooks install` runs again) from being uploaded as commands.
-
-`commands/store.lock` is an advisory `flock` (`model/store_lock*.go`): every append holds it shared, a compaction holds it exclusively from reading the files to replacing them. Readers don't take it; a compaction replaces each file with a rename, so they see the old file or the new one. Nothing waits for the lock longer than `commandStoreLockWait` (200 ms): an append then goes ahead unlocked, a compaction returns `ErrCommandStoreBusy` and changes nothing. Where there is no lock (Windows, Solaris, a filesystem without `flock`) and for appends by binaries from before it, a compaction still re-reads each file right before replacing it and keeps what was appended since its first read, which leaves only the moment between that read and the rename. A file that no longer starts with what was first read was rewritten by such a process: the compaction stops with `ErrCommandStoreChanged` (gc ignores it like `ErrCommandStoreBusy`, the daemon logs it), and the next one does the work. Append to these files through the store or `DoSavePre`/`DoUpdate`, and rewrite them only through `compact`, never directly.
+### Git Repository Resolution & Agent Hooks
+- **Git repos** (`model/git_repository.go`): `GitRepositoryResolver` resolves `origin` → `upstream` → first remote via `git` (`LC_ALL=C`, 2s budget, deduped goroutines to survive hung mounts) and canonicalizes to `https://<host>/<path>` (`vcs.repository.url.full`). `aiCodeOtel.sendRepository: false` disables resolution, strips the attribute, and skips migration.
+- **Agent hooks** (`agenthook/`, `commands/agent_hooks_install.go`, `commands/hook_ingest.go`):
+  - Installs self-contained POSIX sh hooks into repo (`.cursor/hooks.json`, `.agents/hooks.json`) or `--global` (`~/.cursor/hooks.json`, `~/.gemini/config/hooks.json` group `shelltime-global`). Refuses Windows, home directory as project root, and non-strict JSON / BOM / comments. Never register `PreToolUse`.
+  - `hook-ingest` **must** write `agenthook.PassThrough` to stdout exactly once (even on panic) and exit 0.
+  - Project hooks yield to active global hooks locally (`YieldToUserHooks`), except in cloud sessions.
+  - Antigravity remote agents (`JULES_SESSION_ID`) invoke `hook-ingest --agent agy --event ShellCommand` and persist a per-VM session UUID in `~/.shelltime/agy-remote-session`.
 
 ### Vault
-`shelltime vault ls|set|get|logs|run|export|rm|history|restore|deleted` (`commands/vault.go`, `commands/vault_logs.go`, `commands/vault_run.go`, `commands/vault_versions.go`, `model/api_vault.go`) reads, saves and deletes the user's secrets through the server's `/api/v1/vault` (server `docs/vault-api-spec.md`). Names are sent as the server keeps them (`vaultName`: trimmed, ASCII upper-cased by `model.NormalizeVaultName`, so `api_key` is `API_KEY`), and refused with a suggestion when they still aren't one. An item is a text value or a file of at most 256 KiB (`set --file PATH [--content-type]`). A file's contents travel as a JSON string (`content`) with its `encoding`, always sent: a text file (`model.IsVaultText`: UTF-8 without control characters but tabs and line breaks, the server's rule) as `text`, any other file as its bytes in `base64`, and a `.p12` or `.pfx` (`model.VaultFileIsBinary`) always as base64 and only when it starts with `0x30` (PKCS#12 is DER). The encoding is sent even for text, since the server would otherwise read a new text version of a binary item as base64. `get -o PATH` saves a binary file's decoded bytes (`VaultItemWithValue.Bytes`), and the value or any other file as it is, with mode 0600 (`--force` writes a temporary file next to it and renames it over the old one, so the old file's mode never carries over and a failed write leaves it whole), a folder keeping the file's name, never replacing a file without `--force`, and refusing a folder that isn't there and `--format` before the item is read; `get --full` prints a file's contents (a binary file's base64), piped as they are. `logs [NAME]` reads the access log (`/api/v1/vault-access`): the server records every read and change of an item. `run` and `export` read many values in one request (`POST /api/v1/vault-values`, `model.RevealVaultValues`, each recorded as a reveal) picked by names, tags, a name prefix or `--all` (`vaultSelection` refuses no pick at all), and fail without writing or running anything for a name no item has, a value the server couldn't open or a pick that found nothing. `run` takes the command from the first argument on (urfave/cli stops there, so its flags are the command's own; it doesn't use `vaultArgs`), looks it up before reading values, sets each item as an environment variable of its name in place of the shell's (`vaultRunEnv` drops the shell's entry, so the name is there once; a file as its contents, a binary one as its base64; with `--file-paths` a temporary copy in its own folder under a private `MkdirTemp`, removed when the command ends, and the variable is its path), passes on SIGTERM, SIGHUP and, when stdin isn't a terminal (a terminal sends them to the command itself), SIGINT and SIGQUIT, and returns `VaultRunExitError` with the command's exit code (128 + the signal for one killed), which main exits with. `export` writes dotenv (`vaultDotenvValue`: bare when safe, single quotes without a line break or `'`, else double quotes with `\n`, `\r`, `\"`, `\\`), shell (`vaultShellQuote`, exact) or a JSON object, to stdout (also `-o -`) or `-o` (0600, never over a file without `--force`, checked before anything is read). `podman-sync` (`commands/vault_podman.go`) lists the picked items (no value read) and registers each as a podman secret of the `shell` driver, labelled `io.shelltime.vault=NAME` and `io.shelltime.vault.type=env|mount`, whose lookup is `exec '<shelltime>' vault podman-lookup [--bytes] -- 'NAME'` (hidden; prints the value exactly, a mount's binary file as bytes), and prints the `--secret` flags alone on stdout. Podman hands the driver its random secret ID (`SECRET_ID`), not the name, so each lookup names its item; each `--driver-opts` value holds a single `=` (podman reads one with more as CSV); `--replace` only when the secret is there (podman 4 refuses it for a new one), and never over a secret without the label unless `--force`, checked for every item before any secret is created (a type change only warns). A remote podman (`podman info` `ServiceIsRemote`, podman machine) can't run shelltime: it is refused unless `--store-values`, which pipes the values into plain podman secrets. `vaultPodman` and `vaultSelf` are swapped in tests, which never run the machine's podman. `rm` asks in a terminal and needs `--yes` when stdin isn't one; the server keeps what a change, restore or delete replaced as a version (10 per item, 90 days): `history NAME` lists them (`GET /vault/:name/versions`, not recorded), `restore NAME [VERSION]` makes one current again (the newest without a number; it brings back a deleted item), and `deleted` lists deleted items (`GET /api/v1/vault-deleted`). Every vault request carries `X-ShellTime-Client: cli/<version>` and `X-ShellTime-Caller` (`model/vault_caller.go`, `VaultRequestHeaders`): base64url JSON of the machine (host name, OS and version, kernel, architecture, container), the OS user, the AI coding agent the CLI runs under and its session (`detectVaultAgent`: the agents' environment variables first, `CLAUDECODE`/`CLAUDE_CODE_SESSION_ID`, `CODEX_*`, `CURSOR_AGENT`, `GEMINI_CLI`, `JULES_SESSION_ID`, then the process chain, then `AI_AGENT`), the processes above it (outermost first: `/proc` on Linux, one `ps` on macOS and the BSDs, 300 ms), the folder and its repository (git, 800 ms), the CI service and run (`detectVaultCI`), the terminal, shell, multiplexer and SSH. Keep it to what the environment, `/proc`, one `ps` and git tell quickly; `EncodeVaultCaller` keeps it under the server's 8 KiB, dropping `vaultCallerDropOrder` first, then the longest other keys, the machine, user and agent last. Every command sets `StopOnNthArg: flagsEndAtFirstArg` (`commands/cli_parse.go`), so urfave/cli stops parsing flags at the first argument as v2 did (v3 would otherwise read flags anywhere, the command `vault run` runs included), and `vaultArgs` parses the ones left among the arguments (`get NAME --full`), and a `--tags` or `--actions` value ending in a comma takes the very next argument too (`--tags a, b`), never one after another flag; `vaultRawArgs` reads the arguments as typed from the parent context, since only their order tells. `set` takes the value from `--value`, from stdin when it is piped or `--value -`, else prompts for it hidden, refusing one over 32 KiB (`model.VaultValueMaxBytes`) instead of cutting it; with `--description`/`--tags` and no `--value` it updates only those and never reads stdin (a stdin nobody closes would hang it), `--value -` reads a value too. `get` prints the value alone when stdout isn't a terminal, the masked one unless `--full`, which it says on stderr. A failed vault command prints why and returns `ErrVaultFailed`, which main turns into exit code 1; so does a failed write of what a script reads (`vaultWrite`: a value, a file, JSON). The `--value` of a vault command line is hidden (`'***'`) wherever ShellTime records a command (`model/vault_redact.go`): `track` runs `model.RedactVaultValue` before storing a line and the sync again before uploading one, hook-ingest runs `RedactAgentHookVaultValues` before the daemon or the pending file sees an agent's event (and `ApplyAgentHookPrivacy` again), and the daemon runs `RedactAICodeOtelVaultValues` on what it uploads from the agents' OTEL and `SendAICodeBackfill` `RedactAICodeBackfillVaultValues`; an agent's own telemetry still reaches the local daemon as the agent sent it. The redaction reads shell syntax (quotes, escapes, `$(…)`, backticks, `bash -c '…'`, any number of dashes, `=` or a space) and JSON (strings and argument lists), hides the rest of the line when the value may be what left quoting open (it was typed quoted or the quote opens in its own word, and no separator or flag comes in between; an apostrophe after an unquoted value is taken for prose), hides JSON nested deeper than it follows whole where it mentions a value, and hides every `--value` of any program, since a vault command can be named without the word `vault` (an alias `vt='shelltime vault'`, a function, a variable). Keep it cheap: it only reads text that holds `-value`, and `track` runs it on every line.
+- **Files**: `commands/vault*.go`, `model/api_vault.go`, `model/vault_caller.go`, `model/vault_redact.go`.
+- **Items**: Names normalized via `model.NormalizeVaultName` (ASCII uppercase). Values ≤32 KiB; files ≤256 KiB. Always send `encoding` (`text` or `base64`; `.p12`/`.pfx` forced `base64` with DER `0x30` check).
+- **File writes** (`get -o`, `export -o`): Validate target paths/flags before fetching secrets; write mode `0600` using atomic temp-file rename on `--force`.
+- **Caller header** (`X-ShellTime-Caller`): Fast local metadata (env, `/proc` or single `ps` ≤300ms, git ≤800ms), capped under 8 KiB via `vaultCallerDropOrder`.
+- **Redaction invariant**: `model.RedactVaultValue` (and agent/OTEL/backfill wrappers) redacts `--value` across shell syntax and JSON on every recording path (`track`, `sync`, `hook-ingest`, daemon OTEL, backfill). Keep it cheap — it runs on every tracked command and short-circuits when `-value` is absent.
 
-### Configuration
-- Main config: `$HOME/.shelltime/config.yaml` (YAML preferred; `config.yml` and `config.toml` are also accepted)
-- Local overrides: `$HOME/.shelltime/config.local.yaml` (merged over the base, gitignored)
-- `shelltime config enable|disable <setting> [names]` (`commands/config_set.go`, e.g. `ai.agent view,edit`) changes the boolean settings in `configSwitches` through `model.WriteConfigBools` (`model/config_edit.go`): into the local file when it has the setting's top-level section, else the base file. It patches only the lines the setting needs (YAML through yaml.v3 node positions, TOML through go-toml's `unstable` parser) and keeps an edit only if the file then decodes to the old content plus that one value; a YAML shape the patch can't take is encoded again (comments kept, blank lines lost), a TOML one is refused with a message to edit it by hand. It writes through a symlink and keeps the file's mode
-- `shelltime q` shows its auto-run tip on every 5th call that has one (`takeQueryTipTurn`, count in `~/.shelltime/query-tip.count`; `queryTipCountPath`, which `commands/main_test.go` points at a temp dir); `ai.showTips: false` turns it off
-- Daemon socket: `/tmp/shelltime.sock` (configurable via `socketPath`)
-- AICodeOtel gRPC port: configurable via `aiCodeOtel.grpcPort` (default: 54027)
-- Outbound proxy: `proxy.url` / `proxy.noProxy` (http, https, socks5, socks5h). Applied once at startup via `model.ConfigureProxy`; every outbound HTTP client must use `model.NewHTTPClient` or `model.HTTPTransport()` so the proxy applies
-- Token `proxy-injected` (`model.ProxyInjectedToken`): a Claude Code cloud environment keeps the real token as a network secret, and its agent proxy adds `Authorization: CLI <token>` to requests for `api.shelltime.xyz`. Requests to the API then carry no `Authorization` header of their own (`setCLIAuthorization`); set it through that helper, never by hand. `cloud.bash` in the installation repo writes it
-- AI cloud only (`aiCloudOnly`, `model.IsAICloudOnly`): collect only AI coding agent telemetry and nothing about the machine, so it never becomes a host. Unset, it is on where `CLAUDE_CODE_REMOTE=true` (a Claude Code cloud VM), or `SHELLTIME_CLOUD=true` (any other agent's cloud VM, set in its environment; `agenthook.CloudEnvSignal`; `SHELLTIME_CLOUD=false` turns it off); an explicit value wins. The OS user `antigravity` only marks Antigravity events as cloud, never the machine. The daemon's socket drops `track_pre`/`track_post`/`track_run`/`sync` and heartbeats, and `cmd/daemon/main.go` skips the bolt store, sync circuit breaker and heartbeat resync; OTEL, `cc pr` and session-project pass through. In the CLI, `track` without a daemon stores nothing, and `sync`, `alias import`, `dotfiles push` and `hooks install` print why and return nil (`skippedInAICloudOnly`). `doctor` reports it under Configuration and skips Shell Hooks
+## Release & CI
 
-## Commit Rules
+- **Release pipeline**: Release-Please (patch bumps) + GoReleaser v2.20+ (`.goreleaser.yaml`, `.github/workflows/release.yaml`), with Quill macOS signing/notarization, Syft SBOMs, and `actions/attest` provenance.
+- **Reproducibility**: Keep new builds/archives on shared YAML anchors (`*build`, `*entry_info`, `*file_info`); `main.date` is the commit date, not build time.
+- **Clean build order**: `release.yaml` runs `mockery` for tests, then `git clean -fdX` before GoReleaser so generated mocks are never compiled into release binaries. Preserve this ordering for any generated files.
+- **Release Check**: `perf/release.sh` + `perf/cmd/releasereport` diff base vs. head snapshot releases on release-config PRs. Add new release feature detectors in `perf/cmd/releasereport/features.go`.
 
-Follow Conventional Commits with scope: `fix(daemon): ...`, `feat(cli): ...`, `refactor(model): ...`
+## Conventions
 
-## Key Dependencies
-
-- **CLI Framework**: `urfave/cli/v3` (flags end at the first argument on every command, `flagsEndAtFirstArg`; a new command sets it too)
-- **Message Queue**: `ThreeDotsLabs/watermill` (in-process pub/sub for daemon)
-- **Telemetry**: `uptrace-go` for OTEL
-- **Config**: `pelletier/go-toml/v2`
-- **gRPC**: OTEL collector protos for AICodeOtel server
-
-## Release
-
-Releases use Release-Please (always-bump-patch) + Goreleaser. macOS builds include code signing/notarization via Quill when credentials are present. CI config in `.github/workflows/`.
-
-- `.goreleaser.yaml` needs GoReleaser v2.20+ (`release.yaml` pins `~> v2.20`): release preflight (`fail_on_error`), the cask's `install_steps` hook and `zap` stanza, and the notarize `timeout`. Builds and archives are reproducible (`-trimpath`, `mod_timestamp` and `main.date` from the commit, archive entries owned by root at the commit time), so a commit rebuilt anywhere gives the same bytes; keep new builds and archive files on the shared anchors (`*build`, `*entry_info`, `*file_info`). Every archive gets a Syft SBOM, and `release.yaml` attests the provenance of everything in `checksums.txt` (`actions/attest`; `gh attestation verify <file> --repo shelltime/cli`).
-- `main.date` is the commit date, not the build time.
-- `release.yaml` runs `mockery` for its tests, which writes `model/mock_*.go` (gitignored, compiled into the binaries if left there), then `git clean -fdX` before GoReleaser, so the release builds the tag as committed. Keep that order for anything a release step generates into the tree.
-- The Release Check workflow (`perf/release.sh`, `perf/cmd/releasereport`; see `perf/README.md`) builds snapshot releases of the base and the head of a PR that touches the release configuration, and writes a self-contained HTML report (features, build time per pipe, assets, reproducibility, startup, cask and config diffs). It publishes the report to the PR's Artifacts tab (`perf/pr-artifact.sh`, GitHub's pull request artifacts, a feature preview) and as an unzipped workflow artifact, and links it from a PR comment. A new release feature gets a detector in `perf/cmd/releasereport/features.go`.
-
-## Important Notes
-
-- Daemon is optional but recommended (<8ms latency vs ~100ms+ direct)
-- Encryption requires daemon mode and a token with encryption capability
-- Shell hooks are platform-specific (bash, zsh, fish) - test on target shells
-- CC statusline quota display needs Claude Code's OAuth token: from the Keychain on macOS, from `~/.claude/.credentials.json` on Linux; other platforms omit it
-- AICodeOtel feature enables AI coding CLI metrics/logs/traces passthrough via gRPC (port 54027) - supports Claude Code, Codex, and other OTEL-compatible CLIs
+- **Commits**: Conventional Commits with scope (`fix(daemon): ...`, `feat(commands): ...`, `refactor(model): ...`, `docs(readme): ...`).
+- **Docs**: Update `README.md` and `docs/` in the same commit when commands, config, or integrations change.
+- **Encryption**: Requires daemon mode and a token with encryption capability; fails closed on key/crypto errors.
