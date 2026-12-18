@@ -56,7 +56,9 @@ When command behavior, the setup flow, config formats, or integrations change, u
 
 - `README.md`: concise user-facing overview, install/setup flow, current command surface, and links
 - `docs/CONFIG.md`: detailed config semantics, file locations, defaults, and OTEL settings
+- `docs/AI_AGENTS.md`: Claude Code, Codex, Cursor, and Antigravity integration, cloud agent, and backfill details
 - `docs/CC_STATUSLINE.md`: Claude Code statusline behavior, formatting, and platform notes
+- `docs/VAULT.md`: Vault workflows, Podman secrets, audit logs, and direct HTTP API usage
 - `AGENTS.md`: contributor and agent workflow guidance for this repo
 
 Do not leave `README.md` advertising commands that no longer exist, and do not document new commands only in code.
