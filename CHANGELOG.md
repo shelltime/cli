@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.104](https://github.com/shelltime/cli/compare/v0.1.103...v0.1.104) (2026-12-18)
+
+
+### Documentation
+
+* clean and streamline README and CLAUDE.md ([#390](https://github.com/shelltime/cli/issues/390)) ([081c942](https://github.com/shelltime/cli/commit/081c942f8fb77e4e1edd91e75767a558f40ae13c))
+
 ## [0.1.103](https://github.com/shelltime/cli/compare/v0.1.102...v0.1.103) (2026-12-17)
 
 
