@@ -321,11 +321,11 @@ func TestAgentDetection(t *testing.T) {
 		}
 	}
 
-	assert.False(t, cursorDetected(notFound))
+	assert.False(t, cursorHooksDetected(notFound))
 	assert.False(t, antigravityDetected(notFound))
 
-	assert.True(t, cursorDetected(found("cursor")))
-	assert.True(t, cursorDetected(found("cursor-agent")))
+	assert.True(t, cursorHooksDetected(found("cursor")))
+	assert.True(t, cursorHooksDetected(found("cursor-agent")))
 	assert.True(t, antigravityDetected(found("agy")))
 	assert.False(t, antigravityDetected(found("cursor")))
 
@@ -335,7 +335,7 @@ func TestAgentDetection(t *testing.T) {
 	assert.True(t, antigravityDetected(notFound))
 
 	require.NoError(t, os.MkdirAll(filepath.Join(home, ".cursor"), 0755))
-	assert.True(t, cursorDetected(notFound))
+	assert.True(t, cursorHooksDetected(notFound))
 }
 
 func TestPrintProjectAgentHooksHint(t *testing.T) {

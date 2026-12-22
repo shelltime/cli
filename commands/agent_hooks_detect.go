@@ -19,11 +19,6 @@ func cursorHooksDetected(lookPath func(string) (string, error)) bool {
 	return homeDirExists(".cursor") || onPath(lookPath, "cursor", "cursor-agent", "grok-build")
 }
 
-// cursorDetected reports whether Grok Build (Agents Window or Terminal UI) looks installed.
-func cursorDetected(lookPath func(string) (string, error)) bool {
-	return cursorHooksDetected(lookPath) || grokTUIDetected(lookPath)
-}
-
 func grokHomeDirExists() bool {
 	home := model.ResolveGrokHome()
 	if home == "" {

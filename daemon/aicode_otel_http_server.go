@@ -151,6 +151,12 @@ func decodeOTLPRequest(w http.ResponseWriter, r *http.Request, msg proto.Message
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return otlpFormatProtobuf, false
 	}
+	// A browser names the page a POST comes from; an exporter doesn't. Without this any web page
+	// could write usage into the account.
+	if r.Header.Get("Origin") != "" {
+		http.Error(w, "requests from web pages are not allowed", http.StatusForbidden)
+		return otlpFormatProtobuf, false
+	}
 
 	format, err := parseOTLPContentType(r.Header.Get("Content-Type"))
 	if err != nil {
