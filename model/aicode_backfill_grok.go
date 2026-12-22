@@ -69,6 +69,10 @@ type grokSessionInfo struct {
 	Cwd string `json:"cwd"`
 }
 
+func (s *grokSessionSummary) cwd() string {
+	return firstNonEmptyGrok(s.Info.Cwd, s.Cwd, s.WorkspaceRoot, s.WorkspaceSnake)
+}
+
 // grokUsageFile is usage.json (SessionUsageFile): session totals plus per-turn deltas.
 type grokUsageFile struct {
 	SessionID string          `json:"sessionId"`
@@ -199,10 +203,7 @@ func ParseGrokSessions(roots []string, opts BackfillOptions) (*BackfillParseResu
 	seenSessions := make(map[string]*BackfillSession)
 
 	for _, root := range roots {
-		groupEntries, err := os.ReadDir(root)
-		if err != nil {
-			continue
-		}
+		groupEntries, _ := os.ReadDir(root)
 		for _, groupEntry := range groupEntries {
 			if !groupEntry.IsDir() {
 				continue
@@ -242,6 +243,7 @@ func ParseGrokSessions(roots []string, opts BackfillOptions) (*BackfillParseResu
 				}
 			}
 		}
+		parseGrokUnifiedSessions(root, seenSessions, machine, opts, result)
 	}
 
 	sessions := make([]*BackfillSession, 0, len(seenSessions))
@@ -257,6 +259,53 @@ func ParseGrokSessions(roots []string, opts BackfillOptions) (*BackfillParseResu
 	})
 	result.Sessions = sessions
 	return result, nil
+}
+
+// GrokSessionCwd returns the working directory of the session under roots, or "" when no root
+// holds it: <root>/<url-encoded cwd>/<session id>/, a session directly under root whose
+// summary.json names its folder, or a 2.x session next to root.
+func GrokSessionCwd(roots []string, sessionID string) string {
+	if sessionID == "" || sessionID == "." || sessionID == ".." || strings.ContainsAny(sessionID, `/\`) {
+		return ""
+	}
+	for _, root := range roots {
+		if meta, ok := readGrokUnifiedMeta(filepath.Join(grokUnifiedSessionsDir(root), sessionID)); ok && meta.cwd() != "" {
+			return meta.cwd()
+		}
+		if raw, err := os.ReadFile(filepath.Join(root, sessionID, "summary.json")); err == nil {
+			var summary grokSessionSummary
+			if json.Unmarshal(raw, &summary) == nil && summary.cwd() != "" {
+				return summary.cwd()
+			}
+		}
+		groups, _ := os.ReadDir(root)
+		for _, group := range groups {
+			groupDir := filepath.Join(root, group.Name())
+			if info, err := os.Stat(filepath.Join(groupDir, sessionID)); err != nil || !info.IsDir() {
+				continue
+			}
+			if cwd := readGrokGroupCwd(groupDir, group.Name()); cwd != "" {
+				return cwd
+			}
+		}
+	}
+	return ""
+}
+
+// UncachedInputTokens takes the cache reads and writes out of an input count that includes them.
+// Grok Build counts that way (its totalTokens is input + output), while the server reads the
+// cursor client type's input as uncached and adds and prices the cache tokens on top.
+func UncachedInputTokens(input, cacheRead, cacheCreation *int) *int {
+	if input == nil {
+		return nil
+	}
+	uncached := *input
+	for _, cached := range []*int{cacheRead, cacheCreation} {
+		if cached != nil {
+			uncached -= *cached
+		}
+	}
+	return new(max(uncached, 0))
 }
 
 func hasGrokSessionFiles(dir string) bool {
@@ -298,7 +347,7 @@ func parseGrokSessionDir(dir, dirName, groupCwd string, machine backfillMachine,
 	}
 
 	sessionID := firstNonEmptyGrok(summary.Info.ID, summary.ID, summary.SessionID, summary.SessionIDSnake, dirName)
-	cwd := firstNonEmptyGrok(summary.Info.Cwd, summary.Cwd, summary.WorkspaceRoot, summary.WorkspaceSnake, groupCwd)
+	cwd := firstNonEmptyGrok(summary.cwd(), groupCwd)
 	defaultModel := firstNonEmptyGrok(grokModelString(summary.CurrentModelID), grokModelString(summary.CurrentModelCam), summary.Model)
 	defaultTime := firstGrokTime(summary.UpdatedAt, summary.UpdatedAtSnake, summary.CreatedAt, summary.CreatedAtSnake)
 	if defaultTime.IsZero() {
@@ -418,7 +467,7 @@ func grokUsageEvent(sessionID, cwd, model, suffix string, ts time.Time, usage *g
 	machine.apply(&ev)
 	ev.Pwd = cwd
 	ev.Model = model
-	ev.InputTokens = usage.input()
+	ev.InputTokens = UncachedInputTokens(usage.input(), usage.cacheRead(), usage.cacheCreation())
 	ev.OutputTokens = usage.output()
 	ev.ReasoningTokens = usage.reasoning()
 	ev.CacheReadTokens = usage.cacheRead()
