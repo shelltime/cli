@@ -3,6 +3,7 @@ package commands
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 
@@ -106,4 +107,17 @@ func TestGrokUninstallRemovesOtelThatIsTurnedOff(t *testing.T) {
 
 	require.NoError(t, os.WriteFile(path, []byte("[[[bad"), 0644))
 	require.Error(t, uninstall())
+}
+
+func TestGrokIsNotDetectedInTheCurrentFolderWithoutAHome(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(dir, ".grok"), 0o755))
+	t.Chdir(dir)
+	t.Setenv("GROK_HOME", "")
+	t.Setenv("HOME", "")
+	notOnPath := func(string) (string, error) { return "", exec.ErrNotFound }
+
+	assert.False(t, grokTUIDetected(notOnPath))
+	t.Setenv("HOME", dir)
+	assert.True(t, grokTUIDetected(notOnPath))
 }

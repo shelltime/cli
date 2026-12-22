@@ -25,7 +25,11 @@ func cursorDetected(lookPath func(string) (string, error)) bool {
 }
 
 func grokHomeDirExists() bool {
-	info, err := os.Stat(model.ResolveGrokHome())
+	home := model.ResolveGrokHome()
+	if home == "" {
+		return false
+	}
+	info, err := os.Stat(home)
 	return err == nil && info.IsDir()
 }
 

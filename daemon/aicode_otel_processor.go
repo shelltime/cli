@@ -861,7 +861,7 @@ func (f *eventFallbacks) apply(event *model.AICodeOtelEvent, res *model.AICodeOt
 		event.ToolInput = input
 	}
 	// The server reads the command here to find the pull requests a session opened
-	if _, ok := event.ToolParameters["full_command"]; f.fullCommand != "" && !ok {
+	if command, _ := event.ToolParameters["full_command"].(string); command == "" && f.fullCommand != "" {
 		event.ToolParameters = setAttribute(event.ToolParameters, "full_command", f.fullCommand)
 	}
 	event.Entrypoint = firstNonEmpty(f.appEntrypoint, res.Entrypoint, f.originator, res.ServiceName)

@@ -185,3 +185,24 @@ func TestGrokUsageHelpersAndTimeParsing(t *testing.T) {
 	t.Setenv("HOME", home)
 	assert.Equal(t, []string{filepath.Join(home, ".grok", "sessions")}, GrokSessionRoots())
 }
+
+func TestGrokWithoutAHomeFolderLeavesTheCurrentFolderAlone(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("GROK_HOME", "")
+	t.Setenv("HOME", "")
+
+	assert.Empty(t, ResolveGrokHome())
+	assert.Empty(t, GrokSessionRoots())
+
+	svc := NewGrokOtelConfigService()
+	ok, err := svc.Check()
+	require.NoError(t, err)
+	assert.False(t, ok)
+	require.NoError(t, svc.Uninstall())
+	require.ErrorContains(t, svc.Install(), "no home folder")
+
+	entries, err := os.ReadDir(dir)
+	require.NoError(t, err)
+	assert.Empty(t, entries)
+}

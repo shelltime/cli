@@ -2,6 +2,7 @@ package model
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -53,18 +54,26 @@ type grokOtelConfigService struct {
 	configPath string
 }
 
-// ResolveGrokHome returns $GROK_HOME when set, otherwise ~/.grok.
+// ResolveGrokHome returns $GROK_HOME when set, otherwise ~/.grok, and "" when there is no home
+// folder to look in, so nothing is read from or written to the folder a command runs in.
 func ResolveGrokHome() string {
 	if custom := strings.TrimSpace(os.Getenv("GROK_HOME")); custom != "" {
 		return custom
 	}
-	homeDir, _ := os.UserHomeDir()
+	homeDir, err := os.UserHomeDir()
+	if err != nil || homeDir == "" {
+		return ""
+	}
 	return filepath.Join(homeDir, grokConfigDir)
 }
 
 // NewGrokOtelConfigService creates a new Grok Build TUI OTEL config service using $GROK_HOME or ~/.grok.
 func NewGrokOtelConfigService() GrokOtelConfigService {
-	return NewGrokOtelConfigServiceAt(filepath.Join(ResolveGrokHome(), grokConfigFile))
+	home := ResolveGrokHome()
+	if home == "" {
+		return NewGrokOtelConfigServiceAt("")
+	}
+	return NewGrokOtelConfigServiceAt(filepath.Join(home, grokConfigFile))
 }
 
 // NewGrokOtelConfigServiceAt creates a Grok Build TUI OTEL config service targeting a specific config.toml path.
@@ -98,6 +107,9 @@ func (s *grokOtelConfigService) readConfig() (map[string]any, error) {
 // editTelemetry sets and removes keys of [telemetry] and saves the file, changing only the lines
 // those keys are on. A table left empty goes.
 func (s *grokOtelConfigService) editTelemetry(set []tomlTableKey, remove []string) error {
+	if s.configPath == "" {
+		return errors.New("no home folder: set HOME or GROK_HOME")
+	}
 	target := s.configPath
 	// Follow a leaf symlink (e.g. dotfiles repo) just as Grok Build itself does.
 	if resolved, err := filepath.EvalSymlinks(target); err == nil {

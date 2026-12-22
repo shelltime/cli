@@ -793,6 +793,7 @@ func TestProcessLogsAndMetrics_GrokBuildAttributes(t *testing.T) {
 						kv("model", strVal("grok-4.7")),
 						kv("duration_secs", dblVal(1.25)),
 						kv("full_command", strVal("go test ./...")),
+						kv("tool_parameters", strVal(`{"full_command":""}`)),
 						kv("error_category", strVal("rate_limit")),
 						kv("client.version", strVal("1.2.3")),
 						kv("input_tokens", intVal(10)),

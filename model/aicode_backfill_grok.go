@@ -18,9 +18,13 @@ import (
 const grokCostUsdTicksPerDollar = 1e10
 
 // GrokSessionRoots returns the directories holding local Grok Build TUI sessions:
-// <GROK_HOME>/sessions (or ~/.grok/sessions when GROK_HOME is unset).
+// <GROK_HOME>/sessions (or ~/.grok/sessions when GROK_HOME is unset), none without a home folder.
 func GrokSessionRoots() []string {
-	return []string{filepath.Join(ResolveGrokHome(), "sessions")}
+	home := ResolveGrokHome()
+	if home == "" {
+		return nil
+	}
+	return []string{filepath.Join(home, "sessions")}
 }
 
 // grokSessionSummary is summary.json. Official files store the id and cwd under
