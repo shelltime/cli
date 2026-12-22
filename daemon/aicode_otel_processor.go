@@ -736,6 +736,9 @@ func (p *AICodeOtelProcessor) detectProject(resource *resourcev1.Resource, sourc
 		if project := firstNonEmpty(os.Getenv("GROK_PROJECT"), os.Getenv("GROK_WORKSPACE_ROOT")); project != "" {
 			return project
 		}
+		// Grok Build's audited resource has no cwd, and OTEL_RESOURCE_ATTRIBUTES is ignored.
+		// The daemon's PWD is not the session folder.
+		return "unknown"
 	}
 
 	if pwd := os.Getenv("PWD"); pwd != "" {

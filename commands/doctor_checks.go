@@ -1076,6 +1076,14 @@ func doctorCheckGrokOtel(env *doctorEnv) []doctorResult {
 		result.Fix = fixHint
 		result.AutoFix = fix
 	default:
+		enabled, checkErr := svc.Check()
+		if checkErr != nil || !enabled {
+			result.Status = doctorFail
+			result.Message = "Grok Build points at shelltime, but telemetry.otel_enabled is off, so `grok` CLI sessions aren't reported."
+			result.Fix = fixHint
+			result.AutoFix = fix
+			break
+		}
 		env.grokOtel = true
 		result.Status = doctorOK
 		result.Message = "Grok Build Terminal UI reports usage to shelltime."

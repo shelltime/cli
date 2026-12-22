@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"compress/gzip"
 	"encoding/json"
+	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -181,4 +183,77 @@ func TestAICodeOtelHTTPServer_GrokBuildProtobufAndGzipJSON(t *testing.T) {
 	assert.Equal(t, model.AICodeMetricTokenUsage, m.MetricType)
 	assert.Equal(t, model.AICodeTokenTypeCacheRead, m.TokenType)
 	assert.Equal(t, float64(300), m.Value)
+}
+
+func TestAICodeOtelHTTPServer_RejectsBadRequestsAndServesTraces(t *testing.T) {
+	processor := NewAICodeOtelProcessor(model.ShellTimeConfig{Token: "test-token", APIEndpoint: "http://127.0.0.1:1"})
+	srv := NewAICodeOtelHTTPServer(0, processor)
+	assert.Empty(t, srv.Addr())
+	require.NoError(t, srv.Start())
+	defer srv.Stop()
+	require.NotEmpty(t, srv.Addr())
+
+	client := &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
+	baseURL := "http://" + srv.Addr()
+
+	badGzip, err := http.NewRequest(http.MethodPost, baseURL+"/v1/logs", bytes.NewReader([]byte("not-gzip")))
+	require.NoError(t, err)
+	badGzip.Header.Set("Content-Type", "application/x-protobuf")
+	badGzip.Header.Set("Content-Encoding", "gzip")
+	resp, err := client.Do(badGzip)
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
+	_, _ = io.Copy(io.Discard, resp.Body)
+	_ = resp.Body.Close()
+
+	badEnc, err := http.NewRequest(http.MethodPost, baseURL+"/v1/metrics", bytes.NewReader([]byte("{}")))
+	require.NoError(t, err)
+	badEnc.Header.Set("Content-Type", "application/json")
+	badEnc.Header.Set("Content-Encoding", "br")
+	resp, err = client.Do(badEnc)
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusUnsupportedMediaType, resp.StatusCode)
+	_, _ = io.Copy(io.Discard, resp.Body)
+	_ = resp.Body.Close()
+
+	badJSON, err := client.Post(baseURL+"/v1/logs", "application/json", bytes.NewReader([]byte("{")))
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusBadRequest, badJSON.StatusCode)
+	_, _ = io.Copy(io.Discard, badJSON.Body)
+	_ = badJSON.Body.Close()
+
+	badProto, err := client.Post(baseURL+"/v1/metrics", "application/x-protobuf", bytes.NewReader([]byte("nope")))
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusBadRequest, badProto.StatusCode)
+	_, _ = io.Copy(io.Discard, badProto.Body)
+	_ = badProto.Body.Close()
+
+	getResp, err := client.Get(baseURL + "/v1/logs")
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusMethodNotAllowed, getResp.StatusCode)
+	_, _ = io.Copy(io.Discard, getResp.Body)
+	_ = getResp.Body.Close()
+
+	badType, err := client.Post(baseURL+"/v1/logs", "text/plain", bytes.NewReader([]byte("nope")))
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusUnsupportedMediaType, badType.StatusCode)
+	_, _ = io.Copy(io.Discard, badType.Body)
+	_ = badType.Body.Close()
+
+	traceResp, err := client.Post(baseURL+"/v1/traces", "application/json", bytes.NewReader([]byte(`{}`)))
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusOK, traceResp.StatusCode)
+	_, _ = io.Copy(io.Discard, traceResp.Body)
+	_ = traceResp.Body.Close()
+
+	busy := NewAICodeOtelHTTPServer(0, processor)
+	require.NoError(t, busy.Start())
+	defer busy.Stop()
+	_, port, err := net.SplitHostPort(busy.Addr())
+	require.NoError(t, err)
+	var n int
+	_, err = fmt.Sscanf(port, "%d", &n)
+	require.NoError(t, err)
+	conflict := NewAICodeOtelHTTPServer(n, processor)
+	require.Error(t, conflict.Start())
 }

@@ -665,6 +665,90 @@ func TestDoctorCheckCodex(t *testing.T) {
 	assert.Equal(t, doctorInfo, findDoctorResult(t, doctorCheckCodex(env), "codex.auth").Status, "no auth.json")
 }
 
+func TestDoctorCheckGrokOtel(t *testing.T) {
+	home, _ := setupDoctorTest(t)
+	grokHome := filepath.Join(home, ".grok")
+	require.NoError(t, os.MkdirAll(grokHome, 0755))
+	t.Setenv("GROK_HOME", grokHome)
+	env := newTestDoctorEnv(doctorTestConfig(t))
+	cfgPath := filepath.Join(grokHome, "config.toml")
+
+	missing := findDoctorResult(t, doctorCheckGrokOtel(env), "grok.otel")
+	assert.Equal(t, doctorFail, missing.Status)
+	assert.Contains(t, missing.Message, "isn't set up")
+	require.NotNil(t, missing.AutoFix)
+
+	require.NoError(t, os.WriteFile(cfgPath, []byte("[[[not toml"), 0644))
+	bad := findDoctorResult(t, doctorCheckGrokOtel(env), "grok.otel")
+	assert.Equal(t, doctorFail, bad.Status)
+	assert.Contains(t, bad.Message, "can't be read")
+
+	require.NoError(t, os.WriteFile(cfgPath, []byte("[telemetry]\notel_enabled = true\notel_endpoint = \"http://collector.example:4318\"\notel_protocol = \"http/protobuf\"\n"), 0644))
+	wrong := findDoctorResult(t, doctorCheckGrokOtel(env), "grok.otel")
+	assert.Equal(t, doctorFail, wrong.Status)
+	assert.Contains(t, wrong.Message, "instead of shelltime")
+
+	require.NoError(t, os.WriteFile(cfgPath, []byte("[telemetry]\notel_enabled = true\notel_endpoint = \""+model.AICodeOtelHTTPEndpoint+"\"\notel_protocol = \"grpc\"\n"), 0644))
+	proto := findDoctorResult(t, doctorCheckGrokOtel(env), "grok.otel")
+	assert.Equal(t, doctorFail, proto.Status)
+	assert.Contains(t, proto.Message, "http/protobuf")
+
+	require.NoError(t, model.NewGrokOtelConfigService().Install())
+	okEnv := newTestDoctorEnv(doctorTestConfig(t))
+	ok := doctorCheckGrokOtel(okEnv)
+	assert.Equal(t, doctorOK, findDoctorResult(t, ok, "grok.otel").Status)
+	assert.True(t, okEnv.grokOtel)
+	assert.False(t, hasDoctorResult(ok, "grok.otel_keys"))
+
+	require.NoError(t, os.WriteFile(cfgPath, []byte("[telemetry]\notel_enabled = true\notel_endpoint = \""+model.AICodeOtelHTTPEndpoint+"\"\notel_protocol = \"http/protobuf\"\n"), 0644))
+	staleEnv := newTestDoctorEnv(doctorTestConfig(t))
+	stale := doctorCheckGrokOtel(staleEnv)
+	assert.Equal(t, doctorOK, findDoctorResult(t, stale, "grok.otel").Status)
+	keys := findDoctorResult(t, stale, "grok.otel_keys")
+	assert.Equal(t, doctorWarn, keys.Status)
+	assert.Contains(t, keys.Message, "out of date")
+
+	require.NoError(t, os.WriteFile(cfgPath, []byte("[telemetry]\notel_enabled = false\notel_endpoint = \""+model.AICodeOtelHTTPEndpoint+"\"\notel_protocol = \"http/protobuf\"\n"), 0644))
+	disabled := findDoctorResult(t, doctorCheckGrokOtel(newTestDoctorEnv(doctorTestConfig(t))), "grok.otel")
+	assert.Equal(t, doctorFail, disabled.Status)
+	assert.Contains(t, disabled.Message, "otel_enabled is off")
+
+	enabled := true
+	recv := doctorTestConfig(t)
+	recv.AICodeOtel = &model.AICodeOtel{Enabled: &enabled, HTTPPort: 9999}
+	recvEnv := newTestDoctorEnv(recv)
+	recvEnv.grokOtel = true
+	recvEnv.daemonStatus = &daemon.StatusResponse{}
+	port := findDoctorResult(t, doctorCheckOtelReceiver(recvEnv), "otel.http_port")
+	assert.Equal(t, doctorFail, port.Status)
+
+	recv.AICodeOtel.HTTPPort = model.DefaultAICodeOtelHTTPPort
+	recvEnv = newTestDoctorEnv(recv)
+	recvEnv.grokOtel = true
+	skip := findDoctorResult(t, doctorCheckOtelReceiver(recvEnv), "otel.http_listening")
+	assert.Equal(t, doctorSkip, skip.Status)
+
+	recv.AICodeOtel.HTTPPort = 0
+	recvEnv = newTestDoctorEnv(recv)
+	recvEnv.grokOtel = true
+	recvEnv.daemonStatus = &daemon.StatusResponse{}
+	doctorDialTCP = func(network, address string, timeout time.Duration) (net.Conn, error) {
+		return nil, errors.New("connection refused")
+	}
+	down := findDoctorResult(t, doctorCheckOtelReceiver(recvEnv), "otel.http_listening")
+	assert.Equal(t, doctorFail, down.Status)
+	assert.Contains(t, down.Message, "HTTP port")
+
+	client, server := net.Pipe()
+	t.Cleanup(func() { _ = server.Close() })
+	doctorDialTCP = func(network, address string, timeout time.Duration) (net.Conn, error) {
+		return client, nil
+	}
+	listening := findDoctorResult(t, doctorCheckOtelReceiver(recvEnv), "otel.http_listening")
+	assert.Equal(t, doctorOK, listening.Status)
+	assert.Contains(t, listening.Message, "54028")
+}
+
 // --- Cursor and Antigravity ---------------------------------------------------
 
 // chdirToTestRepo runs the test in a new repository and returns its root.

@@ -224,6 +224,13 @@ func TestNormalizeOtelEventName(t *testing.T) {
 		{"codex.sse_event", model.AICodeEventSSEEvent},
 		{"codex.agent_response", model.AICodeEventAgentResponse},
 		{"codex.turn_cost", model.AICodeEventTurnCost},
+		{"grok_code.api_request", model.AICodeEventApiRequest},
+		{"grok_code.session_start", "session_start"},
+		{"grok_code.session_end", "session_end"},
+		{"grok_code.turn_completed", "turn_completed"},
+		{"grok_code.subagent", "subagent"},
+		{"grok_code.model_switched", "model_switched"},
+		{"cursor.api.request", model.AICodeEventApiRequest},
 		{" custom.event ", "custom.event"}, // unknown names pass through for the server's "other"
 		// dropped
 		{"claude_code.api_request_body", ""},

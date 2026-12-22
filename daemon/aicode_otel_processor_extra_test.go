@@ -709,6 +709,22 @@ func TestDetectProject(t *testing.T) {
 		t.Setenv("PWD", "/nilres")
 		assert.Equal(t, "/nilres", p.detectProject(nil, model.AICodeOtelSourceClaudeCode))
 	})
+
+	t.Run("grok does not use the daemon cwd", func(t *testing.T) {
+		t.Setenv("GROK_PROJECT", "")
+		t.Setenv("GROK_WORKSPACE_ROOT", "")
+		t.Setenv("PWD", "/daemon/cwd")
+		res := serviceResource("grok-cli")
+		assert.Equal(t, "unknown", p.detectProject(res, model.AICodeOtelSourceGrokBuild))
+	})
+
+	t.Run("grok env fallback", func(t *testing.T) {
+		t.Setenv("GROK_PROJECT", "")
+		t.Setenv("GROK_WORKSPACE_ROOT", "/grok/workspace")
+		t.Setenv("PWD", "/daemon/cwd")
+		res := serviceResource("grok-cli")
+		assert.Equal(t, "/grok/workspace", p.detectProject(res, model.AICodeOtelSourceGrokBuild))
+	})
 }
 
 func TestWriteDebugFile(t *testing.T) {
@@ -758,4 +774,84 @@ func TestWriteDebugFile_Direct(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, string(data), "hello")
 	assert.Contains(t, string(data), "world")
+}
+
+func TestProcessLogsAndMetrics_GrokBuildAttributes(t *testing.T) {
+	t.Setenv("PWD", "/daemon/pwd")
+	t.Setenv("GROK_PROJECT", "")
+	t.Setenv("GROK_WORKSPACE_ROOT", "")
+	cp := newCaptureProcessor(t, model.ShellTimeConfig{Token: "tok"})
+
+	logs := &collogsv1.ExportLogsServiceRequest{
+		ResourceLogs: []*logsv1.ResourceLogs{{
+			Resource: serviceResource("grok-cli"),
+			ScopeLogs: []*logsv1.ScopeLogs{{
+				LogRecords: []*logsv1.LogRecord{{
+					TimeUnixNano: 5_000_000_000,
+					Attributes: []*commonv1.KeyValue{
+						kv("event.name", strVal("grok_code.api_request")),
+						kv("model", strVal("grok-4.7")),
+						kv("duration_secs", dblVal(1.25)),
+						kv("full_command", strVal("go test ./...")),
+						kv("error_category", strVal("rate_limit")),
+						kv("client.version", strVal("1.2.3")),
+						kv("input_tokens", intVal(10)),
+						kv("cache_read_tokens", intVal(4)),
+					},
+				}},
+			}},
+		}},
+	}
+	_, err := cp.processor.ProcessLogs(context.Background(), logs)
+	require.NoError(t, err)
+	reqs := cp.captured()
+	require.Len(t, reqs, 1)
+	assert.Equal(t, "unknown", reqs[0].Project)
+	require.Len(t, reqs[0].Events, 1)
+	ev := reqs[0].Events[0]
+	assert.Equal(t, model.AICodeEventApiRequest, ev.EventType)
+	require.NotNil(t, ev.DurationMs)
+	assert.Equal(t, 1250, *ev.DurationMs)
+	assert.Equal(t, "go test ./...", ev.ToolInput)
+	assert.Equal(t, "rate_limit", ev.Error)
+	assert.Equal(t, "1.2.3", ev.AppVersion)
+
+	metrics := &collmetricsv1.ExportMetricsServiceRequest{
+		ResourceMetrics: []*metricsv1.ResourceMetrics{{
+			Resource: serviceResource("grok-cli", kv("project", strVal("/work/grok"))),
+			ScopeMetrics: []*metricsv1.ScopeMetrics{{
+				Metrics: []*metricsv1.Metric{{
+					Name: "grok_code.token.usage",
+					Data: &metricsv1.Metric_Sum{Sum: &metricsv1.Sum{
+						DataPoints: []*metricsv1.NumberDataPoint{{
+							Value: &metricsv1.NumberDataPoint_AsInt{AsInt: 12},
+							Attributes: []*commonv1.KeyValue{
+								kv("type", strVal("cache_read")),
+								kv("cursor.token.type", strVal("output")),
+								kv("client.version", strVal("1.2.3")),
+								kv("model", strVal("grok-4.7")),
+							},
+						}},
+					}},
+				}, {
+					Name: "grok_code.session.count",
+					Data: &metricsv1.Metric_Sum{Sum: &metricsv1.Sum{
+						DataPoints: []*metricsv1.NumberDataPoint{{
+							Value: &metricsv1.NumberDataPoint_AsInt{AsInt: 1},
+							Attributes: []*commonv1.KeyValue{
+								kv("cursor.token.type", strVal("input")),
+							},
+						}},
+					}},
+				}},
+			}},
+		}},
+	}
+	_, err = cp.processor.ProcessMetrics(context.Background(), metrics)
+	require.NoError(t, err)
+	reqs = cp.captured()
+	require.GreaterOrEqual(t, len(reqs), 2)
+	last := reqs[len(reqs)-1]
+	assert.Equal(t, "/work/grok", last.Project)
+	require.NotEmpty(t, last.Metrics)
 }
