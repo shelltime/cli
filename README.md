@@ -5,7 +5,7 @@
 
 ShellTime is a lightweight CLI and background daemon that tracks your shell history, syncs AI coding agent telemetry and quotas, manages encrypted secrets, and syncs dotfiles to [shelltime.xyz](https://shelltime.xyz).
 
-- **Fast shell tracking**: Buffers commands via a local daemon (`<8ms`, non-blocking) with SSH session grouping, secret masking, and optional E2E encryption.
+- **Fast shell tracking**: Buffers commands via a local daemon (`<8ms`, non-blocking) with SSH session grouping, exclude patterns, and optional E2E encryption.
 - **AI coding agent telemetry**: Tracks sessions, tokens, costs, quota windows, and pull requests for **Claude Code**, **OpenAI Codex**, **Grok Build** (formerly Cursor), and **Google Antigravity**.
 - **Encrypted Vault**: Store API keys and files on ShellTime, inject them into commands (`vault run`) or Podman containers (`vault podman-sync`), and inspect full access logs.
 - **AI command assistant & dotfiles**: Ask for shell commands with local repo context (`shelltime q`) and sync dotfiles across machines.
@@ -208,8 +208,8 @@ See [docs/CONFIG.md](docs/CONFIG.md) for every setting, proxy options, storage e
 
 ## Security & Privacy
 
-- **Data masking** (`dataMasking`, on by default) redacts secrets before commands leave your machine.
-- **Exclude patterns** drop matching commands completely.
+- **Exclude patterns** (`exclude`) drop matching commands completely. Use them for commands that carry API keys or passwords.
+- **Data masking** (`dataMasking`, on by default) masks JSON Web Tokens in commands before upload. It does not detect other secrets.
 - **Vault `--value` redaction** replaces inline `--value` arguments with `'***'` across shell tracking, agent hooks, OTEL, and backfills.
 - **E2E encryption** (`encrypted: true`, daemon mode) encrypts command uploads with RSA + AES-GCM and fails closed if key fetch or encryption fails.
 - **Strict permissions & opt-outs**: `shelltime auth` writes `~/.shelltime` (`0700`) and `config.yaml` (`0600`); prompt/response telemetry can be disabled per agent or via `shelltime config disable agentHooks.sendContent`.
