@@ -18,12 +18,20 @@ const (
 )
 
 // normalizeGrokEvent brings a record Grok Build exported to the meaning the server gives the
-// cursor client type, the same as the hooks and the backfill send.
+// cursor client type, the same as the hooks and the backfill send. Only log records need it: the
+// grok_code.token.usage metric's input includes the cached tokens too, but the server takes no
+// token or cost total from metrics, so those keep the values Grok Build exported.
 func (p *AICodeOtelProcessor) normalizeGrokEvent(ctx context.Context, event *model.AICodeOtelEvent, res *otelResource) {
 	if res.attrs.ServiceName != grokServiceName {
 		return
 	}
-	event.Prompt = unwrapGrokPrompt(event.Prompt)
+	if prompt := unwrapGrokPrompt(event.Prompt); prompt != event.Prompt {
+		// prompt_length counts the wrapper too
+		if event.PromptLength != nil {
+			event.PromptLength = new(max(*event.PromptLength-(len(event.Prompt)-len(prompt)), 0))
+		}
+		event.Prompt = prompt
+	}
 	event.InputTokens = model.UncachedInputTokens(event.InputTokens, event.CacheReadTokens, event.CacheCreationTokens)
 
 	// Grok Build never exports its working directory, but keeps each session in a folder named
@@ -102,11 +110,15 @@ func (p *AICodeOtelProcessor) grokSessionCwd(ctx context.Context, sessionID stri
 
 // unwrapGrokPrompt takes off the <user_query> element Grok Build wraps what the user typed in.
 // The server reads a prompt that is nothing but an XML element as one the agent's harness wrote
-// and never counts or shows it as a prompt. A capped prompt may have lost its closing tag.
+// and never counts or shows it as a prompt. Anything after the element isn't the user's, and a
+// capped prompt may have lost its closing tag.
 func unwrapGrokPrompt(prompt string) string {
 	inner, ok := strings.CutPrefix(strings.TrimSpace(prompt), grokUserQueryOpen)
 	if !ok {
 		return prompt
 	}
-	return strings.TrimSpace(strings.TrimSuffix(inner, grokUserQueryClose))
+	if end := strings.LastIndex(inner, grokUserQueryClose); end >= 0 {
+		inner = inner[:end]
+	}
+	return strings.TrimSpace(inner)
 }

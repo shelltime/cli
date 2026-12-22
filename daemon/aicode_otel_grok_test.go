@@ -26,8 +26,10 @@ func TestUnwrapGrokPrompt(t *testing.T) {
 	tests := map[string]string{
 		"<user_query>\nfix the build\n</user_query>": "fix the build",
 		// Capped before the closing tag
-		"<user_query>\nfix the bui":                 "fix the bui",
-		"fix the build":                             "fix the build",
+		"<user_query>\nfix the bui": "fix the bui",
+		"<user_query>\nfix it\n</user_query>\n<attached_files>\na.go\n</attached_files>": "fix it",
+		"<user_query>\nwhat is </user_query> for?\n</user_query>":                        "what is </user_query> for?",
+		"fix the build": "fix the build",
 		"why does <user_query> show up in my logs?": "why does <user_query> show up in my logs?",
 		"<system-reminder>\nx\n</system-reminder>":  "<system-reminder>\nx\n</system-reminder>",
 		"": "",
@@ -54,12 +56,14 @@ func TestNormalizeGrokEvent(t *testing.T) {
 	event := &model.AICodeOtelEvent{
 		SessionID:       "s1",
 		Prompt:          "<user_query>\nhi\n</user_query>",
+		PromptLength:    new(29),
 		InputTokens:     new(10000),
 		CacheReadTokens: new(8000),
 		OutputTokens:    new(700),
 	}
 	p.normalizeGrokEvent(t.Context(), event, grokResource(grokServiceName))
 	assert.Equal(t, "hi", event.Prompt)
+	assert.Equal(t, 2, *event.PromptLength)
 	assert.Equal(t, 2000, *event.InputTokens)
 	assert.Equal(t, 8000, *event.CacheReadTokens)
 	assert.Equal(t, 700, *event.OutputTokens)
