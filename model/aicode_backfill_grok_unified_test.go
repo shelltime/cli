@@ -68,6 +68,31 @@ not json
 	assert.Equal(t, len("fix the build"), *private.Sessions[0].Events[0].PromptLength)
 }
 
+func TestParseGrokUnifiedSessionsOneID(t *testing.T) {
+	home := t.TempDir()
+	root := filepath.Join(home, "sessions")
+	// usage.json names the session s1, meta.json and the prompt history "other"
+	writeGrokUnifiedSession(t, home, "other", grokUnifiedUsage)
+	group := filepath.Join(root, "%2Fwork%2Fapp")
+	require.NoError(t, os.MkdirAll(group, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(group, "prompt_history.jsonl"), []byte(
+		`{"timestamp":"2026-12-22T08:13:58.8Z","session_id":"other","prompt":"fix the build","is_bash":false}`), 0o644))
+
+	res, err := ParseGrokSessions([]string{root}, BackfillOptions{})
+	require.NoError(t, err)
+	require.Len(t, res.Sessions, 1)
+	assert.Equal(t, "s1", res.Sessions[0].ID)
+	require.Len(t, res.Sessions[0].Events, 2)
+	for _, ev := range res.Sessions[0].Events {
+		assert.Equal(t, "s1", ev.SessionID)
+	}
+}
+
+func TestGrokUnifiedMetaCwd(t *testing.T) {
+	assert.Empty(t, grokUnifiedMeta{}.cwd())
+	assert.Equal(t, "/work/app", grokUnifiedMeta{WorkspacePaths: []string{"", "/work/app"}}.cwd())
+}
+
 func TestGrokSessionCwdUnified(t *testing.T) {
 	home := t.TempDir()
 	writeGrokUnifiedSession(t, home, "s1", "")

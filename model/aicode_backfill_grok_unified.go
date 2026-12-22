@@ -42,21 +42,19 @@ func readGrokUnifiedMeta(dir string) (grokUnifiedMeta, bool) {
 }
 
 func (m grokUnifiedMeta) cwd() string {
-	if len(m.WorkspacePaths) == 0 {
-		return ""
-	}
-	return strings.TrimSpace(m.WorkspacePaths[0])
+	return firstNonEmptyGrok(m.WorkspacePaths...)
 }
 
 // parseGrokUnifiedSessions adds the 2.x sessions next to root to sessions. One that 1.x files
-// already gave is left as it is.
+// already gave is left as it is. usage.json's session id wins over meta.json's, as in 1.x, for
+// every event of the session.
 func parseGrokUnifiedSessions(root string, sessions map[string]*BackfillSession, machine backfillMachine, opts BackfillOptions, result *BackfillParseResult) {
 	dir := grokUnifiedSessionsDir(root)
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return
 	}
-	var prompts map[string][]grokHistoryPrompt
+	var prompts map[string][]grokHistoryPrompt // by meta.json's session id
 	for _, entry := range entries {
 		sessionDir := filepath.Join(dir, entry.Name())
 		meta, ok := readGrokUnifiedMeta(sessionDir)
@@ -76,13 +74,15 @@ func parseGrokUnifiedSessions(root string, sessions map[string]*BackfillSession,
 		result.BadLines += bad
 		if sess == nil {
 			sess = &BackfillSession{ID: id, ClientType: AICodeClientCursor}
+		} else if _, seen := sessions[sess.ID]; seen {
+			continue
 		}
 		for _, p := range prompts[id] {
 			ts := parseGrokTime(p.Timestamp)
 			if ts.IsZero() {
 				continue
 			}
-			ev := newBackfillEvent(AICodeClientCursor, AICodeEventUserPrompt, grokBackfillEventID(id, "h:"+p.Timestamp), id, ts)
+			ev := newBackfillEvent(AICodeClientCursor, AICodeEventUserPrompt, grokBackfillEventID(sess.ID, "h:"+p.Timestamp), sess.ID, ts)
 			machine.apply(&ev)
 			ev.Pwd = meta.cwd()
 			ev.PromptLength = new(len(p.Prompt))
@@ -92,7 +92,7 @@ func parseGrokUnifiedSessions(root string, sessions map[string]*BackfillSession,
 			sess.Events = append(sess.Events, ev)
 		}
 		if len(sess.Events) > 0 {
-			sessions[id] = sess
+			sessions[sess.ID] = sess
 		}
 	}
 }

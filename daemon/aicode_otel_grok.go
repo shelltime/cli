@@ -67,7 +67,9 @@ type grokCwdLookup struct {
 }
 
 // grokSessionCwd returns the working directory of a local Grok Build session, or "". A session
-// that isn't on disk yet is looked up again with its next record.
+// that isn't on disk yet is looked up again with its next record: a miss isn't remembered, since
+// the folder can appear a moment after the first event and a scan is cheap (0.2 ms for 100
+// project folders).
 func (p *AICodeOtelProcessor) grokSessionCwd(ctx context.Context, sessionID string) string {
 	if sessionID == "" {
 		return ""
