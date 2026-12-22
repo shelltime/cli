@@ -247,6 +247,15 @@ func TestAICodeOtelHTTPServer_RejectsBadRequestsAndServesTraces(t *testing.T) {
 	_, _ = io.Copy(io.Discard, traceResp.Body)
 	_ = traceResp.Body.Close()
 
+	fromPage, err := http.NewRequest(http.MethodPost, baseURL+"/v1/logs", http.NoBody)
+	require.NoError(t, err)
+	fromPage.Header.Set("Origin", "https://example.com")
+	resp, err = client.Do(fromPage)
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusForbidden, resp.StatusCode, "a web page can't write usage")
+	_, _ = io.Copy(io.Discard, resp.Body)
+	_ = resp.Body.Close()
+
 	busy := NewAICodeOtelHTTPServer(0, processor)
 	require.NoError(t, busy.Start())
 	defer busy.Stop()
