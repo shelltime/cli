@@ -12,6 +12,13 @@ import (
 // grokServiceName is the service.name Grok Build's terminal UI and headless runs report.
 const grokServiceName = "grok-cli"
 
+// isGrokService reports whether a service.name is Grok Build's, in any case and with any suffix a
+// later release may add. A "cursor" service has the same client type but isn't known to share Grok
+// Build's token counts, so it isn't one.
+func isGrokService(serviceName string) bool {
+	return strings.Contains(strings.ToLower(serviceName), "grok")
+}
+
 const (
 	grokUserQueryOpen  = "<user_query>"
 	grokUserQueryClose = "</user_query>"
@@ -22,7 +29,7 @@ const (
 // grok_code.token.usage metric's input includes the cached tokens too, but the server takes no
 // token or cost total from metrics, so those keep the values Grok Build exported.
 func (p *AICodeOtelProcessor) normalizeGrokEvent(ctx context.Context, event *model.AICodeOtelEvent, res *otelResource) {
-	if res.attrs.ServiceName != grokServiceName {
+	if !isGrokService(res.attrs.ServiceName) {
 		return
 	}
 	if prompt := unwrapGrokPrompt(event.Prompt); prompt != event.Prompt {
@@ -53,6 +60,10 @@ func (p *AICodeOtelProcessor) normalizeGrokEvent(ctx context.Context, event *mod
 // grokCwdTimeout is how long a record waits for its session's folder to be read from disk. It
 // is a variable so tests can shorten it.
 var grokCwdTimeout = time.Second
+
+// grokCwdMaxSessions caps how many sessions' folders are remembered. Past it all are forgotten: a
+// session still running is read again with its next record.
+const grokCwdMaxSessions = 1024
 
 // readGrokSessionCwd reads a session's folder from disk; tests replace it.
 var readGrokSessionCwd = model.GrokSessionCwd
@@ -89,6 +100,10 @@ func (p *AICodeOtelProcessor) grokSessionCwd(ctx context.Context, sessionID stri
 			defer close(lookup.done)
 			lookup.cwd = read(roots, sessionID)
 			if lookup.cwd != "" {
+				if p.grokCwdCount.Add(1) > grokCwdMaxSessions {
+					p.grokCwds.Clear()
+					p.grokCwdCount.Store(1)
+				}
 				p.grokCwds.Store(sessionID, lookup.cwd)
 			}
 			p.grokCwdLookups.Delete(sessionID)

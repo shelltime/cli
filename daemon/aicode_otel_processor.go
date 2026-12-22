@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -47,7 +48,8 @@ type AICodeOtelProcessor struct {
 	// (aiCodeOtel.sendRepository: false).
 	dropRepository bool
 	// grokCwds remembers the working directory of each Grok Build session (session id -> path).
-	grokCwds sync.Map
+	grokCwds     sync.Map
+	grokCwdCount atomic.Int64 // entries in grokCwds, see grokCwdMaxSessions
 	// grokCwdLookups holds the lookups of those still reading the disk (session id ->
 	// *grokCwdLookup).
 	grokCwdLookups sync.Map
@@ -571,7 +573,7 @@ func detectOtelSource(resource *resourcev1.Resource) string {
 			if strings.Contains(serviceName, "codex") {
 				return model.AICodeOtelSourceCodex
 			}
-			if strings.Contains(serviceName, "grok") || strings.Contains(serviceName, "cursor") {
+			if isGrokService(serviceName) || strings.Contains(serviceName, "cursor") {
 				return model.AICodeOtelSourceGrokBuild
 			}
 		}

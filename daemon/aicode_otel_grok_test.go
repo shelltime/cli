@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -83,6 +84,26 @@ func TestNormalizeGrokEvent(t *testing.T) {
 	p.normalizeGrokEvent(t.Context(), other, grokResource("cursor"))
 	assert.Equal(t, 10, *other.InputTokens)
 	assert.Empty(t, other.Pwd)
+
+	// Any service name detection takes for Grok Build is normalized
+	variant := &model.AICodeOtelEvent{InputTokens: new(10), CacheReadTokens: new(4)}
+	p.normalizeGrokEvent(t.Context(), variant, grokResource("Grok-CLI-headless"))
+	assert.Equal(t, 6, *variant.InputTokens)
+}
+
+func TestGrokSessionCwdForgetsPastTheCap(t *testing.T) {
+	read := readGrokSessionCwd
+	t.Cleanup(func() { readGrokSessionCwd = read })
+	readGrokSessionCwd = func(_ []string, id string) string { return "/work/" + id }
+
+	p := NewAICodeOtelProcessor(model.ShellTimeConfig{})
+	for i := range grokCwdMaxSessions + 1 {
+		p.grokSessionCwd(t.Context(), strconv.Itoa(i))
+	}
+	kept := 0
+	p.grokCwds.Range(func(any, any) bool { kept++; return true })
+	assert.Equal(t, 1, kept)
+	assert.Equal(t, "/work/0", p.grokSessionCwd(t.Context(), "0"))
 }
 
 func TestGrokSessionCwdHungDisk(t *testing.T) {
