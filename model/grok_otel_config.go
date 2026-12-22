@@ -1,9 +1,12 @@
 package model
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 
 	"github.com/pelletier/go-toml/v2"
@@ -14,17 +17,10 @@ const (
 	grokConfigFile = "config.toml"
 )
 
-// grokOtelSetting is a key under [telemetry] in ~/.grok/config.toml that
-// `shelltime grok install` manages.
-type grokOtelSetting struct {
-	key   string
-	value any
-}
-
 // grokOtelManagedSettings are the [telemetry] keys `shelltime grok install` sets
 // (xai-org/grok-build docs/user-guide/24-monitoring-usage.md). Together with
 // otel_endpoint they are the only keys Install writes and Uninstall removes.
-var grokOtelManagedSettings = []grokOtelSetting{
+var grokOtelManagedSettings = []tomlTableKey{
 	{key: "otel_enabled", value: true},
 	{key: "otel_metrics_exporter", value: "otlp"},
 	{key: "otel_logs_exporter", value: "otlp"},
@@ -99,82 +95,95 @@ func (s *grokOtelConfigService) readConfig() (map[string]any, error) {
 	return config, nil
 }
 
-func (s *grokOtelConfigService) writeConfig(config map[string]any) error {
-	data, err := toml.Marshal(config)
-	if err != nil {
-		return fmt.Errorf("failed to marshal config: %w", err)
-	}
+// editTelemetry sets and removes keys of [telemetry] and saves the file, changing only the lines
+// those keys are on. A table left empty goes.
+func (s *grokOtelConfigService) editTelemetry(set []tomlTableKey, remove []string) error {
 	target := s.configPath
 	// Follow a leaf symlink (e.g. dotfiles repo) just as Grok Build itself does.
-	if info, err := os.Lstat(target); err == nil && info.Mode()&os.ModeSymlink != 0 {
-		if resolved, err := filepath.EvalSymlinks(target); err == nil && resolved != "" {
-			target = resolved
+	if resolved, err := filepath.EvalSymlinks(target); err == nil {
+		target = resolved
+	}
+	perm := os.FileMode(0644)
+	data, err := os.ReadFile(target)
+	switch {
+	case os.IsNotExist(err):
+		if err := os.MkdirAll(filepath.Dir(target), 0755); err != nil {
+			return fmt.Errorf("failed to create config directory: %w", err)
+		}
+	case err != nil:
+		return fmt.Errorf("failed to read config file: %w", err)
+	default:
+		if info, err := os.Stat(target); err == nil {
+			perm = info.Mode().Perm()
 		}
 	}
-	if err := os.MkdirAll(filepath.Dir(target), 0755); err != nil {
-		return fmt.Errorf("failed to create config directory: %w", err)
-	}
-	if err := os.WriteFile(target, data, 0644); err != nil {
-		return fmt.Errorf("failed to write config file: %w", err)
-	}
-	return nil
-}
 
-// Install merges ShellTime's external OTEL settings into the [telemetry] table of ~/.grok/config.toml,
-// keeping the user's other [telemetry] keys (events_url, trace_upload, ...) and all other tables intact.
-func (s *grokOtelConfigService) Install() error {
-	config, err := s.readConfig()
+	want, err := decodeConfigMap(data, formatTOML)
 	if err != nil {
-		return fmt.Errorf("failed to parse existing config: %w", err)
+		return fmt.Errorf("failed to parse config: %w", err)
 	}
-
-	telemetry, _ := config["telemetry"].(map[string]any)
+	telemetry, _ := want["telemetry"].(map[string]any)
 	if telemetry == nil {
 		telemetry = make(map[string]any)
 	}
-	for _, setting := range grokOtelManagedSettings {
+	for _, setting := range set {
 		telemetry[setting.key] = setting.value
 	}
-	telemetry["otel_endpoint"] = AICodeOtelHTTPEndpoint
-	config["telemetry"] = telemetry
+	for _, key := range remove {
+		delete(telemetry, key)
+	}
+	want["telemetry"] = telemetry
+	if len(telemetry) == 0 {
+		delete(want, "telemetry")
+	}
 
-	return s.writeConfig(config)
+	edited, ok := editTOMLTable(data, "telemetry", set, remove, len(telemetry) == 0)
+	if ok {
+		got, err := decodeConfigMap(edited, formatTOML)
+		ok = err == nil && reflect.DeepEqual(want, got)
+	}
+	if !ok {
+		// [telemetry] is written in a shape the edit leaves alone: encode the file again, which
+		// keeps every setting but not the comments
+		if edited, err = toml.Marshal(want); err != nil {
+			return fmt.Errorf("failed to marshal config: %w", err)
+		}
+	}
+	if bytes.Equal(edited, data) {
+		return nil
+	}
+	return replaceFileKeepingMode(target, edited, perm)
+}
+
+// Install merges ShellTime's external OTEL settings into the [telemetry] table of ~/.grok/config.toml,
+// keeping the user's other [telemetry] keys (events_url, trace_upload, ...), all other tables and
+// the comments as they are.
+func (s *grokOtelConfigService) Install() error {
+	endpoint := tomlTableKey{key: "otel_endpoint", value: AICodeOtelHTTPEndpoint}
+	return s.editTelemetry(append(slices.Clone(grokOtelManagedSettings), endpoint), nil)
 }
 
 // Uninstall removes ShellTime's OTEL settings from [telemetry] in ~/.grok/config.toml when
-// otel_endpoint points at ShellTime (or removes only the managed keys). The [telemetry] table
-// is removed only when nothing else remains in it.
+// otel_endpoint points at the ShellTime daemon, whichever of its receivers. The [telemetry]
+// table is removed only when nothing else remains in it.
 func (s *grokOtelConfigService) Uninstall() error {
-	if _, err := os.Stat(s.configPath); os.IsNotExist(err) {
-		return nil
-	}
-
-	config, err := s.readConfig()
+	endpoint, err := s.Endpoint()
 	if err != nil {
 		return err
 	}
-
-	telemetry, ok := config["telemetry"].(map[string]any)
-	if !ok {
+	if endpoint != AICodeOtelHTTPEndpoint && endpoint != AICodeOtelEndpoint {
 		return nil
 	}
-	endpoint, _ := telemetry["otel_endpoint"].(string)
-	if endpoint == AICodeOtelHTTPEndpoint || endpoint == AICodeOtelEndpoint {
-		delete(telemetry, "otel_endpoint")
-		for _, setting := range grokOtelManagedSettings {
-			delete(telemetry, setting.key)
-		}
+	keys := []string{"otel_endpoint"}
+	for _, setting := range grokOtelManagedSettings {
+		keys = append(keys, setting.key)
 	}
-	if len(telemetry) == 0 {
-		delete(config, "telemetry")
-	} else {
-		config["telemetry"] = telemetry
-	}
-
-	return s.writeConfig(config)
+	return s.editTelemetry(nil, keys)
 }
 
-// Check returns true when ~/.grok/config.toml has external OTEL enabled and pointing at the ShellTime daemon.
+// Check returns true when ~/.grok/config.toml has external OTEL enabled and pointing at the
+// ShellTime daemon's HTTP receiver over a protocol it serves. The gRPC endpoint doesn't count:
+// Grok Build's gRPC exporter doesn't reach the daemon.
 func (s *grokOtelConfigService) Check() (bool, error) {
 	config, err := s.readConfig()
 	if err != nil {
@@ -186,7 +195,14 @@ func (s *grokOtelConfigService) Check() (bool, error) {
 	}
 	enabled, _ := telemetry["otel_enabled"].(bool)
 	endpoint, _ := telemetry["otel_endpoint"].(string)
-	return enabled && (endpoint == AICodeOtelHTTPEndpoint || endpoint == AICodeOtelEndpoint), nil
+	protocol, _ := telemetry["otel_protocol"].(string)
+	return enabled && endpoint == AICodeOtelHTTPEndpoint && GrokOtelProtocolServed(protocol), nil
+}
+
+// GrokOtelProtocolServed reports whether the daemon's HTTP receiver serves otel_protocol. One
+// that isn't set counts, since the environment may name it.
+func GrokOtelProtocolServed(protocol string) bool {
+	return protocol == "" || protocol == "http/protobuf" || protocol == "http/json"
 }
 
 func (s *grokOtelConfigService) Endpoint() (string, error) {

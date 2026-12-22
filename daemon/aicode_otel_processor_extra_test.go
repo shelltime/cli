@@ -813,6 +813,7 @@ func TestProcessLogsAndMetrics_GrokBuildAttributes(t *testing.T) {
 	require.NotNil(t, ev.DurationMs)
 	assert.Equal(t, 1250, *ev.DurationMs)
 	assert.Equal(t, "go test ./...", ev.ToolInput)
+	assert.Equal(t, "go test ./...", ev.ToolParameters["full_command"], "where the server looks for `gh pr create`")
 	assert.Equal(t, "rate_limit", ev.Error)
 	assert.Equal(t, "1.2.3", ev.AppVersion)
 

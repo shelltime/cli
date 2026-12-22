@@ -179,9 +179,8 @@ func TestGrokUsageHelpersAndTimeParsing(t *testing.T) {
 	assert.Empty(t, grokContentText(12))
 
 	home := t.TempDir()
-	other := t.TempDir()
-	t.Setenv("GROK_HOME", home+","+other)
-	assert.Equal(t, []string{filepath.Join(home, "sessions"), filepath.Join(other, "sessions")}, GrokSessionRoots())
+	t.Setenv("GROK_HOME", " "+home+" ")
+	assert.Equal(t, []string{filepath.Join(home, "sessions")}, GrokSessionRoots(), "the folder config.toml is read from")
 	t.Setenv("GROK_HOME", "")
 	t.Setenv("HOME", home)
 	assert.Equal(t, []string{filepath.Join(home, ".grok", "sessions")}, GrokSessionRoots())

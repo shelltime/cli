@@ -60,3 +60,50 @@ func TestGrokInstallAndUninstallFlags(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(grokHome, "config.toml"), []byte("[[[bad"), 0644))
 	require.Error(t, commandGrokInstall(context.Background(), &cli.Command{Name: "install", Flags: GrokInstallCommand.Flags}))
 }
+
+// The Terminal UI's telemetry and the hooks are independent: neither failing keeps the other
+// from being set up or removed.
+func TestGrokInstallConfiguresOtelWhenHooksCannotBeInstalled(t *testing.T) {
+	home, _ := setupAgentHooksCommand(t)
+	t.Setenv("GROK_HOME", filepath.Join(home, ".grok"))
+	t.Chdir(home) // no project to put hooks in
+	out := captureColor(t)
+
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{GrokCommand}}
+	err := app.Run(context.Background(), []string{"t", "grok", "install"})
+	require.ErrorIs(t, err, model.ErrHomeIsNotAProject)
+	assert.Equal(t, 1, ExitCode(err))
+	ok, checkErr := model.NewGrokOtelConfigService().Check()
+	require.NoError(t, checkErr)
+	assert.True(t, ok)
+	text := stripANSI(out.String())
+	assert.Contains(t, text, "Grok Build OTEL sends your prompts")
+	assert.NotContains(t, text, "hooks installed in")
+}
+
+func TestGrokUninstallRemovesOtelThatIsTurnedOff(t *testing.T) {
+	home, _ := setupAgentHooksCommand(t)
+	grokHome := filepath.Join(home, ".grok")
+	t.Setenv("GROK_HOME", grokHome)
+	captureColor(t)
+	path := filepath.Join(grokHome, "config.toml")
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{GrokCommand}}
+	uninstall := func() error { return app.Run(context.Background(), []string{"t", "grok", "uninstall"}) }
+	require.NoError(t, os.MkdirAll(grokHome, 0755))
+
+	require.NoError(t, os.WriteFile(path, []byte("model = \"m\"\n[telemetry]\notel_enabled = false\notel_endpoint = \""+model.AICodeOtelHTTPEndpoint+"\"\n"), 0644))
+	require.NoError(t, uninstall())
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, "model = \"m\"\n", string(data))
+
+	own := "[telemetry]\notel_enabled = true\notel_endpoint = \"https://otel.example\"\n"
+	require.NoError(t, os.WriteFile(path, []byte(own), 0644))
+	require.NoError(t, uninstall())
+	data, err = os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, own, string(data), "another collector's settings stay")
+
+	require.NoError(t, os.WriteFile(path, []byte("[[[bad"), 0644))
+	require.Error(t, uninstall())
+}
