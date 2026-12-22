@@ -12,7 +12,7 @@ This guide covers every configuration option in ShellTime CLI. ShellTime runs fi
 - [AI Features](#ai-features)
 - [Claude Code Integration](#claude-code-integration)
 - [Codex Usage Tracking](#codex-usage-tracking)
-- [Cursor and Antigravity Hooks](#cursor-and-antigravity-hooks)
+- [Grok Build and Antigravity Hooks](#grok-build-and-antigravity-hooks)
 - [Network Proxy](#network-proxy)
 - [Advanced Settings](#advanced-settings)
 - [Complete Example](#complete-example)
@@ -139,28 +139,22 @@ socketPath: "/tmp/shelltime.sock"
 |--------|------|---------|
 | `dataMasking` | boolean | `true` |
 
-Data masking automatically redacts sensitive information before syncing:
+Data masking hides JSON Web Tokens (`eyJ….….…`) in your commands, and in the text the Grok Build and Antigravity hooks send, before upload:
 
 ```yaml
-# Enable automatic masking of sensitive data (recommended)
+# Mask JSON Web Tokens (recommended)
 dataMasking: true
 ```
 
-**What gets masked:**
-- Environment variables (AWS keys, tokens, passwords)
-- API keys and secrets
-- Database connection strings
-- SSH credentials
-- Private keys
-
-**Example:**
 ```bash
-# Before masking:
-export AWS_SECRET_ACCESS_KEY=AKIAIOSFODNN7EXAMPLE
+# Typed:
+curl -H 'Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.abcDEF123456'
 
-# After masking:
-export AWS_SECRET_ACCESS_KEY=***MASKED***
+# Uploaded:
+curl -H 'Authorization: Bearer eyJh***3456'
 ```
+
+**Not masked:** API keys, passwords, connection strings, and other secrets. Keep commands that carry them out with [exclude patterns](#exclude-patterns), or store the secret in the [vault](VAULT.md) and run the command with `shelltime vault run`.
 
 ### End-to-End Encryption
 
@@ -558,7 +552,7 @@ flushInterval: 30     # ...or after 30 seconds
 gcTime: 14            # Keep 14 days of history
 
 # --- Privacy ---
-dataMasking: true     # Mask sensitive data
+dataMasking: true     # Mask JSON Web Tokens
 encrypted: false      # E2E encryption (requires daemon)
 
 # --- Command Filtering ---

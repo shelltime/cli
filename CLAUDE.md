@@ -6,9 +6,11 @@ Guidance for Claude Code when working in this repository.
 
 ShellTime CLI is a Go (**1.27.5+**) monorepo with two binaries:
 - `shelltime` (`cmd/cli/main.go`): CLI for command tracking, search, AI agent integrations, secrets vault, and dotfiles.
-- `shelltime-daemon` (`cmd/daemon/main.go`): Background service for async command sync, editor heartbeats, OTEL gRPC ingestion, agent hooks, and periodic quota sync.
+- `shelltime-daemon` (`cmd/daemon/main.go`): Background service for async command sync, editor heartbeats, OTEL gRPC and HTTP ingestion, agent hooks, and periodic quota sync.
 
 **Naming rule:** Use `ShellTime` / `shelltime.xyz` in public-facing docs and CLI output, and `github.com/malamtime/cli` for Go imports. This mismatch is intentional — never "fix" either.
+
+**Grok Build is Cursor renamed.** Users see `Grok Build` and `shelltime grok` (aliases `grok-build`, `cursor`). Stored and wire names stay `cursor` so old and new sessions unify: `AICodeOtelSourceGrokBuild = "cursor"`, `hook-ingest --agent cursor`, `.cursor/hooks.json`, `/api/v1/cursor-usage`, and the Go identifiers. Never rename those.
 
 ## Development Commands
 
@@ -40,9 +42,9 @@ perf/compare.sh origin/main
 |------|----------------|
 | `cmd/cli/`, `cmd/daemon/` | Entrypoints, flag/telemetry setup, DI wiring |
 | `commands/` | CLI commands (`urfave/cli/v3`), one file per command; `base.go` holds injected services |
-| `daemon/` | Unix socket server, Watermill pub/sub, OTEL gRPC collector, batchers, periodic timers |
+| `daemon/` | Unix socket server, Watermill pub/sub, OTEL gRPC and HTTP receivers, batchers, periodic timers |
 | `model/` | Config, API clients, crypto, command stores, shell hooks, service installers, dotfiles, vault helpers |
-| `agenthook/` | Cursor & Antigravity hook normalization, PR URL extraction, pass-through responses (no dependency on `model`) |
+| `agenthook/` | Grok Build & Antigravity hook normalization, PR URL extraction, pass-through responses (no dependency on `model`) |
 | `stloader/` | Terminal spinner/loader helper |
 | `perf/` | Standalone Go module for `shelltime track` latency benchmarks and release diff reporting |
 | `fixtures/`, `docs/` | Reusable test fixtures and user-facing documentation (`CONFIG.md`, `AI_AGENTS.md`, `CC_STATUSLINE.md`, `VAULT.md`) |
@@ -58,12 +60,13 @@ Keep code within these package boundaries — do not mix CLI wiring, daemon inte
   - `commands`, `daemon`, `model`, and `agenthook` `TestMain` stub `agenthook.OSUserLookup` (OS user `antigravity` triggers cloud detection).
   - `daemon` and `model` `TestMain` set a temporary `HOME` so queued retry files (`sync-pending.jsonl`, `coding-heartbeat.data.log`) never pollute `~/.shelltime`.
   - `daemon` `TestMain` stubs `fetchAntigravityQuotaFunc` (never runs host `agy`).
+  - Tests that touch Grok Build files set both `HOME` and `GROK_HOME`: `GROK_HOME` wins over `~/.grok`, and no `TestMain` clears it.
   - Vault Podman tests swap `vaultPodman` and `vaultSelf` (never run host `podman`).
 
 ## Architecture & Key Invariants
 
 ### CLI & Dependency Injection
-- **CLI framework**: `github.com/urfave/cli/v3`. Every command **must** set `StopOnNthArg: flagsEndAtFirstArg` (`commands/cli_parse.go`) so flag parsing stops at the first positional argument (matching v2; essential for `vault run` and pass-through args).
+- **CLI framework**: `github.com/urfave/cli/v3`. Every command with an `Action` **must** set `StopOnNthArg: flagsEndAtFirstArg` (`commands/cli_parse.go`) so flag parsing stops at the first positional argument (matching v2; essential for `vault run` and pass-through args).
 - **Services** (`model/`): `ConfigService`, `AIService` (SSE streaming via `POST /api/v1/ai/command-suggest`), and `CommandService` (binary lookup with fallback paths for the daemon's limited `PATH`). Injected in `cmd/cli/main.go` via `commands.InjectVar()` and `commands.InjectAIService()`.
 - **Error reporting** (`commands/exit.go`): `main` logs errors where `ShouldLog(err)` is true, prints via `ReportError` unless already `reported(err)`, and exits with `ExitCode(err)` (`VaultRunExitError` forwards the child command's exit code).
 
@@ -81,10 +84,10 @@ Keep code within these package boundaries — do not mix CLI wiring, daemon inte
 |---------------------|---------|--------------|
 | **Track flush timer** | `daemon/track_flush.go`, `daemon/handlers.track.go` | Uploads first command immediately, then on `flushCount` or `flushInterval` (default 30s, min 5s). Single `time.AfterFunc` publishes internal-only `track_flush`; exponential backoff up to 30m on failure. |
 | **Heartbeat resync** | `daemon/handlers.heartbeat.go`, `daemon/heartbeat_resync.go` | Socket returns `{"status":"disabled"}` if code tracking is off. Posts to `/api/v1/heartbeats`; failed/shutdown-drained batches append to `~/.shelltime/coding-heartbeat.data.log` and retry every 30m in chunks ≤500. |
-| **Sync circuit breaker** | `daemon/sync_circuit_breaker.go` | Persists failed syncs to `~/.shelltime/sync-pending.jsonl` (locked read-republish-rewrite) with hourly recovery. |
-| **AICodeOtel server** | `daemon/aicode_otel*.go` | gRPC OTLP collector on `:54027` (`aiCodeOtel.grpcPort`) forwarding metrics, logs, and spans to `/api/v1/cc/otel`. Drops unused Codex `sse_event`s (`isUnusedCodexSSEEvent`), caps long attributes at `AICodeOtelMaxLongAttributeBytes` (16 KB), tags `ccr.session.id` in Claude Code cloud VMs. |
-| **Agent hook batcher** | `daemon/agent_hooks.go` | Batches Cursor/Antigravity events to `/api/v1/agent-hooks` (2s or 100 events), dispatches extracted `PullRequestURLs` to `/api/v1/cc/session-pull-requests` (never sends raw tool output), retries `~/.shelltime/agent-hooks.pending.jsonl` every 30m (`flock` `agent-hooks.pending.lock`, ≤50ms wait). |
-| **Usage sync (10m)** | `daemon/usage_sync.go`, `daemon/cc_info_timer.go`, `daemon/*_usage_sync.go` | Runs only while each tool is active (`usageSyncInterval`): Claude Code (`/api/v1/anthropic-usage`, OAuth from macOS Keychain or `~/.claude/.credentials.json` + statusline cache), Codex (`/api/v1/codex-usage`), Cursor (`/api/v1/cursor-usage` + `/api/v1/cc/backfill`), Antigravity (`agy usage --json` → `/api/v1/antigravity-usage` + SQLite DB scan → `/api/v1/cc/backfill`). |
+| **Sync circuit breaker** | `daemon/circuit_breaker.go` | Persists failed syncs to `~/.shelltime/sync-pending.jsonl` (locked read-republish-rewrite) with hourly recovery. |
+| **AICodeOtel server** | `daemon/aicode_otel*.go` | OTLP receivers on `:54027` (gRPC, `aiCodeOtel.grpcPort`: Claude Code, Codex) and `:54028` (HTTP, `aiCodeOtel.httpPort`: Grok Build), sharing one processor that forwards metrics, logs, and spans to `/api/v1/cc/otel`. Drops unused Codex `sse_event`s (`isUnusedCodexSSEEvent`), caps long attributes at `AICodeOtelMaxLongAttributeBytes` (16 KB), tags `ccr.session.id` in Claude Code cloud VMs. |
+| **Agent hook batcher** | `daemon/agent_hooks.go`, `daemon/agent_hooks_resync.go` | Batches Grok Build/Antigravity events to `/api/v1/agent-hooks` (2s or 100 events), dispatches extracted `PullRequestURLs` to `/api/v1/cc/session-pull-requests` (never sends raw tool output), retries `~/.shelltime/agent-hooks.pending.jsonl` every 30m (`flock` `agent-hooks.pending.lock`, ≤50ms wait). |
+| **Usage sync (10m)** | `daemon/usage_sync.go`, `daemon/cc_info_timer.go`, `daemon/*_usage_sync.go` | Runs only while each tool is active (`usageSyncInterval`): Claude Code (`/api/v1/anthropic-usage`, OAuth from macOS Keychain or `~/.claude/.credentials.json` + statusline cache), Codex (`/api/v1/codex-usage`), Grok Build (`/api/v1/cursor-usage` + `/api/v1/cc/backfill`), Antigravity (`agy usage --json` → `/api/v1/antigravity-usage` + SQLite DB scan → `/api/v1/cc/backfill`). |
 | **Project migration** | `daemon/project_migration.go`, `model/project_migration.go` | One-time startup migration mapping folder projects to git repos (writes `~/.shelltime/project-repositories.v1` only when `Complete`; skipped in `aiCloudOnly`). Manual trigger: `shelltime cc projects`. |
 | **Log cleanup** | `daemon/cleanup_timer.go` | 24h periodic oversized log cleanup. |
 
@@ -98,11 +101,22 @@ Keep code within these package boundaries — do not mix CLI wiring, daemon inte
   - **Do not expire unmatched `pre` entries by age**, and **do not remove `BuildTrackingData`'s unmatched-post skip** (it prevents stray posts from pre-0.1.94 hook scripts from uploading).
 - **Bolt store** (`storage.engine: bolt`): Daemon-owned due to bbolt's exclusive file lock.
 
+### AI Telemetry (OTEL & Backfill)
+- **Token counts**: Send what the server expects per client type. Codex input is forwarded raw, cache reads and writes included. Claude Code input is already uncached. Grok Build input is converted with `model.UncachedInputTokens`, live and in backfill; skip it and cached tokens are counted and priced twice.
+- **Grok Build** (`daemon/aicode_otel_grok.go`): `normalizeGrokEvent` also unwraps `<user_query>` (the server drops a prompt that is only an XML element) and reads the session's folder from `$GROK_HOME`, since its telemetry carries none.
+- **Install commands** edit the user's own config files: change only ShellTime's managed keys (`grokOtelManagedSettings` and its Codex and Claude counterparts) and keep everything else.
+- **Ports**: `cc`, `codex`, and `grok install` always write the default ports, so a custom `grpcPort`/`httpPort` drops that usage (`shelltime doctor` reports it).
+
+### Privacy Filters
+- **Data masking** (`model.MaskSensitiveTokens`) masks **JWTs only**. Never document it as covering API keys or passwords; those need `exclude` patterns.
+- **Hook events** pass through `model.ApplyAgentHookPrivacy` (exclude → vault redaction → masking → `agentHooks.sendContent`) before they are sent or written to the pending file.
+
 ### Git Repository Resolution & Agent Hooks
 - **Git repos** (`model/git_repository.go`): `GitRepositoryResolver` resolves `origin` → `upstream` → first remote via `git` (`LC_ALL=C`, 2s budget, deduped goroutines to survive hung mounts) and canonicalizes to `https://<host>/<path>` (`vcs.repository.url.full`). `aiCodeOtel.sendRepository: false` disables resolution, strips the attribute, and skips migration.
 - **Agent hooks** (`agenthook/`, `commands/agent_hooks_install.go`, `commands/hook_ingest.go`):
   - Installs self-contained POSIX sh hooks into repo (`.cursor/hooks.json`, `.agents/hooks.json`) or `--global` (`~/.cursor/hooks.json`, `~/.gemini/config/hooks.json` group `shelltime-global`). Refuses Windows, home directory as project root, and non-strict JSON / BOM / comments. Never register `PreToolUse`.
   - `hook-ingest` **must** write `agenthook.PassThrough` to stdout exactly once (even on panic) and exit 0.
+  - Grok Build's terminal UI also runs `.cursor/hooks.json`: `hook-ingest` skips events with `GROK_HOOK_EVENT` set when its own OTEL reaches the daemon (`grokReportsToDaemon`), so nothing is counted twice.
   - Project hooks yield to active global hooks locally (`YieldToUserHooks`), except in cloud sessions.
   - Antigravity remote agents (`JULES_SESSION_ID`) invoke `hook-ingest --agent agy --event ShellCommand` and persist a per-VM session UUID in `~/.shelltime/agy-remote-session`.
 

@@ -10,10 +10,11 @@ This is a Go monorepo for the ShellTime CLI and daemon.
 
 - `cmd/cli/main.go`: CLI entrypoint for `shelltime`
 - `cmd/daemon/main.go`: daemon entrypoint for `shelltime-daemon`
+- `agenthook/`: Grok Build and Antigravity hook normalization (no dependency on `model/`)
 - `commands/`: CLI command definitions and user-facing command behavior
 - `daemon/`: background services, socket handling, processors, and OTEL handlers
 - `model/`: config, API clients, shell integrations, crypto, and shared domain logic
-- `docs/`: user-facing docs such as `CONFIG.md` and `CC_STATUSLINE.md`
+- `docs/`: user-facing docs (`CONFIG.md`, `AI_AGENTS.md`, `CC_STATUSLINE.md`, `VAULT.md`)
 - `fixtures/`: reusable test fixtures
 - `perf/`: separate Go module that benchmarks the real `shelltime track` process, plus the CI comparison tooling
 
@@ -56,10 +57,11 @@ When command behavior, the setup flow, config formats, or integrations change, u
 
 - `README.md`: concise user-facing overview, install/setup flow, current command surface, and links
 - `docs/CONFIG.md`: detailed config semantics, file locations, defaults, and OTEL settings
-- `docs/AI_AGENTS.md`: Claude Code, Codex, Cursor, and Antigravity integration, cloud agent, and backfill details
+- `docs/AI_AGENTS.md`: Claude Code, Codex, Grok Build (formerly Cursor), and Antigravity integration, cloud agent, and backfill details
 - `docs/CC_STATUSLINE.md`: Claude Code statusline behavior, formatting, and platform notes
 - `docs/VAULT.md`: Vault workflows, Podman secrets, audit logs, and direct HTTP API usage
 - `AGENTS.md`: contributor and agent workflow guidance for this repo
+- `CLAUDE.md`: architecture, invariants, and test isolation rules; read it before changing `daemon/`, `model/`, or `agenthook/`
 
 Do not leave `README.md` advertising commands that no longer exist, and do not document new commands only in code.
 
