@@ -199,10 +199,7 @@ func ParseGrokSessions(roots []string, opts BackfillOptions) (*BackfillParseResu
 	seenSessions := make(map[string]*BackfillSession)
 
 	for _, root := range roots {
-		groupEntries, err := os.ReadDir(root)
-		if err != nil {
-			continue
-		}
+		groupEntries, _ := os.ReadDir(root)
 		for _, groupEntry := range groupEntries {
 			if !groupEntry.IsDir() {
 				continue
@@ -242,6 +239,7 @@ func ParseGrokSessions(roots []string, opts BackfillOptions) (*BackfillParseResu
 				}
 			}
 		}
+		parseGrokUnifiedSessions(root, seenSessions, machine, opts, result)
 	}
 
 	sessions := make([]*BackfillSession, 0, len(seenSessions))
@@ -260,16 +258,16 @@ func ParseGrokSessions(roots []string, opts BackfillOptions) (*BackfillParseResu
 }
 
 // GrokSessionCwd returns the working directory of the session under roots, or "" when no root
-// holds it: <root>/<url-encoded cwd>/<session id>/.
+// holds it: <root>/<url-encoded cwd>/<session id>/, or a 2.x session next to root.
 func GrokSessionCwd(roots []string, sessionID string) string {
 	if sessionID == "" || sessionID == "." || sessionID == ".." || strings.ContainsAny(sessionID, `/\`) {
 		return ""
 	}
 	for _, root := range roots {
-		groups, err := os.ReadDir(root)
-		if err != nil {
-			continue
+		if meta, ok := readGrokUnifiedMeta(filepath.Join(grokUnifiedSessionsDir(root), sessionID)); ok && meta.cwd() != "" {
+			return meta.cwd()
 		}
+		groups, _ := os.ReadDir(root)
 		for _, group := range groups {
 			groupDir := filepath.Join(root, group.Name())
 			if info, err := os.Stat(filepath.Join(groupDir, sessionID)); err != nil || !info.IsDir() {
