@@ -108,7 +108,7 @@ Keep code within these package boundaries — do not mix CLI wiring, daemon inte
 - **Ports**: `cc`, `codex`, and `grok install` always write the default ports, so a custom `grpcPort`/`httpPort` drops that usage (`shelltime doctor` reports it).
 
 ### Privacy Filters
-- **Data masking** (`model.MaskSensitiveTokens`) masks **JWTs only**. Never document it as covering API keys or passwords; those need `exclude` patterns.
+- **Data masking** (`model.MaskSensitiveTokens`) masks secrets by shape (`model/secret_mask.go`: JWTs, private keys, provider key prefixes, URL passwords) and by what they are given to (`model/secret_mask_words.go`: secret-named variables, flags, headers and JSON fields, and the short flags of known programs), reading the line with the vault lexer. It covers tracked commands and agent hook events, **not** Claude Code, Codex and Grok Build OTEL or backfill. It is best effort: never document it as catching every secret. Keep it linear and idempotent, keep references (`$VAR`, `$(…)`) readable, and add a case to `secret_mask_test.go` with every new rule.
 - **Hook events** pass through `model.ApplyAgentHookPrivacy` (exclude → vault redaction → masking → `agentHooks.sendContent`) before they are sent or written to the pending file.
 
 ### Git Repository Resolution & Agent Hooks

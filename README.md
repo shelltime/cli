@@ -208,8 +208,8 @@ See [docs/CONFIG.md](docs/CONFIG.md) for every setting, proxy options, storage e
 
 ## Security & Privacy
 
-- **Exclude patterns** (`exclude`) drop matching commands completely. Use them for commands that carry API keys or passwords.
-- **Data masking** (`dataMasking`, on by default) masks JSON Web Tokens in commands before upload. It does not detect other secrets.
+- **Exclude patterns** (`exclude`) drop matching commands completely. Use them for commands that must never be uploaded.
+- **Data masking** (`dataMasking`, on by default) masks the API keys, tokens and passwords it recognizes in commands, and in what the Grok Build and Antigravity hooks send, before upload. It is best effort: see [what it covers](docs/CONFIG.md#data-masking).
 - **Vault `--value` redaction** replaces inline `--value` arguments with `'***'` across shell tracking, agent hooks, OTEL, and backfills.
 - **E2E encryption** (`encrypted: true`, daemon mode) encrypts command uploads with RSA + AES-GCM and fails closed if key fetch or encryption fails.
 - **Strict permissions & opt-outs**: `shelltime auth` writes `~/.shelltime` (`0700`) and `config.yaml` (`0600`); prompt/response telemetry can be disabled per agent or via `shelltime config disable agentHooks.sendContent`.
