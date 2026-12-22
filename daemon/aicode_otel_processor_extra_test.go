@@ -793,6 +793,7 @@ func TestProcessLogsAndMetrics_GrokBuildAttributes(t *testing.T) {
 						kv("model", strVal("grok-4.7")),
 						kv("duration_secs", dblVal(1.25)),
 						kv("full_command", strVal("go test ./...")),
+						kv("tool_parameters", strVal(`{"full_command":""}`)),
 						kv("error_category", strVal("rate_limit")),
 						kv("client.version", strVal("1.2.3")),
 						kv("input_tokens", intVal(10)),
@@ -813,6 +814,7 @@ func TestProcessLogsAndMetrics_GrokBuildAttributes(t *testing.T) {
 	require.NotNil(t, ev.DurationMs)
 	assert.Equal(t, 1250, *ev.DurationMs)
 	assert.Equal(t, "go test ./...", ev.ToolInput)
+	assert.Equal(t, "go test ./...", ev.ToolParameters["full_command"], "where the server looks for `gh pr create`")
 	assert.Equal(t, "rate_limit", ev.Error)
 	assert.Equal(t, "1.2.3", ev.AppVersion)
 

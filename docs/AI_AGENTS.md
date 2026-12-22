@@ -21,7 +21,7 @@ ShellTime tracks usage, sessions, tokens, costs, quota windows, and pull request
 
 - **Claude Code**: Writes OTEL environment variables into the `env` block of `~/.claude/settings.json` (reaching terminal, desktop, and IDE sessions) and removes legacy shell rc blocks. Restart running sessions afterward.
 - **Codex**: Merges ShellTime's managed keys into the `[otel]` table of `~/.codex/config.toml` while preserving your other `[otel]` settings.
-- **Grok Build TUI**: Merges ShellTime's managed `otel_*` keys into `[telemetry]` in `$GROK_HOME/config.toml` (default `~/.grok/config.toml`) using `otel_protocol = "http/protobuf"`, preserving all other settings.
+- **Grok Build TUI**: Merges ShellTime's managed `otel_*` keys into `[telemetry]` in `$GROK_HOME/config.toml` (default `~/.grok/config.toml`) using `otel_protocol = "http/protobuf"`, preserving all other settings and your comments.
 
 ### Telemetry privacy controls
 
@@ -47,7 +47,7 @@ See [docs/CC_STATUSLINE.md](CC_STATUSLINE.md) for statusline setup, output symbo
 
 Grok Build Agents Window (Desktop App & Cloud Agents, formerly Cursor) and Google Antigravity integrate via native lifecycle hooks. Each hook invokes `shelltime hook-ingest`, passes the event to the daemon (or queues it in `~/.shelltime/agent-hooks.pending.jsonl` when the daemon is stopped), and immediately returns a pass-through response so the agent is never blocked or altered.
 
-> **Automatic deduplication:** When Grok Build TUI runs with `[compat.cursor] hooks = true` (default) and native Grok OTEL is already configured in `~/.grok/config.toml`, `shelltime hook-ingest` detects `GROK_HOOK_EVENT` and skips recording the compat hook so sessions are never double-counted.
+> **Automatic deduplication:** When Grok Build TUI runs with `[compat.cursor] hooks = true` (default) and its native OTEL already reaches the daemon (`~/.grok/config.toml` points at the HTTP receiver and `aiCodeOtel` is enabled on its default port), `shelltime hook-ingest` detects `GROK_HOOK_EVENT` and skips recording the compat hook so sessions are never double-counted.
 
 ### Repository hooks (default — works with Cloud Agents)
 
@@ -152,5 +152,5 @@ ShellTime groups coding agent sessions by git repository (`https://<host>/<path>
 ShellTime links opened pull requests back to the AI session that created them:
 
 - **Claude Code**: The [ShellTime Claude Code mod](https://github.com/shelltime/claude-code-mods) detects `gh pr create` and runs `shelltime cc pr --session-id <id> <url>...` (sends via daemon or directly; idempotent).
-- **Grok Build & Antigravity**: `shelltime hook-ingest` extracts created PR URLs from successful `gh pr create` and GitHub MCP `create_pull_request` calls without storing raw tool output.
+- **Grok Build Agents Window & Antigravity**: `shelltime hook-ingest` extracts created PR URLs from successful `gh pr create` and GitHub MCP `create_pull_request` calls without storing raw tool output.
 - **Server-side fallback**: For Codex, Grok Build TUI, or sessions without local PR capture, ShellTime detects PR creation in forwarded telemetry and confirms it via the ShellTime GitHub App (requires connecting the GitHub App in your ShellTime settings).

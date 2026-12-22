@@ -2,6 +2,7 @@ package commands
 
 import (
 	"context"
+	"errors"
 
 	"github.com/gookit/color"
 	"github.com/malamtime/cli/model"
@@ -76,25 +77,23 @@ func commandGrokInstall(ctx context.Context, c *cli.Command) error {
 		return reported(cli.Exit("cannot combine --otel-only and --hooks-only", 1))
 	}
 
+	// The two are independent: hooks that can't be installed here (the home folder, Windows)
+	// don't keep the Terminal UI from reporting.
+	var hooksErr, otelErr error
 	if !otelOnly {
-		if err := installAgentHooks(cursorHooks, global); err != nil {
-			return err
-		}
+		hooksErr = installAgentHooks(cursorHooks, global)
 	}
-
 	if !hooksOnly {
-		if err := installGrokOtelConfig(); err != nil {
-			return err
-		}
+		otelErr = installGrokOtelConfig()
 	}
 
-	if !otelOnly {
+	if !otelOnly && hooksErr == nil {
 		printAgentHooksPrivacyNote("Grok Build")
 	}
-	if !hooksOnly {
+	if !hooksOnly && otelErr == nil {
 		printGrokOtelPrivacyNote()
 	}
-	return nil
+	return errors.Join(hooksErr, otelErr)
 }
 
 func commandGrokUninstall(ctx context.Context, c *cli.Command) error {
@@ -114,13 +113,14 @@ func commandGrokUninstall(ctx context.Context, c *cli.Command) error {
 		return uninstallAgentHooks(cursorHooks, global)
 	}
 
-	hookErr := uninstallAgentHooks(cursorHooks, false)
-	if ok, err := model.NewGrokOtelConfigService().Check(); err == nil && ok {
-		if err := uninstallGrokOtelConfig(); err != nil && hookErr == nil {
-			return err
-		}
+	hooksErr := uninstallAgentHooks(cursorHooks, false)
+	var otelErr error
+	// Also with otel_enabled off, or the gRPC endpoint an older version may have left
+	endpoint, err := model.NewGrokOtelConfigService().Endpoint()
+	if err != nil || endpoint == model.AICodeOtelHTTPEndpoint || endpoint == model.AICodeOtelEndpoint {
+		otelErr = uninstallGrokOtelConfig()
 	}
-	return hookErr
+	return errors.Join(hooksErr, otelErr)
 }
 
 // installGrokOtelConfig is `grok install --otel-only` without the privacy note, which init leaves out.

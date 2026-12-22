@@ -1070,7 +1070,7 @@ func doctorCheckGrokOtel(env *doctorEnv) []doctorResult {
 		result.Message = fmt.Sprintf("Grok Build sends usage to %s instead of shelltime's HTTP receiver (%s).", endpoint, model.AICodeOtelHTTPEndpoint)
 		result.Fix = fixHint
 		result.AutoFix = fix
-	case protoErr == nil && protocol != "" && protocol != "http/protobuf" && protocol != "http/json":
+	case protoErr == nil && !model.GrokOtelProtocolServed(protocol):
 		result.Status = doctorFail
 		result.Message = fmt.Sprintf("Grok Build uses OTEL protocol %q instead of \"http/protobuf\", which shelltime's HTTP receiver expects.", protocol)
 		result.Fix = fixHint

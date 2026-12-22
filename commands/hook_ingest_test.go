@@ -840,14 +840,14 @@ func TestHookIngest_SkipsGrokCompatHookWhenOtelConfigured(t *testing.T) {
 		}
 		return ""
 	}
-	grokOtelConfigured = func() bool { return true }
+	grokOtelConfigured = func(context.Context) bool { return true }
 
 	h.run(t, "--agent", "cursor", "--event", "beforeSubmitPrompt")
 	h.assertOnlyReply(t, `{"continue":true}`)
 	assert.Empty(t, pendingHookEvents(t), "compat hook must not double-count when Grok OTEL is configured")
 
 	// When Grok OTEL is NOT configured, the compat hook still records normally.
-	grokOtelConfigured = func() bool { return false }
+	grokOtelConfigured = func(context.Context) bool { return false }
 	hookIngestStdin = strings.NewReader(cursorPromptPayload)
 	h.stdout.Reset()
 	h.config.On("ReadConfigFile", mock.Anything).Return(model.ShellTimeConfig{}, nil)
@@ -855,4 +855,36 @@ func TestHookIngest_SkipsGrokCompatHookWhenOtelConfigured(t *testing.T) {
 	h.run(t, "--agent", "cursor", "--event", "beforeSubmitPrompt")
 	h.assertOnlyReply(t, `{"continue":true}`)
 	require.Len(t, pendingHookEvents(t), 1)
+}
+
+// The compat hook is skipped only when the daemon takes Grok Build's own telemetry; otherwise it
+// is the only record of the session.
+func TestGrokReportsToDaemon(t *testing.T) {
+	on, off := true, false
+	tests := []struct {
+		name     string
+		endpoint string
+		otel     *model.AICodeOtel
+		readErr  error
+		want     bool
+	}{
+		{name: "received", endpoint: model.AICodeOtelHTTPEndpoint, otel: &model.AICodeOtel{Enabled: &on, HTTPPort: model.DefaultAICodeOtelHTTPPort}, want: true},
+		{name: "receiver off", endpoint: model.AICodeOtelHTTPEndpoint, otel: &model.AICodeOtel{Enabled: &off}},
+		{name: "receiver not set up", endpoint: model.AICodeOtelHTTPEndpoint},
+		{name: "receiver on another port", endpoint: model.AICodeOtelHTTPEndpoint, otel: &model.AICodeOtel{Enabled: &on, HTTPPort: 4318}},
+		{name: "grpc receiver", endpoint: model.AICodeOtelEndpoint, otel: &model.AICodeOtel{Enabled: &on}},
+		{name: "unreadable config", endpoint: model.AICodeOtelHTTPEndpoint, otel: &model.AICodeOtel{Enabled: &on}, readErr: errors.New("bad config")},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := setupHookIngest(t, strings.NewReader(""))
+			h.config.On("ReadConfigFile", mock.Anything).Return(model.ShellTimeConfig{AICodeOtel: tt.otel}, tt.readErr).Maybe()
+			grokHome := t.TempDir()
+			t.Setenv("GROK_HOME", grokHome)
+			require.NoError(t, os.WriteFile(filepath.Join(grokHome, "config.toml"),
+				[]byte("[telemetry]\notel_enabled = true\notel_endpoint = \""+tt.endpoint+"\"\n"), 0644))
+
+			assert.Equal(t, tt.want, grokReportsToDaemon(t.Context()))
+		})
+	}
 }

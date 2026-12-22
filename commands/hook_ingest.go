@@ -38,10 +38,7 @@ var (
 	// hookIngestRawArgs are the command line arguments, read when urfave/cli couldn't parse
 	// them.
 	hookIngestRawArgs  = func() []string { return os.Args }
-	grokOtelConfigured = func() bool {
-		ok, err := model.NewGrokOtelConfigService().Check()
-		return err == nil && ok
-	}
+	grokOtelConfigured = grokReportsToDaemon
 )
 
 // HookIngestCommand is what the Grok Build (formerly Cursor) and Antigravity hooks run
@@ -93,6 +90,21 @@ var HookIngestCommand = &cli.Command{
 		runHookIngest(ctx, agent, event, project)
 		return nil
 	},
+}
+
+// grokReportsToDaemon reports whether Grok Build's own telemetry reaches the daemon: its config
+// points at the daemon's HTTP receiver, and the daemon runs one there.
+func grokReportsToDaemon(ctx context.Context) bool {
+	if ok, err := model.NewGrokOtelConfigService().Check(); err != nil || !ok {
+		return false
+	}
+	config, err := configService.ReadConfigFile(ctx)
+	if err != nil {
+		return false
+	}
+	otel := config.AICodeOtel
+	return otel != nil && otel.Enabled != nil && *otel.Enabled &&
+		(otel.HTTPPort == 0 || otel.HTTPPort == model.DefaultAICodeOtelHTTPPort)
 }
 
 // runHookIngest answers the hook on stdout, then records its event: through the daemon when
@@ -153,8 +165,10 @@ func runHookIngest(ctx context.Context, agent, event string, project bool) {
 	}
 	// Grok Build TUI also executes .cursor/hooks.json by default ([compat.cursor] hooks = true)
 	// and marks its hook subprocesses with GROK_HOOK_EVENT. When Grok Build's native OTEL export
-	// is already pointed at ShellTime, skip recording the compat hook to avoid double-counting.
-	if ev.Agent == agenthook.AgentCursor && hookIngestGetenv("GROK_HOOK_EVENT") != "" && grokOtelConfigured() {
+	// already reaches the daemon, skip recording the compat hook to avoid double-counting. The
+	// telemetry carries its prompts, tool calls and commands, from which the server finds pull
+	// requests too.
+	if ev.Agent == agenthook.AgentCursor && hookIngestGetenv("GROK_HOOK_EVENT") != "" && grokOtelConfigured(ctx) {
 		slog.Debug("hook-ingest: skipping Grok Build compat hook because Grok OTEL is configured",
 			slog.String("event", ev.HookEventName))
 		return

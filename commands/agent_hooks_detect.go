@@ -3,6 +3,8 @@ package commands
 import (
 	"os"
 	"path/filepath"
+
+	"github.com/malamtime/cli/model"
 )
 
 // grokTUIDetected reports whether Grok Build Terminal UI looks installed: $GROK_HOME / ~/.grok
@@ -23,11 +25,12 @@ func cursorDetected(lookPath func(string) (string, error)) bool {
 }
 
 func grokHomeDirExists() bool {
-	if custom := os.Getenv("GROK_HOME"); custom != "" {
-		info, err := os.Stat(custom)
-		return err == nil && info.IsDir()
+	home := model.ResolveGrokHome()
+	if home == "" {
+		return false
 	}
-	return homeDirExists(".grok")
+	info, err := os.Stat(home)
+	return err == nil && info.IsDir()
 }
 
 // antigravityDetected reports whether Google Antigravity looks installed: the app's or the

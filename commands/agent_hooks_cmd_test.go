@@ -86,7 +86,7 @@ func TestCursorInstallCommand_RefusesInvalidFile(t *testing.T) {
 	err := app.Run(context.Background(), []string{"t", "cursor", "i"})
 	assert.ErrorIs(t, err, model.ErrHookFileInvalid)
 	assert.Contains(t, out.String(), "Failed to install the Grok Build hooks")
-	assert.NotContains(t, out.String(), "Privacy")
+	assert.NotContains(t, out.String(), "the Grok Build hooks send your prompts")
 }
 
 func TestCursorInstallCommand_RefusesWindows(t *testing.T) {

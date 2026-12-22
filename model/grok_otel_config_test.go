@@ -113,3 +113,146 @@ otel_protocol = "http/protobuf"
 	assert.Contains(t, missing, "otel_logs_exporter")
 	assert.Contains(t, missing, "otel_log_user_prompts")
 }
+
+// Install and Uninstall touch only the lines of the keys they manage, so what the user wrote
+// around them, comments included, comes back byte for byte.
+func TestGrokOtelConfigService_KeepsTheFileAsWritten(t *testing.T) {
+	managed := `otel_enabled = true
+otel_metrics_exporter = "otlp"
+otel_logs_exporter = "otlp"
+otel_protocol = "http/protobuf"
+otel_log_user_prompts = true
+otel_log_assistant_responses = true
+otel_log_tool_details = true
+otel_log_tool_content = false
+otel_endpoint = "` + AICodeOtelHTTPEndpoint + `"
+`
+	tests := []struct {
+		name, before, installed, after string
+	}{
+		{
+			name:      "a table of the user's own",
+			before:    "# my models\nmodel = \"grok-4.7\" # fast\n\n[telemetry] # mine\n# keep this\nevents_url = \"https://e.example\"\n\n[ui]\ntheme = \"dark\"\n",
+			installed: "# my models\nmodel = \"grok-4.7\" # fast\n\n[telemetry] # mine\n" + managed + "# keep this\nevents_url = \"https://e.example\"\n\n[ui]\ntheme = \"dark\"\n",
+		},
+		{
+			name:      "no table",
+			before:    "z = 1\n# last word\na = 2\n",
+			installed: "z = 1\n# last word\na = 2\n\n[telemetry]\n" + managed,
+			after:     "z = 1\n# last word\na = 2\n\n",
+		},
+		{
+			name:      "no final newline",
+			before:    "a = 2",
+			installed: "a = 2\n\n[telemetry]\n" + managed,
+			after:     "a = 2\n\n",
+		},
+		{
+			name:      "an empty table before another",
+			before:    "[telemetry]\n[ui]\ntheme = \"dark\"\n",
+			installed: "[telemetry]\n" + managed + "[ui]\ntheme = \"dark\"\n",
+			after:     "[ui]\ntheme = \"dark\"\n",
+		},
+		{
+			name:   "keys set already",
+			before: "[telemetry]\notel_endpoint = 'https://old.example' # was ours\nx = 1\notel_enabled = false\n",
+			installed: "[telemetry]\n" + `otel_metrics_exporter = "otlp"
+otel_logs_exporter = "otlp"
+otel_protocol = "http/protobuf"
+otel_log_user_prompts = true
+otel_log_assistant_responses = true
+otel_log_tool_details = true
+otel_log_tool_content = false
+` + "otel_endpoint = \"" + AICodeOtelHTTPEndpoint + "\" # was ours\nx = 1\notel_enabled = true\n",
+			after: "[telemetry]\nx = 1\n",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "config.toml")
+			require.NoError(t, os.WriteFile(path, []byte(tt.before), 0600))
+			svc := NewGrokOtelConfigServiceAt(path)
+
+			require.NoError(t, svc.Install())
+			data, err := os.ReadFile(path)
+			require.NoError(t, err)
+			assert.Equal(t, tt.installed, string(data))
+			require.NoError(t, svc.Install(), "again changes nothing")
+			data, _ = os.ReadFile(path)
+			assert.Equal(t, tt.installed, string(data))
+
+			require.NoError(t, svc.Uninstall())
+			data, err = os.ReadFile(path)
+			require.NoError(t, err)
+			want := tt.after
+			if want == "" {
+				want = tt.before
+			}
+			assert.Equal(t, want, string(data))
+
+			info, err := os.Stat(path)
+			require.NoError(t, err)
+			assert.Equal(t, os.FileMode(0600), info.Mode().Perm(), "a private config stays private")
+			entries, err := os.ReadDir(filepath.Dir(path))
+			require.NoError(t, err)
+			assert.Len(t, entries, 1, "no temporary file left behind")
+		})
+	}
+}
+
+// A [telemetry] written in a shape the line edit doesn't handle still ends up right.
+func TestGrokOtelConfigService_OtherTableShapes(t *testing.T) {
+	for name, before := range map[string]string{
+		"inline table":     "telemetry = { events_url = \"https://e.example\" }\n",
+		"dotted keys":      "telemetry.events_url = \"https://e.example\"\n",
+		"quoted header":    "[\"telemetry\"]\nevents_url = \"https://e.example\"\n",
+		"a value to undo":  "[telemetry]\nevents_url = \"https://e.example\"\notel_endpoint = [\"a\"]\n",
+		"multiline string": "[telemetry]\notel_endpoint = \"\"\"\nhttps://a\"\"\"\nevents_url = \"https://e.example\"\n",
+		"crlf":             "[telemetry]\r\nevents_url = \"https://e.example\"\r\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "config.toml")
+			require.NoError(t, os.WriteFile(path, []byte(before), 0644))
+			svc := NewGrokOtelConfigServiceAt(path)
+
+			require.NoError(t, svc.Install())
+			ok, err := svc.Check()
+			require.NoError(t, err)
+			assert.True(t, ok)
+
+			require.NoError(t, svc.Uninstall())
+			data, err := os.ReadFile(path)
+			require.NoError(t, err)
+			var got map[string]any
+			require.NoError(t, toml.Unmarshal(data, &got))
+			assert.Equal(t, map[string]any{"telemetry": map[string]any{"events_url": "https://e.example"}}, got)
+		})
+	}
+}
+
+func TestGrokOtelConfigService_CheckNeedsWhatTheDaemonServes(t *testing.T) {
+	tests := []struct {
+		name, endpoint, protocol string
+		want                     bool
+	}{
+		{"http", AICodeOtelHTTPEndpoint, "http/protobuf", true},
+		{"http json", AICodeOtelHTTPEndpoint, "http/json", true},
+		{"no protocol", AICodeOtelHTTPEndpoint, "", true},
+		{"grpc protocol", AICodeOtelHTTPEndpoint, "grpc", false},
+		{"grpc receiver", AICodeOtelEndpoint, "grpc", false},
+		{"another collector", "https://otel.example", "http/protobuf", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "config.toml")
+			body := "[telemetry]\notel_enabled = true\notel_endpoint = \"" + tt.endpoint + "\"\n"
+			if tt.protocol != "" {
+				body += "otel_protocol = \"" + tt.protocol + "\"\n"
+			}
+			require.NoError(t, os.WriteFile(path, []byte(body), 0644))
+			ok, err := NewGrokOtelConfigServiceAt(path).Check()
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, ok)
+		})
+	}
+}
