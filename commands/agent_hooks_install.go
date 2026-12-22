@@ -43,13 +43,13 @@ type agentHooks struct {
 }
 
 var cursorHooks = agentHooks{
-	name:    "Cursor",
+	name:    "Grok Build",
 	project: func(root string) agentHooksFile { return model.NewCursorProjectHooksService(root) },
 	global:  func() agentHooksFile { return model.NewCursorHooksService() },
-	commit:  "Commit it: Cursor Cloud Agents run only the hooks in the repository.",
-	cloud:   "Cursor Cloud Agents run only a repository's .cursor/hooks.json: run `shelltime cursor install` in the repository for those.",
-	restart: "Restart Cursor (the IDE and any running cursor-agent sessions) to apply them.",
-	command: "shelltime cursor install",
+	commit:  "Commit it: Grok Build Cloud Agents run only the hooks in the repository.",
+	cloud:   "Grok Build Cloud Agents run only a repository's .cursor/hooks.json: run `shelltime grok install` in the repository for those.",
+	restart: "Restart Grok Build (the Agents Window and any running CLI sessions) to apply them.",
+	command: "shelltime grok install",
 }
 
 var antigravityHooks = agentHooks{

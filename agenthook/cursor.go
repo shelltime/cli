@@ -29,19 +29,24 @@ var CursorEvents = []string{
 	CursorSessionEnd,
 }
 
-// normalizeCursor maps a Cursor hook payload (snake_case) onto ev.
+// normalizeCursor maps a Grok Build / Cursor hook payload (snake_case or camelCase) onto ev.
 func normalizeCursor(ev *Event, event string, p payload, getenv func(string) string) {
 	ev.Surface = cursorSurface(getenv)
 	// Tool events sometimes come with an empty conversation_id; the daemon fills it in
-	ev.SessionID = p.str("conversation_id")
-	if ev.SessionID == "" {
-		ev.SessionID = p.str("session_id")
-	}
-	ev.Model = p.str("model")
-	if ev.Model == "" {
-		ev.Model = p.str("model_id")
-	}
-	ev.Workspace = firstWorkspace(p.strs("workspace_roots"), p.str("cwd"), getenv("CURSOR_PROJECT_DIR"))
+	ev.SessionID = firstNonEmptyStr(
+		p.str("conversation_id"),
+		p.str("session_id"),
+		p.str("sessionId"),
+		getenv("GROK_SESSION_ID"),
+	)
+	ev.Model = firstNonEmptyStr(p.str("model"), p.str("model_id"), p.str("modelId"))
+	ev.Workspace = firstWorkspace(
+		p.strs("workspace_roots"),
+		p.str("workspaceRoot"),
+		p.str("cwd"),
+		getenv("GROK_WORKSPACE_ROOT"),
+		getenv("CURSOR_PROJECT_DIR"),
+	)
 	p.setStringMetadata(ev, "cursor_version", "cursor_version")
 	p.setStringMetadata(ev, "generation_id", "generation_id")
 	p.setStringMetadata(ev, "model_id", "model_id")
@@ -51,8 +56,14 @@ func normalizeCursor(ev *Event, event string, p payload, getenv func(string) str
 		ev.SetMetadata("remote_workspace", true)
 	}
 
+	toolName := firstNonEmptyStr(p.str("tool_name"), p.str("toolName"))
+	toolInputRaw := p["tool_input"]
+	if len(toolInputRaw) == 0 {
+		toolInputRaw = p["toolInput"]
+	}
+
 	switch strings.ToLower(event) {
-	case strings.ToLower(CursorBeforeSubmitPrompt):
+	case strings.ToLower(CursorBeforeSubmitPrompt), "userpromptsubmit":
 		ev.EventType = EventPromptSubmit
 		ev.Prompt = p.str("prompt")
 		if paths := cursorAttachmentPaths(p); len(paths) > 0 {
@@ -61,9 +72,16 @@ func normalizeCursor(ev *Event, event string, p payload, getenv func(string) str
 	case strings.ToLower(CursorPostToolUse):
 		ev.EventType = EventToolUse
 		ev.Status = StatusOK
-		applyToolInput(ev, p.str("tool_name"), p["tool_input"])
-		ev.DurationMs = durationMs(p.number("duration"))
+		applyToolInput(ev, toolName, toolInputRaw)
+		if d, ok := p.number("duration"); ok {
+			ev.DurationMs = durationMs(d, true)
+		} else if d, ok := p.number("durationMs"); ok {
+			ev.DurationMs = durationMs(d, true)
+		}
 		p.setStringMetadata(ev, "tool_use_id", "tool_use_id")
+		if _, ok := ev.Metadata["tool_use_id"]; !ok {
+			p.setStringMetadata(ev, "toolUseId", "tool_use_id")
+		}
 		// tool_output is never collected: it can be large and hold anything the tool read.
 		// For PR-creating tool calls we only extract normalized PR URLs for the daemon to link.
 		if isPRCreateToolCall(ev.ToolName, ev.Command) {
@@ -71,19 +89,26 @@ func normalizeCursor(ev *Event, event string, p payload, getenv func(string) str
 		}
 	case strings.ToLower(CursorPostToolUseFailure):
 		ev.EventType = EventToolFailure
-		applyToolInput(ev, p.str("tool_name"), p["tool_input"])
+		applyToolInput(ev, toolName, toolInputRaw)
 		ev.Status = p.str("failure_type")
 		if ev.Status == "" {
 			ev.Status = StatusError
 		}
-		ev.Error = p.text("error_message")
-		ev.DurationMs = durationMs(p.number("duration"))
+		ev.Error = firstNonEmptyStr(p.text("error_message"), p.text("errorMessage"), p.text("error"))
+		if d, ok := p.number("duration"); ok {
+			ev.DurationMs = durationMs(d, true)
+		} else if d, ok := p.number("durationMs"); ok {
+			ev.DurationMs = durationMs(d, true)
+		}
 		p.setStringMetadata(ev, "tool_use_id", "tool_use_id")
+		if _, ok := ev.Metadata["tool_use_id"]; !ok {
+			p.setStringMetadata(ev, "toolUseId", "tool_use_id")
+		}
 		p.setStringMetadata(ev, "failure_type", "failure_type")
 		p.setBoolMetadata(ev, "is_interrupt", "is_interrupt")
 	case strings.ToLower(CursorAfterAgentResponse):
 		ev.EventType = EventAgentResponse
-		ev.Response = p.str("text")
+		ev.Response = firstNonEmptyStr(p.str("text"), p.str("response"))
 	case strings.ToLower(CursorStop):
 		ev.EventType = EventStop
 		ev.Status = p.str("status")
@@ -98,12 +123,21 @@ func normalizeCursor(ev *Event, event string, p payload, getenv func(string) str
 	case strings.ToLower(CursorSessionEnd):
 		ev.EventType = EventSessionEnd
 		ev.Status = p.str("final_status")
-		ev.Error = p.text("error_message")
+		ev.Error = firstNonEmptyStr(p.text("error_message"), p.text("errorMessage"))
 		p.setStringMetadata(ev, "reason", "reason")
 		p.setNumberMetadata(ev, "duration_ms", "duration_ms")
 	default:
 		ev.EventType = EventOther
 	}
+}
+
+func firstNonEmptyStr(values ...string) string {
+	for _, v := range values {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
 }
 
 // applyCursorTokenUsage extracts Cursor's per-turn token counts from a stop payload.

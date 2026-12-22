@@ -48,13 +48,13 @@ func TestCursorInstallAndUninstallCommands(t *testing.T) {
 	out.Reset()
 	require.NoError(t, app.Run(context.Background(), []string{"t", "cursor", "install"}))
 	text := stripANSI(out.String())
-	assert.Contains(t, text, "Cursor hooks installed in "+path)
+	assert.Contains(t, text, "Grok Build hooks installed in "+path)
 	assert.Contains(t, text, "The ShellTime hooks in "+userPath+" keep recording your other folders")
-	assert.Contains(t, text, "nothing is counted twice. `shelltime cursor uninstall` removes both.")
-	assert.Contains(t, text, "Commit it: Cursor Cloud Agents run only the hooks in the repository.")
-	assert.Contains(t, text, "Restart Cursor")
+	assert.Contains(t, text, "nothing is counted twice. `shelltime grok uninstall` removes both.")
+	assert.Contains(t, text, "Commit it: Grok Build Cloud Agents run only the hooks in the repository.")
+	assert.Contains(t, text, "Restart Grok Build")
 	assert.Contains(t, text, "SHELLTIME_CLOUD=true")
-	assert.Contains(t, text, "Privacy: the Cursor hooks send your prompts")
+	assert.Contains(t, text, "Privacy: the Grok Build hooks send your prompts")
 	assert.Contains(t, text, "shelltime config disable agentHooks.sendContent")
 
 	status, err := model.NewCursorProjectHooksService(repo).Status()
@@ -85,7 +85,7 @@ func TestCursorInstallCommand_RefusesInvalidFile(t *testing.T) {
 	out := captureColor(t)
 	err := app.Run(context.Background(), []string{"t", "cursor", "i"})
 	assert.ErrorIs(t, err, model.ErrHookFileInvalid)
-	assert.Contains(t, out.String(), "Failed to install the Cursor hooks")
+	assert.Contains(t, out.String(), "Failed to install the Grok Build hooks")
 	assert.NotContains(t, out.String(), "Privacy")
 }
 
@@ -113,8 +113,8 @@ func TestCursorInstallCommand_RefusesTheHomeFolder(t *testing.T) {
 	assert.ErrorIs(t, err, model.ErrHomeIsNotAProject)
 	text := stripANSI(out.String())
 	assert.Contains(t, text, "Failed to find the project")
-	assert.Contains(t, text, "To track Cursor in every folder on this machine, run `shelltime cursor install --global`.")
-	assert.NoFileExists(t, filepath.Join(home, ".cursor", "hooks.json"), "Cursor's user-level file isn't written without --global")
+	assert.Contains(t, text, "To track Grok Build in every folder on this machine, run `shelltime grok install --global`.")
+	assert.NoFileExists(t, filepath.Join(home, ".cursor", "hooks.json"), "Grok Build's user-level file isn't written without --global")
 }
 
 func TestCursorInstallCommand_Global(t *testing.T) {
@@ -134,11 +134,11 @@ func TestCursorInstallCommand_Global(t *testing.T) {
 	out := captureColor(t)
 	require.NoError(t, app.Run(context.Background(), []string{"t", "cursor", "install", "--global"}))
 	text := stripANSI(out.String())
-	assert.Contains(t, text, "Cursor hooks installed in "+userPath)
-	assert.Contains(t, text, "They record Cursor in every folder on this machine")
-	assert.Contains(t, text, "Cursor Cloud Agents run only a repository's .cursor/hooks.json")
-	assert.Contains(t, text, "Restart Cursor")
-	assert.Contains(t, text, "Privacy: the Cursor hooks send your prompts")
+	assert.Contains(t, text, "Grok Build hooks installed in "+userPath)
+	assert.Contains(t, text, "They record Grok Build in every folder on this machine")
+	assert.Contains(t, text, "Grok Build Cloud Agents run only a repository's .cursor/hooks.json")
+	assert.Contains(t, text, "Restart Grok Build")
+	assert.Contains(t, text, "Privacy: the Grok Build hooks send your prompts")
 	assert.NotContains(t, text, "Commit it", "nothing to commit")
 
 	status, err := model.NewCursorHooksService().Status()
@@ -159,7 +159,7 @@ func TestCursorInstallCommand_Global(t *testing.T) {
 	assert.Contains(t, stripANSI(out.String()), "The ShellTime hooks in "+userPath+" keep recording your other folders")
 	out.Reset()
 	require.NoError(t, app.Run(context.Background(), []string{"t", "cursor", "uninstall", "-g"}))
-	assert.Contains(t, stripANSI(out.String()), "Cursor hooks removed from "+userPath)
+	assert.Contains(t, stripANSI(out.String()), "Grok Build hooks removed from "+userPath)
 	status, err = model.NewCursorHooksService().Status()
 	require.NoError(t, err)
 	assert.False(t, status.Present)
@@ -170,7 +170,7 @@ func TestCursorInstallCommand_Global(t *testing.T) {
 
 	out.Reset()
 	require.NoError(t, app.Run(context.Background(), []string{"t", "cursor", "uninstall", "--global"}))
-	assert.Contains(t, stripANSI(out.String()), "No ShellTime hooks for Cursor to remove in "+userPath)
+	assert.Contains(t, stripANSI(out.String()), "No ShellTime hooks for Grok Build to remove in "+userPath)
 }
 
 func TestCursorInstallCommand_GlobalRefusesWindows(t *testing.T) {
@@ -194,7 +194,7 @@ func TestCursorUninstallCommand_GlobalInvalidFileIsAnError(t *testing.T) {
 
 	out := captureColor(t)
 	assert.ErrorIs(t, app.Run(context.Background(), []string{"t", "cursor", "uninstall", "--global"}), model.ErrHookFileInvalid)
-	assert.Contains(t, stripANSI(out.String()), "Failed to remove the Cursor hooks from "+userPath)
+	assert.Contains(t, stripANSI(out.String()), "Failed to remove the Grok Build hooks from "+userPath)
 }
 
 func TestAgyInstallCommand_Global(t *testing.T) {
@@ -234,7 +234,7 @@ func TestCursorUninstallCommand_OutsideAProjectCleansTheUserFile(t *testing.T) {
 
 	out := captureColor(t)
 	require.NoError(t, app.Run(context.Background(), []string{"t", "cursor", "uninstall"}))
-	assert.Contains(t, stripANSI(out.String()), "Cursor hooks removed from "+userPath)
+	assert.Contains(t, stripANSI(out.String()), "Grok Build hooks removed from "+userPath)
 	status, err := model.NewCursorHooksService().Status()
 	require.NoError(t, err)
 	assert.False(t, status.Installed)
@@ -247,7 +247,7 @@ func TestCursorUninstallCommand_NothingToRemoveOutsideAProject(t *testing.T) {
 
 	out := captureColor(t)
 	require.NoError(t, app.Run(context.Background(), []string{"t", "cursor", "uninstall"}))
-	assert.Contains(t, stripANSI(out.String()), "No ShellTime hooks for Cursor to remove here")
+	assert.Contains(t, stripANSI(out.String()), "No ShellTime hooks for Grok Build to remove here")
 }
 
 func TestCursorUninstallCommand_RepositoryWithoutHooksIsNoRemoval(t *testing.T) {
@@ -258,7 +258,7 @@ func TestCursorUninstallCommand_RepositoryWithoutHooksIsNoRemoval(t *testing.T) 
 	require.NoError(t, app.Run(context.Background(), []string{"t", "cursor", "uninstall"}))
 	text := stripANSI(out.String())
 	assert.NotContains(t, text, "removed from", "nothing was there to remove")
-	assert.Contains(t, text, "No ShellTime hooks for Cursor to remove here")
+	assert.Contains(t, text, "No ShellTime hooks for Grok Build to remove here")
 }
 
 func TestCursorUninstallCommand_CleansTheUserFileWhenTheProjectFileIsInvalid(t *testing.T) {

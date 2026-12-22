@@ -18,14 +18,18 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const DefaultCursorAPIEndpoint = "https://api2.cursor.sh"
-
-var (
-	ErrCursorAuthMissing  = errors.New("cursor authentication not found")
-	ErrCursorTokenInvalid = errors.New("cursor auth token invalid")
+const (
+	DefaultCursorAPIEndpoint     = "https://api2.cursor.sh"
+	cursorSafeStorageTokenPrefix = "cursor-safe-storage:v1:"
 )
 
-// CursorAuthData holds the resolved Cursor bearer access token and API endpoint.
+var (
+	ErrCursorAuthMissing    = errors.New("grok build authentication not found")
+	ErrCursorTokenInvalid   = errors.New("grok build auth token invalid")
+	ErrCursorTokenEncrypted = errors.New("grok build auth token is encrypted in state.vscdb")
+)
+
+// CursorAuthData holds the resolved Grok Build (formerly Cursor) bearer access token and API endpoint.
 type CursorAuthData struct {
 	AccessToken string
 	Endpoint    string
@@ -43,12 +47,16 @@ func cursorNoRedirectClient(timeout time.Duration) *http.Client {
 	}
 }
 
-// ResolveCursorAPIEndpoint returns the Cursor API base URL from config, CURSOR_API_ENDPOINT, or default.
+// ResolveCursorAPIEndpoint returns the Grok Build / Cursor API base URL from config,
+// GROK_BUILD_API_ENDPOINT, CURSOR_API_ENDPOINT, or default.
 func ResolveCursorAPIEndpoint(cfg *CursorConfig) string {
 	if cfg != nil {
 		if ep := strings.TrimSpace(cfg.APIEndpoint); ep != "" {
 			return strings.TrimRight(ep, "/")
 		}
+	}
+	if ep := strings.TrimSpace(os.Getenv("GROK_BUILD_API_ENDPOINT")); ep != "" {
+		return strings.TrimRight(ep, "/")
 	}
 	if ep := strings.TrimSpace(os.Getenv("CURSOR_API_ENDPOINT")); ep != "" {
 		return strings.TrimRight(ep, "/")
@@ -56,7 +64,7 @@ func ResolveCursorAPIEndpoint(cfg *CursorConfig) string {
 	return DefaultCursorAPIEndpoint
 }
 
-// ExchangeCursorAPIKey trades a Cursor user API key for the access token Cursor's RPCs accept.
+// ExchangeCursorAPIKey trades a Grok Build / Cursor user API key for the access token the RPCs accept.
 func ExchangeCursorAPIKey(ctx context.Context, endpoint, apiKey string, client *http.Client) (string, error) {
 	if client == nil {
 		client = cursorNoRedirectClient(10 * time.Second)
@@ -98,12 +106,12 @@ func ExchangeCursorAPIKey(ctx context.Context, endpoint, apiKey string, client *
 	return strings.TrimSpace(parsed.AccessToken), nil
 }
 
-// LoadCursorAuth resolves a Cursor bearer access token from:
-//  1. CURSOR_AUTH_TOKEN environment variable
-//  2. CURSOR_API_KEY environment variable (exchanged via /auth/exchange_user_api_key)
+// LoadCursorAuth resolves a Grok Build / Cursor bearer access token from:
+//  1. GROK_BUILD_AUTH_TOKEN or CURSOR_AUTH_TOKEN environment variable
+//  2. GROK_BUILD_API_KEY or CURSOR_API_KEY environment variable (exchanged via /auth/exchange_user_api_key)
 //  3. cfg.APIKey from ShellTime config (exchanged via /auth/exchange_user_api_key)
-//  4. Local Cursor CLI auth files (~/.cursor/auth.json, ~/.config/cursor/auth.json)
-//  5. Local Cursor IDE state.vscdb (cursorAuth/accessToken)
+//  4. Local auth files (~/.cursor/auth.json, ~/.config/cursor/auth.json)
+//  5. Local Grok Build / Cursor IDE state.vscdb (cursorAuth/accessToken)
 func LoadCursorAuth(ctx context.Context, cfg *CursorConfig) (*CursorAuthData, error) {
 	return loadCursorAuthWithClient(ctx, cfg, nil)
 }
@@ -111,11 +119,31 @@ func LoadCursorAuth(ctx context.Context, cfg *CursorConfig) (*CursorAuthData, er
 func loadCursorAuthWithClient(ctx context.Context, cfg *CursorConfig, client *http.Client) (*CursorAuthData, error) {
 	endpoint := ResolveCursorAPIEndpoint(cfg)
 
+	if token := strings.TrimSpace(os.Getenv("GROK_BUILD_AUTH_TOKEN")); token != "" {
+		return &CursorAuthData{
+			AccessToken: token,
+			Endpoint:    endpoint,
+			Source:      "env:GROK_BUILD_AUTH_TOKEN",
+		}, nil
+	}
+
 	if token := strings.TrimSpace(os.Getenv("CURSOR_AUTH_TOKEN")); token != "" {
 		return &CursorAuthData{
 			AccessToken: token,
 			Endpoint:    endpoint,
 			Source:      "env:CURSOR_AUTH_TOKEN",
+		}, nil
+	}
+
+	if apiKey := strings.TrimSpace(os.Getenv("GROK_BUILD_API_KEY")); apiKey != "" {
+		token, err := ExchangeCursorAPIKey(ctx, endpoint, apiKey, client)
+		if err != nil {
+			return nil, err
+		}
+		return &CursorAuthData{
+			AccessToken: token,
+			Endpoint:    endpoint,
+			Source:      "env:GROK_BUILD_API_KEY",
 		}, nil
 	}
 
@@ -139,7 +167,7 @@ func loadCursorAuthWithClient(ctx context.Context, cfg *CursorConfig, client *ht
 		return &CursorAuthData{
 			AccessToken: token,
 			Endpoint:    endpoint,
-			Source:      "config:cursor.apiKey",
+			Source:      "config:grokBuild.apiKey",
 		}, nil
 	}
 
@@ -162,7 +190,11 @@ func loadCursorAuthWithClient(ctx context.Context, cfg *CursorConfig, client *ht
 		}, nil
 	}
 
-	if token := readCursorStateVscdbToken(); token != "" {
+	token, err := readCursorStateVscdbToken()
+	if err != nil {
+		return nil, err
+	}
+	if token != "" {
 		return &CursorAuthData{
 			AccessToken: token,
 			Endpoint:    endpoint,
@@ -219,6 +251,7 @@ func cursorStateVscdbPaths() []string {
 	switch runtime.GOOS {
 	case "darwin":
 		return []string{
+			filepath.Join(home, "Library", "Application Support", "Grok Build", "User", "globalStorage", "state.vscdb"),
 			filepath.Join(home, "Library", "Application Support", "Cursor", "User", "globalStorage", "state.vscdb"),
 		}
 	case "linux":
@@ -227,6 +260,7 @@ func cursorStateVscdbPaths() []string {
 			xdg = filepath.Join(home, ".config")
 		}
 		return []string{
+			filepath.Join(xdg, "Grok Build", "User", "globalStorage", "state.vscdb"),
 			filepath.Join(xdg, "Cursor", "User", "globalStorage", "state.vscdb"),
 		}
 	default:
@@ -234,13 +268,23 @@ func cursorStateVscdbPaths() []string {
 	}
 }
 
-func readCursorStateVscdbToken() string {
+func readCursorStateVscdbToken() (string, error) {
+	var sawEncrypted bool
 	for _, p := range cursorStateVscdbPaths() {
-		if tok := readAccessTokenFromVscdb(p); tok != "" {
-			return tok
+		tok := readAccessTokenFromVscdb(p)
+		if tok == "" {
+			continue
 		}
+		if strings.HasPrefix(tok, cursorSafeStorageTokenPrefix) {
+			sawEncrypted = true
+			continue
+		}
+		return tok, nil
 	}
-	return ""
+	if sawEncrypted {
+		return "", ErrCursorTokenEncrypted
+	}
+	return "", nil
 }
 
 func readAccessTokenFromVscdb(dbPath string) string {

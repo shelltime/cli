@@ -355,7 +355,7 @@ func TestPrintProjectAgentHooksHint(t *testing.T) {
 	assert.Empty(t, out.String(), "nothing to say without the agents")
 
 	printProjectAgentHooksHint(found("cursor-agent"))
-	assert.Equal(t, "To track Cursor, run `shelltime cursor install` in each project's repository and commit the hook file,\nor add --global to track every folder on this machine (cloud agents run only a repository's hooks).", stripANSI(out.String()))
+	assert.Equal(t, "To track Grok Build, run `shelltime grok install` in each project's repository and commit the hook file,\nor add --global to track every folder on this machine (cloud agents run only a repository's hooks).", stripANSI(out.String()))
 
 	out.Reset()
 	orig := agentHooksGOOS
@@ -365,7 +365,7 @@ func TestPrintProjectAgentHooksHint(t *testing.T) {
 	assert.Empty(t, out.String(), "Windows can't install them")
 
 	printProjectAgentHooksHint(found("cursor", "agy"))
-	assert.Equal(t, "To track Cursor and Antigravity, run `shelltime cursor install` and `shelltime agy install` in each project's repository and commit the hook file,\nor add --global to track every folder on this machine (cloud agents run only a repository's hooks).", stripANSI(out.String()))
+	assert.Equal(t, "To track Grok Build and Antigravity, run `shelltime grok install` and `shelltime agy install` in each project's repository and commit the hook file,\nor add --global to track every folder on this machine (cloud agents run only a repository's hooks).", stripANSI(out.String()))
 }
 
 // --- gc ----------------------------------------------------------------------------

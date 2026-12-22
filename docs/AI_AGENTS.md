@@ -1,6 +1,6 @@
 # AI Coding Agent Integrations
 
-ShellTime tracks usage, sessions, tokens, costs, quota windows, and pull requests across **Claude Code**, **OpenAI Codex**, **Cursor**, and **Google Antigravity**.
+ShellTime tracks usage, sessions, tokens, costs, quota windows, and pull requests across **Claude Code**, **OpenAI Codex**, **Grok Build** (formerly Cursor), and **Google Antigravity**.
 
 > **Prerequisite:** Most live tracking and quota sync features require the background daemon (`shelltime daemon install`).
 
@@ -10,17 +10,18 @@ ShellTime tracks usage, sessions, tokens, costs, quota windows, and pull request
 |-------|---------------|-------------------|---------------------|----------|
 | **Claude Code** | `shelltime cc install` | OTEL gRPC (`~/.claude/settings.json`) | Anthropic OAuth | `shelltime cc backfill` |
 | **OpenAI Codex** | `shelltime codex install` | OTEL gRPC (`~/.codex/config.toml`) | `~/.codex/auth.json` | `shelltime codex backfill` |
-| **Cursor** | `shelltime cursor install` | Native hooks (`.cursor/hooks.json`) | Cursor API / `state.vscdb` | `shelltime cursor backfill` |
+| **Grok Build** | `shelltime grok install` | OTEL HTTP (`~/.grok/config.toml`) + hooks (`.cursor/hooks.json`) | Grok Build API / `state.vscdb` | `shelltime grok backfill` |
 | **Google Antigravity** | `shelltime agy install` | Native hooks (`.agents/hooks.json`) | `agy usage --json` | `shelltime agy backfill` |
 
 ---
 
-## Claude Code & OpenAI Codex (OTEL)
+## Claude Code, OpenAI Codex & Grok Build TUI (OTEL)
 
-`shelltime cc install` and `shelltime codex install` configure each tool's OpenTelemetry exporter to send metrics, logs, and traces to the local daemon on `localhost:54027` (`aiCodeOtel.grpcPort`).
+`shelltime cc install` and `shelltime codex install` configure OpenTelemetry gRPC export to `localhost:54027` (`aiCodeOtel.grpcPort`). `shelltime grok install` (or `--otel-only`) configures Grok Build Terminal UI (`grok`) to export OpenTelemetry over `http/protobuf` to `http://localhost:54028` (`aiCodeOtel.httpPort`).
 
 - **Claude Code**: Writes OTEL environment variables into the `env` block of `~/.claude/settings.json` (reaching terminal, desktop, and IDE sessions) and removes legacy shell rc blocks. Restart running sessions afterward.
 - **Codex**: Merges ShellTime's managed keys into the `[otel]` table of `~/.codex/config.toml` while preserving your other `[otel]` settings.
+- **Grok Build TUI**: Merges ShellTime's managed `otel_*` keys into `[telemetry]` in `$GROK_HOME/config.toml` (default `~/.grok/config.toml`) using `otel_protocol = "http/protobuf"`, preserving all other settings.
 
 ### Telemetry privacy controls
 
@@ -28,6 +29,7 @@ By default, OTEL captures prompts, tool details (commands, file paths, truncated
 
 - **Claude Code** (`~/.claude/settings.json` `env`): set `OTEL_LOG_USER_PROMPTS`, `OTEL_LOG_TOOL_DETAILS`, or `OTEL_LOG_ASSISTANT_RESPONSES` to `0`.
 - **Codex** (`~/.codex/config.toml` `[otel]`): set `log_user_prompt`, `log_agent_responses`, or `log_guardian_assessments` to `false`.
+- **Grok Build TUI** (`~/.grok/config.toml` `[telemetry]`): set `otel_log_user_prompts`, `otel_log_assistant_responses`, or `otel_log_tool_details` to `false` (`otel_log_tool_content` defaults to `false`).
 
 Re-running `install` resets these keys. Run `shelltime doctor` (or `shelltime doctor --fix`) to detect and update configs written by older CLI versions.
 
@@ -41,20 +43,22 @@ See [docs/CC_STATUSLINE.md](CC_STATUSLINE.md) for statusline setup, output symbo
 
 ---
 
-## Cursor & Google Antigravity (Hooks)
+## Grok Build Agents Window & Google Antigravity (Hooks)
 
-Cursor and Google Antigravity do not export OpenTelemetry, so ShellTime integrates via their native lifecycle hooks. Each hook invokes `shelltime hook-ingest`, passes the event to the daemon (or queues it in `~/.shelltime/agent-hooks.pending.jsonl` when the daemon is stopped), and immediately returns a pass-through response so the agent is never blocked or altered.
+Grok Build Agents Window (Desktop App & Cloud Agents, formerly Cursor) and Google Antigravity integrate via native lifecycle hooks. Each hook invokes `shelltime hook-ingest`, passes the event to the daemon (or queues it in `~/.shelltime/agent-hooks.pending.jsonl` when the daemon is stopped), and immediately returns a pass-through response so the agent is never blocked or altered.
+
+> **Automatic deduplication:** When Grok Build TUI runs with `[compat.cursor] hooks = true` (default) and native Grok OTEL is already configured in `~/.grok/config.toml`, `shelltime hook-ingest` detects `GROK_HOOK_EVENT` and skips recording the compat hook so sessions are never double-counted.
 
 ### Repository hooks (default — works with Cloud Agents)
 
 Run inside a git repository and commit the generated hook file:
 
 ```bash
-shelltime cursor install   # updates .cursor/hooks.json
+shelltime grok install     # updates .cursor/hooks.json + ~/.grok/config.toml (aliases: grok-build, cursor)
 shelltime agy install      # updates .agents/hooks.json (group: "shelltime")
 ```
 
-- **Cursor** registers `beforeSubmitPrompt`, `postToolUse`, `postToolUseFailure`, `afterAgentResponse`, `stop`, `sessionStart`, and `sessionEnd`.
+- **Grok Build** registers `beforeSubmitPrompt`, `postToolUse`, `postToolUseFailure`, `afterAgentResponse`, `stop`, `sessionStart`, and `sessionEnd` in `.cursor/hooks.json` (use `--hooks-only` or `--otel-only` to configure just one).
 - **Antigravity** registers a `shelltime` group with `SessionStart`, `PreInvocation`, `PostToolUse`, `PostInvocation`, and `Stop`. Because Antigravity requires strict JSON, files with comments, trailing commas, or a BOM are left untouched with an error.
 - **Collaborator-safe**: Each hook runs a self-contained POSIX shell snippet that checks for `shelltime` and `shelltime-daemon` (including `~/.shelltime/bin`, `/opt/homebrew/bin`, and `/usr/local/bin`). On machines without ShellTime, the hook quietly passes through with exit code 0.
 - **Platform**: Hooks require macOS or Linux (Windows is refused because `shelltime-daemon` does not run on Windows).
@@ -64,13 +68,13 @@ shelltime agy install      # updates .agents/hooks.json (group: "shelltime")
 To track all local folders without committing hook files:
 
 ```bash
-shelltime cursor install --global   # writes ~/.cursor/hooks.json
+shelltime grok install --global     # writes ~/.cursor/hooks.json (+ ~/.grok/config.toml)
 shelltime agy install --global      # writes ~/.gemini/config/hooks.json (group: "shelltime-global")
 ```
 
 - Cloud runs do not read global hook files, so repositories using Cloud Agents still need repo-level hooks.
 - You can safely keep both installed: repository hooks automatically yield to global hooks locally so events are never double-counted.
-- `uninstall` removes ShellTime from both the current repo and global config; `uninstall --global` removes only the global hooks. Restart the agent after changing hooks.
+- `uninstall` removes ShellTime from both the current repo, global config, and `~/.grok/config.toml`; `uninstall --global` removes only global hooks. Restart the agent after changing hooks.
 
 ### Hook privacy & token capture
 
@@ -80,7 +84,7 @@ shelltime agy install --global      # writes ~/.gemini/config/hooks.json (group:
   ```bash
   shelltime config disable agentHooks.sendContent
   ```
-- **Token counts**: Cursor includes token counts on its `stop` hook; Antigravity reads completed model steps from the local `.jsonl` transcript referenced by `transcriptPath`.
+- **Token counts**: Grok Build includes token counts on its `stop` hook; Antigravity reads completed model steps from the local `.jsonl` transcript referenced by `transcriptPath`.
 
 ---
 
@@ -89,8 +93,8 @@ shelltime agy install --global      # writes ~/.gemini/config/hooks.json (group:
 In cloud/sandbox agent environments, set `SHELLTIME_CLOUD=true` (or `aiCloudOnly: true` in `~/.shelltime/config.yaml`) so ShellTime collects only AI agent telemetry and does not register the ephemeral VM as a regular host.
 
 - **Claude Code cloud**: Detected automatically via `CLAUDE_CODE_REMOTE=true`.
-- **Cursor Cloud Agents**: Install ShellTime, authenticate (`shelltime auth --token ...`), set `SHELLTIME_CLOUD=true`, and start `shelltime-daemon` with that environment variable. Repo-level `.cursor/hooks.json` handles the rest.
-- **Antigravity Gemini API sandbox**: Same setup as Cursor Cloud Agents, with repo-level `.agents/hooks.json`. The sandbox's OS user (`antigravity`) automatically tags Antigravity events as cloud sessions, and `SHELLTIME_CLOUD=true` enables AI-cloud-only mode.
+- **Grok Build Cloud Agents**: Install ShellTime, authenticate (`shelltime auth --token ...`), set `SHELLTIME_CLOUD=true`, and start `shelltime-daemon` with that environment variable. Repo-level `.cursor/hooks.json` handles the rest.
+- **Antigravity Gemini API sandbox**: Same setup as Grok Build Cloud Agents, with repo-level `.agents/hooks.json`. The sandbox's OS user (`antigravity`) automatically tags Antigravity events as cloud sessions, and `SHELLTIME_CLOUD=true` enables AI-cloud-only mode.
 - **Antigravity remote agents (`antigravity.google.com/remote`)**: Remote VMs do not execute `.agents/hooks.json` or `~/.gemini/config/hooks.json`; instead they run commands via `bash -l -c <command>` with `JULES_SESSION_ID`. Add this to your environment setup script with `SHELLTIME_TOKEN` set:
   ```bash
   curl -fsSL https://raw.githubusercontent.com/shelltime/installation/main/cloud.bash | bash
@@ -109,7 +113,7 @@ Upload past local sessions and usage data:
 shelltime cc backfill --dry-run      # preview without uploading
 shelltime cc backfill                # Claude Code transcripts
 shelltime codex backfill             # Codex session files
-shelltime cursor backfill            # Cursor billed usage events
+shelltime grok backfill              # Grok Build local TUI sessions + account usage history
 shelltime agy backfill               # Antigravity local conversation DBs
 ```
 
@@ -124,7 +128,7 @@ Details:
 - **Data sources**:
   - **Claude Code**: `~/.claude/projects`, `~/.config/claude/projects`, or `CLAUDE_CONFIG_DIR` (note: Claude Code cleans up transcripts after 30 days by default).
   - **Codex**: `~/.codex/sessions`, `~/.codex/archived_sessions`, or `CODEX_HOME`.
-  - **Cursor**: Cursor's `GetFilteredUsageEvents` API using `CURSOR_AUTH_TOKEN`, `CURSOR_API_KEY`, `cursor.apiKey` in config, `~/.cursor/auth.json`, or Cursor IDE's `state.vscdb`. The daemon also syncs Cursor quota and recent usage every 10 minutes while Cursor is running.
+  - **Grok Build**: Local TUI sessions under `$GROK_HOME/sessions/` (default `~/.grok/sessions/`) plus Grok Build / Cursor's `GetFilteredUsageEvents` API using `GROK_BUILD_AUTH_TOKEN` / `CURSOR_AUTH_TOKEN`, `GROK_BUILD_API_KEY` / `CURSOR_API_KEY`, `grokBuild.apiKey` (or `cursor.apiKey`) in config, `~/.cursor/auth.json`, or `state.vscdb`. The daemon also syncs Grok Build quota (weekly or monthly pools) and recent usage every 10 minutes while Grok Build (`Grok Build`, `Cursor`, or `grok`) is running.
   - **Antigravity**: Local SQLite conversation DBs under `~/.gemini/antigravity*`, `~/.config/antigravity`, or `ANTIGRAVITY_DATA_DIR`. The daemon also scans modified DBs and runs `agy usage --json` for quota every 10 minutes while Antigravity is running.
 
 ---
@@ -137,7 +141,7 @@ ShellTime groups coding agent sessions by git repository (`https://<host>/<path>
 - To run or preview this migration manually (for example, after mounting an external drive):
   ```bash
   shelltime cc projects --dry-run
-  shelltime cc projects            # alias: shelltime codex projects
+  shelltime cc projects            # aliases: shelltime codex projects, shelltime grok projects
   ```
 - To opt out of sending repository URLs, set `aiCodeOtel.sendRepository: false` in `~/.shelltime/config.yaml` and run `shelltime daemon reinstall`.
 
@@ -148,5 +152,5 @@ ShellTime groups coding agent sessions by git repository (`https://<host>/<path>
 ShellTime links opened pull requests back to the AI session that created them:
 
 - **Claude Code**: The [ShellTime Claude Code mod](https://github.com/shelltime/claude-code-mods) detects `gh pr create` and runs `shelltime cc pr --session-id <id> <url>...` (sends via daemon or directly; idempotent).
-- **Cursor & Antigravity**: `shelltime hook-ingest` extracts created PR URLs from successful `gh pr create` and GitHub MCP `create_pull_request` calls without storing raw tool output.
-- **Server-side fallback**: For Codex or sessions without local PR capture, ShellTime detects PR creation in forwarded telemetry and confirms it via the ShellTime GitHub App (requires connecting the GitHub App in your ShellTime settings).
+- **Grok Build & Antigravity**: `shelltime hook-ingest` extracts created PR URLs from successful `gh pr create` and GitHub MCP `create_pull_request` calls without storing raw tool output.
+- **Server-side fallback**: For Codex, Grok Build TUI, or sessions without local PR capture, ShellTime detects PR creation in forwarded telemetry and confirms it via the ShellTime GitHub App (requires connecting the GitHub App in your ShellTime settings).

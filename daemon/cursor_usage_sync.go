@@ -106,7 +106,7 @@ func (s *CursorUsageSyncService) sync(parentCtx context.Context) {
 	ctx, cancel := context.WithTimeout(parentCtx, 30*time.Second)
 	defer cancel()
 
-	auth, err := loadCursorAuthFunc(ctx, s.config.Cursor)
+	auth, err := loadCursorAuthFunc(ctx, s.config.ResolvedGrokBuildConfig())
 	if err != nil {
 		if reason, ok := CursorSyncSkipReason(err); ok {
 			slog.Debug("Skipping cursor usage sync", slog.String("reason", reason))

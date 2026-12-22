@@ -127,7 +127,7 @@ func mapCursorCurrentPeriodUsage(body *cursorCurrentPeriodUsageResponse) (*Curso
 		value *float64
 	}{
 		{id: "totalPercentUsed", name: "Overall", value: body.PlanUsage.TotalPercentUsed},
-		{id: "autoPercentUsed", name: "Cursor Models", value: body.PlanUsage.AutoPercentUsed},
+		{id: "autoPercentUsed", name: "Grok Build Models", value: body.PlanUsage.AutoPercentUsed},
 		{id: "apiPercentUsed", name: "Other Models", value: body.PlanUsage.APIPercentUsed},
 	}
 
@@ -180,13 +180,15 @@ func parseCursorMillis(v any) int64 {
 	}
 }
 
-// CursorSyncSkipReason classifies expected non-error skip reasons for Cursor usage sync.
+// CursorSyncSkipReason classifies expected non-error skip reasons for Grok Build / Cursor usage sync.
 func CursorSyncSkipReason(err error) (string, bool) {
 	switch {
 	case errors.Is(err, model.ErrCursorAuthMissing):
 		return "missing_cursor_auth", true
 	case errors.Is(err, model.ErrCursorTokenInvalid):
 		return "invalid_cursor_token", true
+	case errors.Is(err, model.ErrCursorTokenEncrypted):
+		return "encrypted_grok_build_token", true
 	default:
 		return "", false
 	}

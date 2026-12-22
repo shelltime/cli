@@ -146,8 +146,9 @@ func main() {
 
 	go daemon.SocketTopicProcessor(msg)
 
-	// Start AICodeOtel service if enabled (OTEL gRPC passthrough for Claude Code, Codex, etc.)
+	// Start AICodeOtel services if enabled (OTEL gRPC + HTTP passthrough for Claude Code, Codex, Grok Build, etc.)
 	var aiCodeOtelServer *daemon.AICodeOtelServer
+	var aiCodeOtelHTTPServer *daemon.AICodeOtelHTTPServer
 	if cfg.AICodeOtel != nil && cfg.AICodeOtel.Enabled != nil && *cfg.AICodeOtel.Enabled {
 		aiCodeOtelProcessor := daemon.NewAICodeOtelProcessor(cfg)
 		aiCodeOtelServer = daemon.NewAICodeOtelServer(cfg.AICodeOtel.GRPCPort, aiCodeOtelProcessor)
@@ -156,6 +157,18 @@ func main() {
 		} else {
 			slog.Info("AICodeOtel gRPC server started", slog.Int("port", cfg.AICodeOtel.GRPCPort))
 			defer aiCodeOtelServer.Stop()
+		}
+
+		httpPort := cfg.AICodeOtel.HTTPPort
+		if httpPort == 0 {
+			httpPort = model.DefaultAICodeOtelHTTPPort
+		}
+		aiCodeOtelHTTPServer = daemon.NewAICodeOtelHTTPServer(httpPort, aiCodeOtelProcessor)
+		if err := aiCodeOtelHTTPServer.Start(); err != nil {
+			slog.Error("Failed to start AICodeOtel HTTP server", slog.Any("err", err))
+		} else {
+			slog.Info("AICodeOtel HTTP server started", slog.Int("port", httpPort))
+			defer aiCodeOtelHTTPServer.Stop()
 		}
 	}
 

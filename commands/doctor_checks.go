@@ -83,6 +83,7 @@ type doctorEnv struct {
 	login      string
 	claudeOtel bool
 	codexOtel  bool
+	grokOtel   bool
 
 	// Network checks started by prefetchNetworkChecks. A section takes its result (or makes
 	// the call itself when none was started) through doctorFetch.
@@ -178,7 +179,7 @@ func doctorSections() []doctorSection {
 		{"Shell Hooks", doctorCheckHooks},
 		{"Claude Code", doctorCheckClaude},
 		{"Codex", doctorCheckCodex},
-		{"Cursor", doctorCheckCursor},
+		{"Grok Build", doctorCheckCursor},
 		{"Antigravity", doctorCheckAntigravity},
 		{"AI Usage Receiver", doctorCheckOtelReceiver},
 		{"Sync", doctorCheckSync},
@@ -1013,20 +1014,86 @@ type doctorAgentHooks struct {
 }
 
 func doctorCheckCursor(env *doctorEnv) []doctorResult {
-	if !cursorDetected(doctorLookPath) {
-		return []doctorResult{{ID: "cursor.detected", Status: doctorSkip, Message: "Cursor wasn't found; skipped its checks."}}
+	hasHooks := cursorHooksDetected(doctorLookPath)
+	hasTUI := grokTUIDetected(doctorLookPath)
+	if !hasHooks && !hasTUI {
+		return []doctorResult{{ID: "cursor.detected", Status: doctorSkip, Message: "Grok Build wasn't found; skipped its checks."}}
 	}
-	return doctorCheckAgentHooks(doctorAgentHooks{
-		id:      "cursor",
-		name:    "Cursor",
-		command: "shelltime cursor install",
-		hooks:   cursorHooks,
-		fix: &doctorFix{
-			Key:   "cursor.install",
-			Label: "Install the Cursor hooks into this project (shelltime cursor install)",
-			Run:   doctorRunCursorInstall,
+
+	var results []doctorResult
+	if hasTUI {
+		results = append(results, doctorCheckGrokOtel(env)...)
+	}
+	if hasHooks {
+		results = append(results, doctorCheckAgentHooks(doctorAgentHooks{
+			id:      "cursor",
+			name:    "Grok Build",
+			command: "shelltime grok install",
+			hooks:   cursorHooks,
+			fix: &doctorFix{
+				Key:   "cursor.install",
+				Label: "Install the Grok Build hooks into this project (shelltime grok install)",
+				Run:   doctorRunCursorInstall,
+			},
+		})...)
+	}
+	return results
+}
+
+func doctorCheckGrokOtel(env *doctorEnv) []doctorResult {
+	svc := model.NewGrokOtelConfigService()
+	cfgPath := svc.ConfigPath()
+	fix := &doctorFix{
+		Key:   "grok.otel",
+		Label: "Configure Grok Build OTEL (shelltime grok install --otel-only)",
+		Run: func(context.Context, *cli.Command) error {
+			return installGrokOtelConfig()
 		},
-	})
+	}
+	fixHint := "Run `shelltime grok install --otel-only`, then restart Grok Build."
+
+	result := doctorResult{ID: "grok.otel"}
+	endpoint, err := svc.Endpoint()
+	protocol, protoErr := svc.Protocol()
+	switch {
+	case err != nil:
+		result.Status = doctorFail
+		result.Message = fmt.Sprintf("%s can't be read, so Grok Build TUI usage isn't reported: %v", cfgPath, err)
+		result.Fix = fmt.Sprintf("Fix the TOML syntax in %s, then run `shelltime grok install --otel-only`.", cfgPath)
+	case endpoint == "":
+		result.Status = doctorFail
+		result.Message = "Grok Build Terminal UI isn't set up to report usage to shelltime, so your `grok` CLI sessions won't show up."
+		result.Fix = fixHint
+		result.AutoFix = fix
+	case endpoint != model.AICodeOtelHTTPEndpoint:
+		result.Status = doctorFail
+		result.Message = fmt.Sprintf("Grok Build sends usage to %s instead of shelltime's HTTP receiver (%s).", endpoint, model.AICodeOtelHTTPEndpoint)
+		result.Fix = fixHint
+		result.AutoFix = fix
+	case protoErr == nil && protocol != "" && protocol != "http/protobuf" && protocol != "http/json":
+		result.Status = doctorFail
+		result.Message = fmt.Sprintf("Grok Build uses OTEL protocol %q instead of \"http/protobuf\", which shelltime's HTTP receiver expects.", protocol)
+		result.Fix = fixHint
+		result.AutoFix = fix
+	default:
+		env.grokOtel = true
+		result.Status = doctorOK
+		result.Message = "Grok Build Terminal UI reports usage to shelltime."
+	}
+	results := []doctorResult{result}
+
+	if env.grokOtel {
+		if missing, err := svc.MissingManagedKeys(); err == nil && len(missing) > 0 {
+			results = append(results, doctorResult{
+				ID:      "grok.otel_keys",
+				Status:  doctorWarn,
+				Message: fmt.Sprintf("Grok Build's shelltime OTEL config is out of date (missing telemetry.%s), so some session details aren't reported.", strings.Join(missing, ", telemetry.")),
+				Fix:     "Run `shelltime grok install --otel-only` again, then restart Grok Build.",
+				AutoFix: fix,
+			})
+		}
+	}
+	return results
 }
 
 func doctorCheckAntigravity(env *doctorEnv) []doctorResult {
@@ -1274,12 +1341,16 @@ func doctorCheckGlobalHooks(a doctorAgentHooks, file agentHooksFile, status mode
 // --- AI usage receiver --------------------------------------------------------
 
 func doctorCheckOtelReceiver(env *doctorEnv) []doctorResult {
-	var tools []string
+	var grpcTools []string
 	if env.claudeOtel {
-		tools = append(tools, "Claude Code")
+		grpcTools = append(grpcTools, "Claude Code")
 	}
 	if env.codexOtel {
-		tools = append(tools, "Codex")
+		grpcTools = append(grpcTools, "Codex")
+	}
+	tools := append([]string(nil), grpcTools...)
+	if env.grokOtel {
+		tools = append(tools, "Grok Build")
 	}
 	if len(tools) == 0 {
 		return []doctorResult{{ID: "otel.enabled", Status: doctorSkip, Message: "No AI coding tool is set up to report usage; skipped."}}
@@ -1287,7 +1358,7 @@ func doctorCheckOtelReceiver(env *doctorEnv) []doctorResult {
 	if env.cfgErr != nil {
 		return env.skipWithoutConfig("otel.enabled")
 	}
-	toolNames := strings.Join(tools, " and ")
+	toolNames := joinWithAnd(tools)
 	sends := "sends"
 	if len(tools) > 1 {
 		sends = "send"
@@ -1296,43 +1367,81 @@ func doctorCheckOtelReceiver(env *doctorEnv) []doctorResult {
 
 	otelCfg := env.cfg.AICodeOtel
 	if otelCfg == nil || otelCfg.Enabled == nil || !*otelCfg.Enabled {
+		endpoint := model.AICodeOtelEndpoint
+		if len(grpcTools) == 0 && env.grokOtel {
+			endpoint = model.AICodeOtelHTTPEndpoint
+		}
 		return []doctorResult{{
 			ID:      "otel.enabled",
 			Status:  doctorFail,
-			Message: fmt.Sprintf("%s %s usage to %s, but the daemon's receiver is turned off, so that usage is dropped.", toolNames, sends, model.AICodeOtelEndpoint),
+			Message: fmt.Sprintf("%s %s usage to %s, but the daemon's receiver is turned off, so that usage is dropped.", toolNames, sends, endpoint),
 			Fix:     fmt.Sprintf("Set `aiCodeOtel.enabled: true` in %s, then run `shelltime daemon reinstall`.", configFile),
 		}}
 	}
 	results := []doctorResult{{ID: "otel.enabled", Status: doctorOK, Message: "The daemon's AI usage receiver is enabled."}}
 
-	port := otelCfg.GRPCPort
-	if port == 0 {
-		port = model.DefaultAICodeOtelGRPCPort
-	}
-	if port != model.DefaultAICodeOtelGRPCPort {
-		return append(results, doctorResult{
-			ID:      "otel.port",
-			Status:  doctorFail,
-			Message: fmt.Sprintf("The receiver listens on port %d, but %s %s to port %d, so that usage is dropped.", port, toolNames, sends, model.DefaultAICodeOtelGRPCPort),
-			Fix:     fmt.Sprintf("Remove `aiCodeOtel.grpcPort` from %s (or set it to %d), then run `shelltime daemon reinstall`.", configFile, model.DefaultAICodeOtelGRPCPort),
-		})
+	if len(grpcTools) > 0 {
+		grpcToolNames := joinWithAnd(grpcTools)
+		grpcSends := "sends"
+		if len(grpcTools) > 1 {
+			grpcSends = "send"
+		}
+		port := otelCfg.GRPCPort
+		if port == 0 {
+			port = model.DefaultAICodeOtelGRPCPort
+		}
+		if port != model.DefaultAICodeOtelGRPCPort {
+			results = append(results, doctorResult{
+				ID:      "otel.port",
+				Status:  doctorFail,
+				Message: fmt.Sprintf("The receiver listens on port %d, but %s %s to port %d, so that usage is dropped.", port, grpcToolNames, grpcSends, model.DefaultAICodeOtelGRPCPort),
+				Fix:     fmt.Sprintf("Remove `aiCodeOtel.grpcPort` from %s (or set it to %d), then run `shelltime daemon reinstall`.", configFile, model.DefaultAICodeOtelGRPCPort),
+			})
+		} else if env.daemonStatus == nil {
+			results = append(results, doctorResult{ID: "otel.listening", Status: doctorSkip, Message: "Skipped: the daemon isn't running (see Daemon)."})
+		} else if conn, err := doctorDialTCP("tcp", fmt.Sprintf("127.0.0.1:%d", port), time.Second); err != nil {
+			results = append(results, doctorResult{
+				ID:      "otel.listening",
+				Status:  doctorFail,
+				Message: fmt.Sprintf("The daemon is running, but nothing is listening on port %d, so %s usage is dropped. The receiver may have been enabled after the daemon started, or another program holds the port.", port, grpcToolNames),
+				Fix:     fmt.Sprintf("Run `shelltime daemon reinstall`. If that doesn't help, check what uses the port with `lsof -i :%d`.", port),
+				AutoFix: doctorDaemonInstallFix(env),
+			})
+		} else {
+			conn.Close()
+			results = append(results, doctorResult{ID: "otel.listening", Status: doctorOK, Message: fmt.Sprintf("The receiver is listening on port %d.", port)})
+		}
 	}
 
-	if env.daemonStatus == nil {
-		return append(results, doctorResult{ID: "otel.listening", Status: doctorSkip, Message: "Skipped: the daemon isn't running (see Daemon)."})
+	if env.grokOtel {
+		httpPort := otelCfg.HTTPPort
+		if httpPort == 0 {
+			httpPort = model.DefaultAICodeOtelHTTPPort
+		}
+		if httpPort != model.DefaultAICodeOtelHTTPPort {
+			results = append(results, doctorResult{
+				ID:      "otel.http_port",
+				Status:  doctorFail,
+				Message: fmt.Sprintf("The HTTP receiver listens on port %d, but Grok Build sends to port %d, so that usage is dropped.", httpPort, model.DefaultAICodeOtelHTTPPort),
+				Fix:     fmt.Sprintf("Remove `aiCodeOtel.httpPort` from %s (or set it to %d), then run `shelltime daemon reinstall`.", configFile, model.DefaultAICodeOtelHTTPPort),
+			})
+		} else if env.daemonStatus == nil {
+			results = append(results, doctorResult{ID: "otel.http_listening", Status: doctorSkip, Message: "Skipped: the daemon isn't running (see Daemon)."})
+		} else if conn, err := doctorDialTCP("tcp", fmt.Sprintf("127.0.0.1:%d", httpPort), time.Second); err != nil {
+			results = append(results, doctorResult{
+				ID:      "otel.http_listening",
+				Status:  doctorFail,
+				Message: fmt.Sprintf("The daemon is running, but nothing is listening on HTTP port %d, so Grok Build usage is dropped. The receiver may have been enabled after the daemon started, or another program holds the port.", httpPort),
+				Fix:     fmt.Sprintf("Run `shelltime daemon reinstall`. If that doesn't help, check what uses the port with `lsof -i :%d`.", httpPort),
+				AutoFix: doctorDaemonInstallFix(env),
+			})
+		} else {
+			conn.Close()
+			results = append(results, doctorResult{ID: "otel.http_listening", Status: doctorOK, Message: fmt.Sprintf("The HTTP receiver is listening on port %d.", httpPort)})
+		}
 	}
-	conn, err := doctorDialTCP("tcp", fmt.Sprintf("127.0.0.1:%d", port), time.Second)
-	if err != nil {
-		return append(results, doctorResult{
-			ID:      "otel.listening",
-			Status:  doctorFail,
-			Message: fmt.Sprintf("The daemon is running, but nothing is listening on port %d, so %s usage is dropped. The receiver may have been enabled after the daemon started, or another program holds the port.", port, toolNames),
-			Fix:     fmt.Sprintf("Run `shelltime daemon reinstall`. If that doesn't help, check what uses the port with `lsof -i :%d`.", port),
-			AutoFix: doctorDaemonInstallFix(env),
-		})
-	}
-	conn.Close()
-	return append(results, doctorResult{ID: "otel.listening", Status: doctorOK, Message: fmt.Sprintf("The receiver is listening on port %d.", port)})
+
+	return results
 }
 
 // --- Sync ---------------------------------------------------------------------
@@ -1359,7 +1468,7 @@ func doctorCheckSync(env *doctorEnv) []doctorResult {
 		results = append(results, doctorResult{
 			ID:      "sync.agent_hooks",
 			Status:  doctorInfo,
-			Message: fmt.Sprintf("%d Cursor or Antigravity hook event(s) are waiting to be sent; the daemon sends them every 30 minutes.", hookEvents),
+			Message: fmt.Sprintf("%d Grok Build or Antigravity hook event(s) are waiting to be sent; the daemon sends them every 30 minutes.", hookEvents),
 		})
 	}
 

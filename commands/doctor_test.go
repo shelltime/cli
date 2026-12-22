@@ -687,7 +687,7 @@ func TestDoctorCheckCursor(t *testing.T) {
 	require.NoError(t, os.MkdirAll(filepath.Join(home, ".cursor"), 0755))
 	hooks := findDoctorResult(t, doctorCheckCursor(env), "cursor.hooks")
 	assert.Equal(t, doctorWarn, hooks.Status, "not installed in this project")
-	assert.Contains(t, hooks.Fix, "shelltime cursor install")
+	assert.Contains(t, hooks.Fix, "shelltime grok install")
 	assert.Contains(t, hooks.Fix, "commit "+hooksPath)
 	require.NotNil(t, hooks.AutoFix)
 	assert.Equal(t, "cursor.install", hooks.AutoFix.Key)
@@ -751,7 +751,7 @@ func TestDoctorCheckCursor(t *testing.T) {
 	user := findDoctorResult(t, doctorCheckCursor(env), "cursor.global_hooks")
 	assert.Equal(t, doctorInfo, user.Status)
 	assert.Contains(t, user.Message, "older version")
-	assert.Contains(t, user.Message, "shelltime cursor install --global")
+	assert.Contains(t, user.Message, "shelltime grok install --global")
 	assert.Nil(t, user.AutoFix, "working hooks aren't taken away")
 
 	installUserHooksFor(t, userPath, "cursor", agenthook.CursorEvents, "/gone/shelltime")
@@ -759,14 +759,14 @@ func TestDoctorCheckCursor(t *testing.T) {
 	assert.Equal(t, doctorFail, user.Status)
 	assert.Contains(t, user.Message, "/gone/shelltime")
 	assert.Contains(t, user.Message, "doesn't exist")
-	assert.Contains(t, user.Fix, "shelltime cursor uninstall --global")
+	assert.Contains(t, user.Fix, "shelltime grok uninstall --global")
 	require.NotNil(t, user.AutoFix)
 	assert.Equal(t, "cursor.global_hooks", user.AutoFix.Key)
 	captureColor(t)
 	require.NoError(t, user.AutoFix.Run(context.Background(), nil))
 	user = findDoctorResult(t, doctorCheckCursor(env), "cursor.global_hooks")
 	assert.Equal(t, doctorOK, user.Status, "the fix rewrote them into the global hooks")
-	assert.Contains(t, user.Message, "record Cursor in every folder")
+	assert.Contains(t, user.Message, "record Grok Build in every folder")
 	globalStatus, err := model.NewCursorHooksService().Status()
 	require.NoError(t, err)
 	assert.Equal(t, agenthook.CursorEvents, globalStatus.GlobalEvents)
@@ -799,7 +799,7 @@ func TestDoctorCheckCursor(t *testing.T) {
 	require.NoError(t, model.NewCursorProjectHooksService(repo).Uninstall())
 	hooks = findDoctorResult(t, doctorCheckCursor(env), "cursor.hooks")
 	assert.Equal(t, doctorInfo, hooks.Status)
-	assert.Contains(t, hooks.Message, "your global hooks record Cursor in it")
+	assert.Contains(t, hooks.Message, "your global hooks record Grok Build in it")
 	assert.Contains(t, hooks.Fix, "Cloud Agents")
 	assert.Nil(t, hooks.AutoFix)
 
@@ -831,7 +831,7 @@ func TestDoctorCheckCursor(t *testing.T) {
 	hooks = findDoctorResult(t, doctorCheckCursor(env), "cursor.hooks")
 	assert.Equal(t, doctorSkip, hooks.Status)
 	assert.Contains(t, hooks.Message, "run `shelltime doctor` in a project's repository")
-	assert.Contains(t, hooks.Message, "`shelltime cursor install --global`")
+	assert.Contains(t, hooks.Message, "`shelltime grok install --global`")
 
 	// Nor in a folder outside a repository: doctor never offers to write a hook file there
 	t.Chdir(t.TempDir())
@@ -1005,7 +1005,7 @@ func TestDoctorCheckSync(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(base, "agent-hooks.pending.jsonl"), []byte("{}\n{}\n\n"), 0600))
 	hookEvents := findDoctorResult(t, doctorCheckSync(env), "sync.agent_hooks")
 	assert.Equal(t, doctorInfo, hookEvents.Status)
-	assert.Contains(t, hookEvents.Message, "2 Cursor or Antigravity hook event")
+	assert.Contains(t, hookEvents.Message, "2 Grok Build or Antigravity hook event")
 }
 
 func TestCountNonEmptyLines(t *testing.T) {

@@ -828,3 +828,31 @@ func TestHookIngest_ShellCommandWithBadFlagsRecordsNothing(t *testing.T) {
 	assert.Empty(t, h.stdout.String(), "not even a hook's reply")
 	assert.Empty(t, pendingHookEvents(t))
 }
+
+func TestHookIngest_SkipsGrokCompatHookWhenOtelConfigured(t *testing.T) {
+	h := setupHookIngest(t, strings.NewReader(cursorPromptPayload))
+	origGrokOtel := grokOtelConfigured
+	t.Cleanup(func() { grokOtelConfigured = origGrokOtel })
+
+	hookIngestGetenv = func(key string) string {
+		if key == "GROK_HOOK_EVENT" {
+			return "UserPromptSubmit"
+		}
+		return ""
+	}
+	grokOtelConfigured = func() bool { return true }
+
+	h.run(t, "--agent", "cursor", "--event", "beforeSubmitPrompt")
+	h.assertOnlyReply(t, `{"continue":true}`)
+	assert.Empty(t, pendingHookEvents(t), "compat hook must not double-count when Grok OTEL is configured")
+
+	// When Grok OTEL is NOT configured, the compat hook still records normally.
+	grokOtelConfigured = func() bool { return false }
+	hookIngestStdin = strings.NewReader(cursorPromptPayload)
+	h.stdout.Reset()
+	h.config.On("ReadConfigFile", mock.Anything).Return(model.ShellTimeConfig{}, nil)
+
+	h.run(t, "--agent", "cursor", "--event", "beforeSubmitPrompt")
+	h.assertOnlyReply(t, `{"continue":true}`)
+	require.Len(t, pendingHookEvents(t), 1)
+}

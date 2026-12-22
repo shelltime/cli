@@ -38,7 +38,7 @@ const configSwitchDescription = `Settings:
   ai.showTips         shelltime q shows tips
   ai.shareContext     shelltime q sends context about where you run it
   agentHooks.sendContent
-                      the Cursor and Antigravity hooks send prompt, response and
+                      the Grok Build and Antigravity hooks send prompt, response and
                       tool input text (off: only the activity)
 
 Name several settings of one section after it, separated by commas or spaces.

@@ -41,7 +41,7 @@ func TestMapCursorCurrentPeriodUsage(t *testing.T) {
 	assert.Equal(t, 30*24*60, got.Windows[0].WindowDurationMinutes)
 
 	assert.Equal(t, "autoPercentUsed", got.Windows[1].LimitID)
-	assert.Equal(t, "Cursor Models", got.Windows[1].LimitName)
+	assert.Equal(t, "Grok Build Models", got.Windows[1].LimitName)
 
 	assert.Equal(t, "apiPercentUsed", got.Windows[2].LimitID)
 	assert.Equal(t, "Other Models", got.Windows[2].LimitName)

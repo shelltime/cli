@@ -6,7 +6,7 @@
 ShellTime is a lightweight CLI and background daemon that tracks your shell history, syncs AI coding agent telemetry and quotas, manages encrypted secrets, and syncs dotfiles to [shelltime.xyz](https://shelltime.xyz).
 
 - **Fast shell tracking**: Buffers commands via a local daemon (`<8ms`, non-blocking) with SSH session grouping, secret masking, and optional E2E encryption.
-- **AI coding agent telemetry**: Tracks sessions, tokens, costs, quota windows, and pull requests for **Claude Code**, **OpenAI Codex**, **Cursor**, and **Google Antigravity**.
+- **AI coding agent telemetry**: Tracks sessions, tokens, costs, quota windows, and pull requests for **Claude Code**, **OpenAI Codex**, **Grok Build** (formerly Cursor), and **Google Antigravity**.
 - **Encrypted Vault**: Store API keys and files on ShellTime, inject them into commands (`vault run`) or Podman containers (`vault podman-sync`), and inspect full access logs.
 - **AI command assistant & dotfiles**: Ask for shell commands with local repo context (`shelltime q`) and sync dotfiles across machines.
 
@@ -42,7 +42,7 @@ shelltime init
 ```
 
 - Pass `--email you@example.com` to approve via the ShellTime iOS app (no browser required), `--token <token>` for headless setups, or `--verbose` for detailed output.
-- Cursor and Antigravity hooks live in each repository by default (or add `--global` to track all local workspaces).
+- Grok Build Agents Window and Antigravity hooks live in each repository by default (or add `--global` to track all local workspaces). Grok Build Terminal UI (`grok`) sends native OpenTelemetry via `~/.grok/config.toml`.
 
 <details>
 <summary>Prefer step-by-step setup?</summary>
@@ -53,7 +53,7 @@ shelltime hooks install
 shelltime daemon install
 shelltime cc install
 shelltime codex install
-shelltime cursor install   # run in a repo (or pass --global)
+shelltime grok install     # installs OTEL (~/.grok/config.toml) + repo hooks (or --global / --otel-only)
 shelltime agy install      # run in a repo (or pass --global)
 ```
 
@@ -91,9 +91,9 @@ shelltime agy install      # run in a repo (or pass --global)
 | `shelltime cc statusline` | Render the live Claude Code statusline (cost, quota, git branch, context) |
 | `shelltime cc backfill` | Upload past Claude Code sessions from local transcripts (`--dry-run`, `--since`, `--until`) |
 | `shelltime cc pr --session-id <id> <url>...` | Link pull requests to a Claude Code session |
-| `shelltime cc projects` | Group existing local agent projects by git repository (`--dry-run`; also `codex projects`) |
+| `shelltime cc projects` | Group existing local agent projects by git repository (`--dry-run`; also `codex projects`, `grok projects`) |
 | `shelltime codex install\|uninstall\|backfill` | Manage OpenAI Codex OTEL config (`~/.codex/config.toml`) and session backfill |
-| `shelltime cursor install\|uninstall\|backfill` | Manage Cursor hooks (`.cursor/hooks.json` or `--global`) and usage backfill |
+| `shelltime grok install\|uninstall\|backfill` | Manage Grok Build OTEL (`~/.grok/config.toml`), hooks (`.cursor/hooks.json` or `--global`), and backfill (aliases `grok-build`, `cursor`) |
 | `shelltime agy install\|uninstall\|backfill` | Manage Google Antigravity hooks (`.agents/hooks.json` or `--global`) and backfill (alias `antigravity`) |
 
 ### Vault
@@ -132,7 +132,7 @@ ShellTime supports live tracking, 10-minute quota sync (while each tool is runni
 |-------|-------|----------|------------|
 | **Claude Code** | `shelltime cc install` | OTEL gRPC (`~/.claude/settings.json`) | Anthropic OAuth |
 | **OpenAI Codex** | `shelltime codex install` | OTEL gRPC (`~/.codex/config.toml`) | `~/.codex/auth.json` |
-| **Cursor** | `shelltime cursor install` | Native hooks (`.cursor/hooks.json` or `--global`) | Cursor API / `state.vscdb` |
+| **Grok Build** | `shelltime grok install` | OTEL HTTP (`~/.grok/config.toml`) + hooks (`.cursor/hooks.json` or `--global`) | Grok Build API / `state.vscdb` |
 | **Google Antigravity** | `shelltime agy install` | Native hooks (`.agents/hooks.json` or `--global`) | `agy usage --json` |
 
 ### Claude Code Statusline
@@ -156,10 +156,10 @@ See [docs/CC_STATUSLINE.md](docs/CC_STATUSLINE.md) for formatting and platform n
 
 ### Cloud Agents
 
-In cloud agent VMs (Claude Code cloud, Cursor Cloud Agents, Antigravity sandboxes/remote agents), ShellTime can run in AI-cloud-only mode (`SHELLTIME_CLOUD=true` or `aiCloudOnly: true`) so ephemeral VMs report agent sessions without registering as regular hosts.
+In cloud agent VMs (Claude Code cloud, Grok Build Cloud Agents, Antigravity sandboxes/remote agents), ShellTime can run in AI-cloud-only mode (`SHELLTIME_CLOUD=true` or `aiCloudOnly: true`) so ephemeral VMs report agent sessions without registering as regular hosts.
 
 - **Claude Code cloud**: Detected automatically via `CLAUDE_CODE_REMOTE=true`.
-- **Cursor Cloud Agents & Antigravity sandboxes**: Commit repo hooks (`shelltime cursor install` / `shelltime agy install`), set `SHELLTIME_CLOUD=true`, and run `shelltime-daemon`.
+- **Grok Build Cloud Agents & Antigravity sandboxes**: Commit repo hooks (`shelltime grok install` / `shelltime agy install`), set `SHELLTIME_CLOUD=true`, and run `shelltime-daemon`.
 - **Antigravity remote agents**: Add `curl -fsSL https://raw.githubusercontent.com/shelltime/installation/main/cloud.bash | bash` to the VM setup script with `SHELLTIME_TOKEN` set.
 
 For privacy controls, global vs. repo hooks, backfilling, git-repo grouping, PR linking, and cloud VM details, see [docs/AI_AGENTS.md](docs/AI_AGENTS.md).
@@ -186,7 +186,7 @@ Running the background daemon keeps shell prompts fast and is required for AI OT
 | Direct | ~100ms+ | Yes |
 | Daemon | `<8ms` | No |
 
-`shelltime daemon install` registers `shelltime-daemon` via `launchd` (macOS) or `systemd --user` (Linux). It listens on `/tmp/shelltime.sock` (`socketPath`) and receives OTEL gRPC on `localhost:54027` (`aiCodeOtel.grpcPort`).
+`shelltime daemon install` registers `shelltime-daemon` via `launchd` (macOS) or `systemd --user` (Linux). It listens on `/tmp/shelltime.sock` (`socketPath`), receives OTEL gRPC on `localhost:54027` (`aiCodeOtel.grpcPort`), and receives OTEL HTTP on `localhost:54028` (`aiCodeOtel.httpPort`).
 
 Configuration lives under `~/.shelltime/`:
 - Base config: `config.yaml` (also supports `.yml`, `.toml`)

@@ -34,13 +34,15 @@ var CodexBackfillCommand = &cli.Command{
 	StopOnNthArg: flagsEndAtFirstArg,
 }
 
-var CursorBackfillCommand = &cli.Command{
+var GrokBackfillCommand = &cli.Command{
 	Name:         "backfill",
-	Usage:        "Upload Cursor token and cost usage from your Cursor account history",
+	Usage:        "Upload Grok Build token and cost usage from local sessions and account history",
 	Flags:        aiCodeBackfillFlags(),
 	Action:       commandCursorBackfill,
 	StopOnNthArg: flagsEndAtFirstArg,
 }
+
+var CursorBackfillCommand = GrokBackfillCommand
 
 var AgyBackfillCommand = &cli.Command{
 	Name:         "backfill",
@@ -79,20 +81,66 @@ func commandCodexBackfill(ctx context.Context, c *cli.Command) error {
 }
 
 var (
-	loadCursorAuthForBackfill   = model.LoadCursorAuth
-	fetchCursorUsageForBackfill = model.FetchCursorUsageSessions
+	loadCursorAuthForBackfill    = model.LoadCursorAuth
+	fetchCursorUsageForBackfill  = model.FetchCursorUsageSessions
+	parseGrokSessionsForBackfill = func(opts model.BackfillOptions) (*model.BackfillParseResult, error) {
+		return model.ParseGrokSessions(model.GrokSessionRoots(), opts)
+	}
 )
 
 func commandCursorBackfill(ctx context.Context, c *cli.Command) error {
 	return runAICodeBackfill(ctx, c, aiCodeBackfillSource{
 		clientType: model.AICodeClientCursor,
-		name:       "Cursor",
+		name:       "Grok Build",
 		scan: func(ctx context.Context, cfg model.ShellTimeConfig, opts model.BackfillOptions) (*model.BackfillParseResult, error) {
-			auth, err := loadCursorAuthForBackfill(ctx, cfg.Cursor)
-			if err != nil {
-				return nil, fmt.Errorf("cursor auth not available (set CURSOR_API_KEY, CURSOR_AUTH_TOKEN, cursor.apiKey, or sign in to Cursor): %w", err)
+			localRes, localErr := parseGrokSessionsForBackfill(opts)
+			if localErr != nil {
+				slog.Warn("failed to scan local Grok Build sessions", slog.Any("err", localErr))
+				localRes = &model.BackfillParseResult{}
 			}
-			return fetchCursorUsageForBackfill(ctx, auth, opts)
+
+			auth, authErr := loadCursorAuthForBackfill(ctx, cfg.ResolvedGrokBuildConfig())
+			if authErr != nil {
+				if localRes != nil && len(localRes.Sessions) > 0 {
+					slog.Info("Grok Build dashboard auth unavailable; backfilling local sessions only", slog.Any("err", authErr))
+					return localRes, nil
+				}
+				return nil, fmt.Errorf("grok build auth not available (set GROK_BUILD_API_KEY, GROK_BUILD_AUTH_TOKEN, grokBuild.apiKey, or sign in to Grok Build): %w", authErr)
+			}
+
+			remoteRes, remoteErr := fetchCursorUsageForBackfill(ctx, auth, opts)
+			if remoteErr != nil {
+				if localRes != nil && len(localRes.Sessions) > 0 {
+					slog.Warn("Grok Build dashboard fetch failed; backfilling local sessions only", slog.Any("err", remoteErr))
+					return localRes, nil
+				}
+				return nil, remoteErr
+			}
+
+			merged := &model.BackfillParseResult{
+				Files:    localRes.Files + remoteRes.Files,
+				BadLines: localRes.BadLines + remoteRes.BadLines,
+			}
+			byID := make(map[string]*model.BackfillSession, len(localRes.Sessions)+len(remoteRes.Sessions))
+			for _, s := range localRes.Sessions {
+				byID[s.ID] = s
+			}
+			for _, s := range remoteRes.Sessions {
+				if _, exists := byID[s.ID]; !exists {
+					byID[s.ID] = s
+				}
+			}
+			merged.Sessions = make([]*model.BackfillSession, 0, len(byID))
+			for _, s := range byID {
+				merged.Sessions = append(merged.Sessions, s)
+			}
+			sort.Slice(merged.Sessions, func(i, j int) bool {
+				if !merged.Sessions[i].Start.Equal(merged.Sessions[j].Start) {
+					return merged.Sessions[i].Start.Before(merged.Sessions[j].Start)
+				}
+				return merged.Sessions[i].ID < merged.Sessions[j].ID
+			})
+			return merged, nil
 		},
 	})
 }
