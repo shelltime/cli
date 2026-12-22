@@ -1,6 +1,8 @@
 package model
 
 import (
+	"encoding/json"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -120,11 +122,10 @@ func maskSecretJSON(v any, depth int) (any, bool) {
 	case map[string]any:
 		var out map[string]any
 		for k, e := range x {
-			r, ok := e, false
-			if str, isString := e.(string); isString && isSecretName(k) {
-				if !isSecretPlaceholder(str) && !isSecretReference(str) && !isSecretPath(k, str) {
-					r, ok = secretMasked, true
-				}
+			var r any
+			var ok bool
+			if isSecretName(k) {
+				r, ok = maskSecretJSONValue(k, e, depth+1)
 			} else {
 				r, ok = maskSecretJSON(e, depth+1)
 			}
@@ -144,6 +145,69 @@ func maskSecretJSON(v any, depth int) (any, bool) {
 		return out, true
 	}
 	return v, false
+}
+
+// maskSecretJSONValue masks the value of name, which names a secret: a string or a number, each
+// one in a list, and in an object ({"password": {"value": "…"}}) each one but those that only
+// describe the secret.
+func maskSecretJSONValue(name string, v any, depth int) (any, bool) {
+	if depth > vaultRedactMaxDepth {
+		return secretMasked, true
+	}
+	switch x := v.(type) {
+	case string:
+		if isSecretPlaceholder(x) || isSecretReference(x) || isSecretPath(name, x) {
+			return v, false
+		}
+		return secretMasked, true
+	case json.Number:
+		if isSecretPlaceholder(x.String()) {
+			return v, false
+		}
+		return secretMasked, true
+	case []any:
+		out, changed := x, false
+		for i, e := range x {
+			if r, ok := maskSecretJSONValue(name, e, depth+1); ok {
+				if !changed {
+					out = slices.Clone(x)
+					changed = true
+				}
+				out[i] = r
+			}
+		}
+		return out, changed
+	case map[string]any:
+		out, changed := x, false
+		for k, e := range x {
+			var r any
+			var ok bool
+			switch {
+			case isSecretName(k):
+				r, ok = maskSecretJSONValue(k, e, depth+1)
+			case slices.Contains(secretDescriptions, strings.ToLower(k)):
+				r, ok = maskSecretJSON(e, depth+1)
+			default:
+				r, ok = maskSecretJSONValue(name, e, depth+1)
+			}
+			if ok {
+				if !changed {
+					out = maps.Clone(x)
+					changed = true
+				}
+				out[k] = r
+			}
+		}
+		return out, changed
+	}
+	return v, false
+}
+
+// secretDescriptions are the fields that say something about a secret in an object named after
+// it: a JSON schema's, a reference's, or whose it is.
+var secretDescriptions = []string{
+	"type", "name", "title", "description", "format", "kind", "label", "required", "pattern",
+	"minlength", "maxlength", "user", "username", "email", "host", "hostname", "port", "url", "path", "file", "env",
 }
 
 // maskSecretArgv masks an argument list by reading it as the command line it stands for. A
@@ -201,16 +265,24 @@ func maskJWTs(s string) string {
 		return s
 	}
 	var spans []vaultSpan
-	for _, m := range jwtTokenPattern().FindAllStringIndex(s, -1) {
-		// keyA.b.c is a word that holds ey
-		if m[0] > 0 && isAlnum(s[m[0]-1]) {
+	for i := 0; ; {
+		m := jwtTokenPattern().FindStringIndex(s[i:])
+		if m == nil {
+			break
+		}
+		start, end := i+m[0], i+m[1]
+		// keyStore.b.c is a word that holds ey. A token can follow a letter or a digit too
+		// (Bearer%20eyJ…), but its first part is longer: {"alg":"HS256"} takes 20 characters
+		if start > 0 && isAlnum(s[start-1]) && strings.IndexByte(s[start:end], '.') < 16 {
+			i = start + len("ey")
 			continue
 		}
 		repl := secretMasked
-		if m[1]-m[0] > 8 {
-			repl = s[m[0]:m[0]+4] + secretMasked + s[m[1]-4:m[1]]
+		if end-start > 8 {
+			repl = s[start:start+4] + secretMasked + s[end-4:end]
 		}
-		spans = append(spans, vaultSpan{m[0], m[1], repl})
+		spans = append(spans, vaultSpan{start, end, repl})
+		i = end
 	}
 	return applyVaultSpans(s, spans)
 }
@@ -378,7 +450,8 @@ func maskURLPasswords(s string) string {
 		}
 
 		// The password ends at the last @ before the path. One typed with a / in it isn't
-		// valid, but the clients of databases take it, and it is no less secret.
+		// valid, but the clients of databases take it, and it is no less secret. Only digits
+		// before the / are a port: ssh://host:22/repo@v1.
 		pass, at := userEnd+1, -1
 		inPath := false
 		for k := pass; k < len(s); k++ {
@@ -388,7 +461,7 @@ func maskURLPasswords(s string) string {
 				break
 			}
 			if c == '/' || c == '?' || c == '#' {
-				if web || at >= 0 {
+				if web || at >= 0 || isDigits(s[pass:k]) {
 					break
 				}
 				inPath = true
@@ -414,10 +487,10 @@ func maskURLPasswords(s string) string {
 	return applyVaultSpans(s, spans)
 }
 
-// jsonPairPattern is the start of a "name": "value" pair up to the value's opening quote,
-// with the quotes escaped or not.
+// jsonPairPattern is the start of a "name": "value" pair up to the value's opening quote or
+// bracket, or with the whole of a number. The quotes are escaped or not.
 var jsonPairPattern = sync.OnceValue(func() *regexp.Regexp {
-	return regexp.MustCompile(`\\*["']([A-Za-z0-9_.-]{2,64})\\*["']\s*:\s*(\\*["'])`)
+	return regexp.MustCompile(`\\*["']([A-Za-z0-9_.-]{2,64})\\*["']\s*:\s*(\\*["']|\[|-?[0-9][0-9A-Za-z.+-]*)`)
 })
 
 // maskJSONPairs masks the values of JSON pairs whose name is a secret's, in a text that isn't
@@ -427,14 +500,26 @@ func maskJSONPairs(s string) string {
 		return s
 	}
 	var spans []vaultSpan
+	masked := 0
 	for _, m := range jsonPairPattern().FindAllStringSubmatchIndex(s, -1) {
 		name := s[m[2]:m[3]]
-		if !isSecretName(name) {
+		// One in a list that is masked already is no pair of its own
+		if m[0] < masked || !isSecretName(name) {
 			continue
 		}
 		start, quote := m[1], s[m[4]:m[5]]
 		end := start
-		for {
+		switch c := quote[len(quote)-1]; {
+		case c == '[':
+			end = len(s)
+			if j := strings.IndexByte(s[start:], ']'); j >= 0 {
+				end = start + j
+			}
+			masked = end
+		case c != '"' && c != '\'':
+			start, quote = m[4], ""
+		}
+		for quote != "" && quote != "[" {
 			j := strings.Index(s[end:], quote)
 			if j < 0 {
 				end = len(s)
@@ -475,6 +560,15 @@ func maskToken(token string) string {
 		return strings.Repeat("*", len(token))
 	}
 	return token[:4] + strings.Repeat("*", len(token)-8) + token[len(token)-4:]
+}
+
+func isDigits(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return s != ""
 }
 
 func isAlnum(c byte) bool {

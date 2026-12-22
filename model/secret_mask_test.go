@@ -100,6 +100,9 @@ func TestMaskSensitiveTokens(t *testing.T) {
 		{"cookie header", "curl -H 'Cookie: sid=abc; csrf=def' x", "curl -H 'Cookie: ***' x"},
 		{"json body", `curl -d '{"user":"me","password":"hunter2"}' x`, `curl -d '{"user":"me","password":"***"}' x`},
 		{"escaped json body", `curl -d "{\"user\":\"me\",\"password\":\"hun ter2\"}" x`, `curl -d "{\"user\":\"me\",\"password\":\"***\"}" x`},
+		{"json number and list", `curl -d '{"password":12345,"token":["a","b"],"n":7}' x`, `curl -d '{"password":***,"token":[***],"n":7}' x`},
+		{"url-encoded jwt", "curl 'https://x.dev/?auth=Bearer%20" + sampleJWT + "'", "curl 'https://x.dev/?auth=Bearer%20eyJh***sR8U'"},
+		{"jwt behind a word", "x=keyA." + sampleJWT, "x=keyA.eyJh***sR8U"},
 		{"nested shell", `ssh h "mysql -phunter2 -e 'select 1'"`, `ssh h "mysql -p*** -e 'select 1'"`},
 		{"twice nested", `ssh h "bash -c \"export API_KEY=abc\""`, `ssh h "bash -c \"export API_KEY=***\""`},
 		{"substitution", "x=$(curl -u me:pw1 x.dev)", "x=$(curl -u me:*** x.dev)"},
@@ -139,6 +142,7 @@ func TestMaskSensitiveTokens_LeavesTheRest(t *testing.T) {
 		"docker login --password-stdin ghcr.io",
 		"mysql -uroot -p app", "mysql -P 3307 -h db",
 		"git clone git@github.com:shelltime/cli.git", "git clone ssh://git@host:22/a/b",
+		"git clone ssh://host:22/path/to/repo@v1", "curl ftp://host:21/dir@x", "echo keyStore.foo.bar", `x {"input_cost_per_token": 0.000001}`,
 		"open http://localhost:3000/@vite/client", "curl https://example.com:8443/a?b=c",
 		"curl -u admin https://x.dev", "curl -u \"$USER:$PASS\" https://x.dev",
 		"psql postgres://$DB_USER:$DB_PASS@$DB_HOST/app", "psql \"postgres://u:${DB_PASS}@h/app\"",
@@ -171,6 +175,20 @@ func TestMaskSensitiveTokens_JSON(t *testing.T) {
 
 	// Cut off by a size cap: no longer JSON
 	assert.Equal(t, `{"command":"mysql -p*** app","x":"`, MaskSensitiveTokens(`{"command":"mysql -phunter2 app","x":"`))
+
+	// Whatever a secret's name is given, but not what only describes it
+	for in, want := range map[string]string{
+		`{"password":12345}`:                                  `{"password":"***"}`,
+		`{"token":["abc",7,"$TOKEN"]}`:                        `{"token":["***","***","$TOKEN"]}`,
+		`{"password":{"value":"abc"}}`:                        `{"password":{"value":"***"}}`,
+		`{"credentials":{"username":"me","x":[{"y":"abc"}]}}`: `{"credentials":{"username":"me","x":[{"y":"***"}]}}`,
+		`{"password":{"type":"string","minLength":8}}`:        `{"password":{"type":"string","minLength":8}}`,
+		`{"token":true,"secret":null,"password":0}`:           `{"token":true,"secret":null,"password":0}`,
+	} {
+		got := MaskSensitiveTokens(in)
+		assert.JSONEq(t, want, got)
+		assert.Equal(t, got, MaskSensitiveTokens(got))
+	}
 
 	// JSON inside a string, and nesting deeper than is followed
 	assert.Equal(t, `{"a":"{\"password\":\"***\"}"}`, MaskSensitiveTokens(`{"a":"{\"password\":\"hunter2\"}"}`))
@@ -215,10 +233,18 @@ func TestMaskSensitiveTokens_LongInput(t *testing.T) {
 	for _, unit := range []string{
 		"password=x ", "a=''", `{"a":"b=c",`, "secret set a=b ", "$(", "`", `"`, `\"`, "'", "ey", "eyA.", "://a:", "-----BEGIN ",
 		`"password":"`, "token: ", "echo x | sudo -S ", "sk-", "curl -u a:b ", "<<< ", "key,a=",
+		`"password":[`, `"password":1,`, "keyA.",
 	} {
-		start := time.Now()
-		MaskSensitiveTokens(strings.Repeat(unit, 64<<10/len(unit)))
-		assert.Less(t, time.Since(start), 500*time.Millisecond, "%q", unit)
+		// The best of three, so that a busy machine doesn't fail it
+		text, best := strings.Repeat(unit, 64<<10/len(unit)), time.Hour
+		for range 3 {
+			start := time.Now()
+			MaskSensitiveTokens(text)
+			if best = min(best, time.Since(start)); best < 500*time.Millisecond {
+				break
+			}
+		}
+		assert.Less(t, best, 500*time.Millisecond, "%q", unit)
 	}
 }
 

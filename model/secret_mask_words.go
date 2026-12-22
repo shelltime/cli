@@ -79,6 +79,9 @@ func isSecretName(name string) bool {
 		// --auth and auth= mostly pick a method; npm's _auth is the credential
 		return strings.HasPrefix(name, "_")
 	}
+	if strings.HasSuffix(flat, "pertoken") { // input_cost_per_token, a price
+		return false
+	}
 	if slices.Contains(secretNames, flat) {
 		return true
 	}
