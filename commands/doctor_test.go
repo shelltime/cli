@@ -1040,6 +1040,17 @@ func TestDoctorCheckOtelReceiver(t *testing.T) {
 	enabled := findDoctorResult(t, doctorCheckOtelReceiver(env), "otel.enabled")
 	assert.Equal(t, doctorFail, enabled.Status)
 	assert.Contains(t, enabled.Fix, "aiCodeOtel.enabled: true")
+	assert.Contains(t, enabled.Message, model.AICodeOtelEndpoint)
+	assert.NotContains(t, enabled.Message, model.AICodeOtelHTTPEndpoint)
+
+	env.grokOtel = true
+	both := findDoctorResult(t, doctorCheckOtelReceiver(env), "otel.enabled").Message
+	assert.Contains(t, both, model.AICodeOtelEndpoint+" and "+model.AICodeOtelHTTPEndpoint)
+	env.claudeOtel = false
+	grokOnly := findDoctorResult(t, doctorCheckOtelReceiver(env), "otel.enabled").Message
+	assert.Contains(t, grokOnly, model.AICodeOtelHTTPEndpoint)
+	assert.NotContains(t, grokOnly, model.AICodeOtelEndpoint)
+	env.claudeOtel, env.grokOtel = true, false
 
 	env.cfg.AICodeOtel = &model.AICodeOtel{Enabled: new(true), GRPCPort: 4317}
 	assert.Equal(t, doctorFail, findDoctorResult(t, doctorCheckOtelReceiver(env), "otel.port").Status)

@@ -1077,7 +1077,13 @@ func doctorCheckGrokOtel(env *doctorEnv) []doctorResult {
 		result.AutoFix = fix
 	default:
 		enabled, checkErr := svc.Check()
-		if checkErr != nil || !enabled {
+		if checkErr != nil {
+			result.Status = doctorFail
+			result.Message = fmt.Sprintf("%s can't be read, so Grok Build TUI usage isn't reported: %v", cfgPath, checkErr)
+			result.Fix = fmt.Sprintf("Fix %s, then run `shelltime grok install --otel-only`.", cfgPath)
+			break
+		}
+		if !enabled {
 			result.Status = doctorFail
 			result.Message = "Grok Build points at shelltime, but telemetry.otel_enabled is off, so `grok` CLI sessions aren't reported."
 			result.Fix = fixHint
@@ -1375,14 +1381,18 @@ func doctorCheckOtelReceiver(env *doctorEnv) []doctorResult {
 
 	otelCfg := env.cfg.AICodeOtel
 	if otelCfg == nil || otelCfg.Enabled == nil || !*otelCfg.Enabled {
-		endpoint := model.AICodeOtelEndpoint
-		if len(grpcTools) == 0 && env.grokOtel {
-			endpoint = model.AICodeOtelHTTPEndpoint
+		// Grok Build sends to the HTTP receiver, the other tools to the gRPC one
+		var endpoints []string
+		if len(grpcTools) > 0 {
+			endpoints = append(endpoints, model.AICodeOtelEndpoint)
+		}
+		if env.grokOtel {
+			endpoints = append(endpoints, model.AICodeOtelHTTPEndpoint)
 		}
 		return []doctorResult{{
 			ID:      "otel.enabled",
 			Status:  doctorFail,
-			Message: fmt.Sprintf("%s %s usage to %s, but the daemon's receiver is turned off, so that usage is dropped.", toolNames, sends, endpoint),
+			Message: fmt.Sprintf("%s %s usage to %s, but the daemon's receiver is turned off, so that usage is dropped.", toolNames, sends, joinWithAnd(endpoints)),
 			Fix:     fmt.Sprintf("Set `aiCodeOtel.enabled: true` in %s, then run `shelltime daemon reinstall`.", configFile),
 		}}
 	}
