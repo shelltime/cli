@@ -170,7 +170,8 @@ func TestAICodeOtelHTTPServer_GrokBuildProtobufAndGzipJSON(t *testing.T) {
 	assert.Equal(t, "1.0.5", ev.AppVersion)
 	assert.Equal(t, "cli", ev.Entrypoint)
 	require.NotNil(t, ev.InputTokens)
-	assert.Equal(t, 800, *ev.InputTokens)
+	// 800 less 300 cache reads
+	assert.Equal(t, 500, *ev.InputTokens)
 	require.NotNil(t, ev.ReasoningTokens)
 	assert.Equal(t, 120, *ev.ReasoningTokens)
 	require.NotNil(t, ev.CacheReadTokens)

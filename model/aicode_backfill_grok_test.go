@@ -75,7 +75,8 @@ func TestParseGrokSessions_OfficialUsageAndACPUpdates(t *testing.T) {
 	assert.Equal(t, AICodeEventApiRequest, s1.Events[1].EventType)
 	assert.Equal(t, "grok-4.7", s1.Events[1].Model)
 	require.NotNil(t, s1.Events[1].InputTokens)
-	assert.Equal(t, 1200, *s1.Events[1].InputTokens)
+	// 1200 less 400 cache reads and 20 cache writes
+	assert.Equal(t, 780, *s1.Events[1].InputTokens)
 	require.NotNil(t, s1.Events[1].CacheReadTokens)
 	assert.Equal(t, 400, *s1.Events[1].CacheReadTokens)
 	require.NotNil(t, s1.Events[1].CacheCreationTokens)

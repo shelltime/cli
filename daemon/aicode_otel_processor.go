@@ -46,6 +46,8 @@ type AICodeOtelProcessor struct {
 	// dropRepository removes vcs.repository.url.full from every record, the agent's own too
 	// (aiCodeOtel.sendRepository: false).
 	dropRepository bool
+	// grokCwds remembers the working directory of each Grok Build session (session id -> path).
+	grokCwds sync.Map
 
 	// maxRequestBytes bounds the JSON body of one backend request; larger batches are split.
 	maxRequestBytes int
@@ -323,6 +325,7 @@ func (p *AICodeOtelProcessor) ProcessLogs(ctx context.Context, req *collogsv1.Ex
 			scope := sl.GetScope().GetName()
 			for _, lr := range sl.GetLogRecords() {
 				if event := p.parseLogRecord(lr, res, scope); event != nil {
+					p.normalizeGrokEvent(ctx, event, res)
 					events = append(events, *event)
 				}
 			}
@@ -1196,7 +1199,8 @@ func normalizeOtelEventName(name string) string {
 	return name
 }
 
-// mapMetricName maps OTEL metric names to our internal types.
+// mapMetricName maps OTEL metric names to our internal types. grok_code.tool.decision stays out:
+// it counts every tool, not only edits, and the tool_decision events carry the same decisions.
 func mapMetricName(name string) string {
 	switch name {
 	case "claude_code.session.count", "grok_code.session.count":
@@ -1213,7 +1217,7 @@ func mapMetricName(name string) string {
 		return model.AICodeMetricPullRequestCount
 	case "claude_code.active_time.total":
 		return model.AICodeMetricActiveTimeTotal
-	case "claude_code.code_edit_tool.decision", "grok_code.tool.decision":
+	case "claude_code.code_edit_tool.decision":
 		return model.AICodeMetricCodeEditToolDecision
 	default:
 		return ""

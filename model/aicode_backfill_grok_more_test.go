@@ -51,7 +51,8 @@ func TestParseGrokSessions_SessionFolderSummaryUsageAndChunks(t *testing.T) {
 	assert.ElementsMatch(t, []string{"hello", "second\n prompt", "third"}, prompts)
 	require.NotNil(t, usage)
 	require.NotNil(t, usage.InputTokens)
-	assert.Equal(t, 11, *usage.InputTokens)
+	// 11 less 4 cache reads and 2 cache writes
+	assert.Equal(t, 5, *usage.InputTokens)
 	require.NotNil(t, usage.CostUSD)
 	assert.InDelta(t, 0.004, *usage.CostUSD, 1e-9)
 	assert.Equal(t, "/Users/dev/direct", usage.Pwd)

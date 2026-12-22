@@ -1,0 +1,84 @@
+package daemon
+
+import (
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/malamtime/cli/model"
+)
+
+func grokResource(serviceName string) *otelResource {
+	return &otelResource{
+		source: model.AICodeOtelSourceGrokBuild,
+		attrs:  &model.AICodeOtelResourceAttributes{ServiceName: serviceName},
+	}
+}
+
+func TestUnwrapGrokPrompt(t *testing.T) {
+	tests := map[string]string{
+		"<user_query>\nfix the build\n</user_query>": "fix the build",
+		// Capped before the closing tag
+		"<user_query>\nfix the bui":                 "fix the bui",
+		"fix the build":                             "fix the build",
+		"why does <user_query> show up in my logs?": "why does <user_query> show up in my logs?",
+		"<system-reminder>\nx\n</system-reminder>":  "<system-reminder>\nx\n</system-reminder>",
+		"": "",
+	}
+	for prompt, want := range tests {
+		assert.Equal(t, want, unwrapGrokPrompt(prompt))
+	}
+}
+
+func TestNormalizeGrokEvent(t *testing.T) {
+	repoDir := t.TempDir()
+	for _, args := range [][]string{{"init", "-q"}, {"remote", "add", "origin", "git@github.com:acme/widgets.git"}} {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = repoDir
+		require.NoError(t, cmd.Run())
+	}
+	grokHome := t.TempDir()
+	t.Setenv("GROK_HOME", grokHome)
+	groupDir := filepath.Join(grokHome, "sessions", url.PathEscape(repoDir))
+	require.NoError(t, os.MkdirAll(filepath.Join(groupDir, "s1"), 0o755))
+
+	p := NewAICodeOtelProcessor(model.ShellTimeConfig{})
+
+	event := &model.AICodeOtelEvent{
+		SessionID:       "s1",
+		Prompt:          "<user_query>\nhi\n</user_query>",
+		InputTokens:     new(10000),
+		CacheReadTokens: new(8000),
+		OutputTokens:    new(700),
+	}
+	p.normalizeGrokEvent(t.Context(), event, grokResource(grokServiceName))
+	assert.Equal(t, "hi", event.Prompt)
+	assert.Equal(t, 2000, *event.InputTokens)
+	assert.Equal(t, 8000, *event.CacheReadTokens)
+	assert.Equal(t, 700, *event.OutputTokens)
+	assert.Equal(t, repoDir, event.Pwd)
+	assert.Equal(t, "https://github.com/acme/widgets", event.Attributes[model.AICodeRepositoryAttribute])
+
+	// A session that isn't on disk yet is found once it is
+	late := &model.AICodeOtelEvent{SessionID: "s2"}
+	p.normalizeGrokEvent(t.Context(), late, grokResource(grokServiceName))
+	assert.Empty(t, late.Pwd)
+	require.NoError(t, os.MkdirAll(filepath.Join(groupDir, "s2"), 0o755))
+	p.normalizeGrokEvent(t.Context(), late, grokResource(grokServiceName))
+	assert.Equal(t, repoDir, late.Pwd)
+
+	// Another product's record keeps its own counts
+	other := &model.AICodeOtelEvent{SessionID: "s1", InputTokens: new(10), CacheReadTokens: new(4)}
+	p.normalizeGrokEvent(t.Context(), other, grokResource("cursor"))
+	assert.Equal(t, 10, *other.InputTokens)
+	assert.Empty(t, other.Pwd)
+}
+
+func TestGrokToolDecisionIsNoEditDecision(t *testing.T) {
+	assert.Empty(t, mapMetricName("grok_code.tool.decision"))
+}

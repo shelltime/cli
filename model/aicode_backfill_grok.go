@@ -259,6 +259,46 @@ func ParseGrokSessions(roots []string, opts BackfillOptions) (*BackfillParseResu
 	return result, nil
 }
 
+// GrokSessionCwd returns the working directory of the session under roots, or "" when no root
+// holds it: <root>/<url-encoded cwd>/<session id>/.
+func GrokSessionCwd(roots []string, sessionID string) string {
+	if sessionID == "" || sessionID == "." || sessionID == ".." || strings.ContainsAny(sessionID, `/\`) {
+		return ""
+	}
+	for _, root := range roots {
+		groups, err := os.ReadDir(root)
+		if err != nil {
+			continue
+		}
+		for _, group := range groups {
+			groupDir := filepath.Join(root, group.Name())
+			if info, err := os.Stat(filepath.Join(groupDir, sessionID)); err != nil || !info.IsDir() {
+				continue
+			}
+			if cwd := readGrokGroupCwd(groupDir, group.Name()); cwd != "" {
+				return cwd
+			}
+		}
+	}
+	return ""
+}
+
+// UncachedInputTokens takes the cache reads and writes out of an input count that includes them.
+// Grok Build counts that way (its totalTokens is input + output), while the server reads the
+// cursor client type's input as uncached and adds and prices the cache tokens on top.
+func UncachedInputTokens(input, cacheRead, cacheCreation *int) *int {
+	if input == nil {
+		return nil
+	}
+	uncached := *input
+	for _, cached := range []*int{cacheRead, cacheCreation} {
+		if cached != nil {
+			uncached -= *cached
+		}
+	}
+	return new(max(uncached, 0))
+}
+
 func hasGrokSessionFiles(dir string) bool {
 	for _, name := range []string{"summary.json", "updates.jsonl", "usage.json"} {
 		if info, err := os.Stat(filepath.Join(dir, name)); err == nil && !info.IsDir() {
@@ -418,7 +458,7 @@ func grokUsageEvent(sessionID, cwd, model, suffix string, ts time.Time, usage *g
 	machine.apply(&ev)
 	ev.Pwd = cwd
 	ev.Model = model
-	ev.InputTokens = usage.input()
+	ev.InputTokens = UncachedInputTokens(usage.input(), usage.cacheRead(), usage.cacheCreation())
 	ev.OutputTokens = usage.output()
 	ev.ReasoningTokens = usage.reasoning()
 	ev.CacheReadTokens = usage.cacheRead()
