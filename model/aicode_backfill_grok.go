@@ -20,14 +20,7 @@ const grokCostUsdTicksPerDollar = 1e10
 // GrokSessionRoots returns the directories holding local Grok Build TUI sessions:
 // <GROK_HOME>/sessions (or ~/.grok/sessions when GROK_HOME is unset).
 func GrokSessionRoots() []string {
-	homes := splitPathList(os.Getenv("GROK_HOME"))
-	if len(homes) == 0 {
-		home, _ := os.UserHomeDir()
-		if home == "" {
-			return nil
-		}
-		homes = []string{filepath.Join(home, ".grok")}
-	}
+	homes := GrokHomes()
 	roots := make([]string, 0, len(homes))
 	for _, h := range homes {
 		roots = append(roots, filepath.Join(h, "sessions"))
@@ -519,7 +512,7 @@ func parseGrokUpdates(f *os.File, sessionID, cwd, defaultModel string, defaultTi
 	promptIndex := 0
 
 	flush := func() {
-		prompt := strings.TrimSpace(pending.String())
+		prompt := UnwrapGrokPrompt(pending.String())
 		pending.Reset()
 		if prompt == "" {
 			return
@@ -711,7 +704,7 @@ func parseGrokLegacyPrompt(raw map[string]any, sessionID, cwd, defaultModel stri
 	if kind != "user" && kind != "user_prompt" && kind != "prompt" {
 		return nil
 	}
-	prompt := firstNonEmptyGrok(grokString(raw["prompt"]), grokContentText(raw["content"]), grokString(raw["text"]))
+	prompt := UnwrapGrokPrompt(firstNonEmptyGrok(grokString(raw["prompt"]), grokContentText(raw["content"]), grokString(raw["text"])))
 	if prompt == "" {
 		return nil
 	}
@@ -752,6 +745,21 @@ func extractGrokUsageFromMap(raw map[string]any) *grokUsageBody {
 		}
 	}
 	return nil
+}
+
+// UnwrapGrokPrompt takes off the <user_query> element Grok Build wraps what the user typed in.
+// The server reads a prompt that is nothing but an XML element as one the agent's harness wrote
+// and never counts or shows it as a prompt. Anything after the element isn't the user's, and a
+// capped prompt may have lost its closing tag.
+func UnwrapGrokPrompt(prompt string) string {
+	inner, ok := strings.CutPrefix(strings.TrimSpace(prompt), "<user_query>")
+	if !ok {
+		return prompt
+	}
+	if end := strings.LastIndex(inner, "</user_query>"); end >= 0 {
+		inner = inner[:end]
+	}
+	return strings.TrimSpace(inner)
 }
 
 func grokBackfillEventID(sessionID, suffix string) string {

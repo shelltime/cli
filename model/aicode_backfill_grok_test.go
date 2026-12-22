@@ -113,6 +113,23 @@ func TestParseGrokSessions_RespectsNoPrompts(t *testing.T) {
 	assert.Equal(t, len("secret prompt"), *res.Sessions[0].Events[0].PromptLength)
 }
 
+func TestParseGrokSessions_UnwrapsUserQuery(t *testing.T) {
+	root := t.TempDir()
+	sessDir := filepath.Join(root, "repo", "s1")
+	require.NoError(t, os.MkdirAll(sessDir, 0755))
+	require.NoError(t, os.WriteFile(filepath.Join(sessDir, "updates.jsonl"), []byte(
+		`{"timestamp":1764583201,"method":"session/update","params":{"sessionId":"s1","update":{"sessionUpdate":"user_message_chunk","content":{"type":"text","text":"<user_query>\nfix the build\n</user_query>"}},"_meta":{"promptId":"p1"}}}`+"\n",
+	), 0644))
+
+	res, err := ParseGrokSessions([]string{root}, BackfillOptions{})
+	require.NoError(t, err)
+	require.Len(t, res.Sessions, 1)
+	require.Len(t, res.Sessions[0].Events, 1)
+	assert.Equal(t, "fix the build", res.Sessions[0].Events[0].Prompt)
+	require.NotNil(t, res.Sessions[0].Events[0].PromptLength)
+	assert.Equal(t, len("fix the build"), *res.Sessions[0].Events[0].PromptLength)
+}
+
 func TestParseGrokSessions_LegacyFlatLinesAndBadJSON(t *testing.T) {
 	root := t.TempDir()
 	sessDir := filepath.Join(root, "%2Ftmp%2Flegacy", "legacy-1")

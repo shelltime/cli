@@ -66,6 +66,12 @@ func TestGrokOtelConfigService_ErrorPathsAndSymlink(t *testing.T) {
 	require.NoError(t, os.WriteFile(legacy.ConfigPath(), []byte("[telemetry]\notel_enabled = true\notel_endpoint = \""+AICodeOtelEndpoint+"\"\n"), 0644))
 	ok, err = legacy.Check()
 	require.NoError(t, err)
-	assert.True(t, ok)
+	assert.False(t, ok, "the gRPC endpoint is not the HTTP receiver Grok Build exports to")
+	points, err := legacy.PointsAtShellTime()
+	require.NoError(t, err)
+	assert.True(t, points)
 	require.NoError(t, legacy.Uninstall())
+	endpoint, err = legacy.Endpoint()
+	require.NoError(t, err)
+	assert.Empty(t, endpoint)
 }

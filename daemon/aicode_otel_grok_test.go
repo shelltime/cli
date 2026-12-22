@@ -36,7 +36,7 @@ func TestUnwrapGrokPrompt(t *testing.T) {
 		"": "",
 	}
 	for prompt, want := range tests {
-		assert.Equal(t, want, unwrapGrokPrompt(prompt))
+		assert.Equal(t, want, model.UnwrapGrokPrompt(prompt))
 	}
 }
 

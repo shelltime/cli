@@ -85,9 +85,13 @@ func parseGrokUnifiedSessions(root string, sessions map[string]*BackfillSession,
 			ev := newBackfillEvent(AICodeClientCursor, AICodeEventUserPrompt, grokBackfillEventID(sess.ID, "h:"+p.Timestamp), sess.ID, ts)
 			machine.apply(&ev)
 			ev.Pwd = meta.cwd()
-			ev.PromptLength = new(len(p.Prompt))
+			prompt := UnwrapGrokPrompt(p.Prompt)
+			if prompt == "" {
+				continue
+			}
+			ev.PromptLength = new(len(prompt))
 			if !opts.NoPrompts {
-				ev.Prompt = CapAICodeText(p.Prompt, AICodeOtelMaxTextBytes)
+				ev.Prompt = CapAICodeText(prompt, AICodeOtelMaxTextBytes)
 			}
 			sess.Events = append(sess.Events, ev)
 		}

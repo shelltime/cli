@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"strings"
+
 	"github.com/pelletier/go-toml/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -92,6 +94,58 @@ hooks = true
 	assert.Equal(t, "keep-me", telemetry["custom_flag"])
 	_, hasEndpoint := telemetry["otel_endpoint"]
 	assert.False(t, hasEndpoint)
+}
+
+func TestGrokOtelConfigService_PreservesCommentsAndOrder(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config.toml")
+	existing := "# keep this comment\nmodel = \"grok-4.7\"\n\n[telemetry]\n# user note\ncustom_flag = \"keep-me\"\n"
+	require.NoError(t, os.WriteFile(cfgPath, []byte(existing), 0644))
+
+	svc := NewGrokOtelConfigServiceAt(cfgPath)
+	require.NoError(t, svc.Install())
+	data, err := os.ReadFile(cfgPath)
+	require.NoError(t, err)
+	text := string(data)
+	assert.Contains(t, text, "# keep this comment")
+	assert.Contains(t, text, "# user note")
+	assert.Contains(t, text, "custom_flag = \"keep-me\"")
+	assert.Contains(t, text, "otel_endpoint = \""+AICodeOtelHTTPEndpoint+"\"")
+	assert.Less(t, strings.Index(text, "model = "), strings.Index(text, "[telemetry]"))
+
+	require.NoError(t, svc.Uninstall())
+	data, err = os.ReadFile(cfgPath)
+	require.NoError(t, err)
+	text = string(data)
+	assert.Contains(t, text, "# keep this comment")
+	assert.Contains(t, text, "# user note")
+	assert.Contains(t, text, "custom_flag = \"keep-me\"")
+	assert.NotContains(t, text, "otel_endpoint")
+}
+
+func TestGrokOtelConfigService_CheckRequiresHTTP(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config.toml")
+	svc := NewGrokOtelConfigServiceAt(cfgPath)
+
+	require.NoError(t, os.WriteFile(cfgPath, []byte("[telemetry]\notel_enabled = true\notel_endpoint = \""+AICodeOtelEndpoint+"\"\notel_protocol = \"http/protobuf\"\n"), 0644))
+	ok, err := svc.Check()
+	require.NoError(t, err)
+	assert.False(t, ok)
+
+	require.NoError(t, os.WriteFile(cfgPath, []byte("[telemetry]\notel_enabled = true\notel_endpoint = \""+AICodeOtelHTTPEndpoint+"\"\notel_protocol = \"grpc\"\n"), 0644))
+	ok, err = svc.Check()
+	require.NoError(t, err)
+	assert.False(t, ok)
+
+	require.NoError(t, os.WriteFile(cfgPath, []byte("[telemetry]\notel_enabled = false\notel_endpoint = \""+AICodeOtelHTTPEndpoint+"\"\n"), 0644))
+	points, err := svc.PointsAtShellTime()
+	require.NoError(t, err)
+	assert.True(t, points)
+	require.NoError(t, svc.Uninstall())
+	endpoint, err := svc.Endpoint()
+	require.NoError(t, err)
+	assert.Empty(t, endpoint)
 }
 
 func TestGrokOtelConfigService_MissingManagedKeys(t *testing.T) {

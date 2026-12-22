@@ -855,4 +855,20 @@ func TestHookIngest_SkipsGrokCompatHookWhenOtelConfigured(t *testing.T) {
 	h.run(t, "--agent", "cursor", "--event", "beforeSubmitPrompt")
 	h.assertOnlyReply(t, `{"continue":true}`)
 	require.Len(t, pendingHookEvents(t), 1)
+
+	// A pull request URL is not in the OTEL record the daemon keeps, so that tool call is stored.
+	grokOtelConfigured = func() bool { return true }
+	hookIngestGetenv = func(key string) string {
+		if key == "GROK_HOOK_EVENT" {
+			return "PostToolUse"
+		}
+		return ""
+	}
+	hookIngestStdin = strings.NewReader(`{"conversation_id":"c1","hook_event_name":"postToolUse","tool_name":"Shell","tool_input":{"command":"gh pr create --fill"},"tool_output":"https://github.com/acme/web/pull/12","workspace_roots":["/tmp/x"]}`)
+	h.stdout.Reset()
+	h.config.On("ReadConfigFile", mock.Anything).Return(model.ShellTimeConfig{}, nil)
+	h.run(t, "--agent", "cursor", "--event", "postToolUse")
+	events := pendingHookEvents(t)
+	require.Len(t, events, 2)
+	assert.Equal(t, []string{"https://github.com/acme/web/pull/12"}, events[1].PullRequestURLs)
 }

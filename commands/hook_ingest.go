@@ -40,7 +40,16 @@ var (
 	hookIngestRawArgs  = func() []string { return os.Args }
 	grokOtelConfigured = func() bool {
 		ok, err := model.NewGrokOtelConfigService().Check()
-		return err == nil && ok
+		if err != nil || !ok {
+			return false
+		}
+		// The daemon receives Grok OTEL only while aiCodeOtel.enabled is true. Until then the
+		// compat hook is the only record of the session.
+		cfg, err := configService.ReadConfigFile(context.Background())
+		if err != nil {
+			return false
+		}
+		return cfg.AICodeOtel != nil && cfg.AICodeOtel.Enabled != nil && *cfg.AICodeOtel.Enabled
 	}
 )
 
@@ -155,9 +164,14 @@ func runHookIngest(ctx context.Context, agent, event string, project bool) {
 	// and marks its hook subprocesses with GROK_HOOK_EVENT. When Grok Build's native OTEL export
 	// is already pointed at ShellTime, skip recording the compat hook to avoid double-counting.
 	if ev.Agent == agenthook.AgentCursor && hookIngestGetenv("GROK_HOOK_EVENT") != "" && grokOtelConfigured() {
-		slog.Debug("hook-ingest: skipping Grok Build compat hook because Grok OTEL is configured",
-			slog.String("event", ev.HookEventName))
-		return
+		// Prompts, responses, tokens, and session bounds also arrive over OTEL. A tool call that
+		// opened a pull request is kept so the daemon can link the URL; OTEL tool details are
+		// optional and the local extract does not need the GitHub App.
+		if len(ev.PullRequestURLs) == 0 {
+			slog.Debug("hook-ingest: skipping Grok Build compat hook because Grok OTEL is configured",
+				slog.String("event", ev.HookEventName))
+			return
+		}
 	}
 	ev.YieldToUserHooks = project && ev.Cloud == "" && userHooksRecord(ev.Agent, ev.HookEventName)
 	recordHookEvent(ctx, ev)

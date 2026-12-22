@@ -21,7 +21,7 @@ ShellTime tracks usage, sessions, tokens, costs, quota windows, and pull request
 
 - **Claude Code**: Writes OTEL environment variables into the `env` block of `~/.claude/settings.json` (reaching terminal, desktop, and IDE sessions) and removes legacy shell rc blocks. Restart running sessions afterward.
 - **Codex**: Merges ShellTime's managed keys into the `[otel]` table of `~/.codex/config.toml` while preserving your other `[otel]` settings.
-- **Grok Build TUI**: Merges ShellTime's managed `otel_*` keys into `[telemetry]` in `$GROK_HOME/config.toml` (default `~/.grok/config.toml`) using `otel_protocol = "http/protobuf"`, preserving all other settings.
+- **Grok Build TUI**: Merges ShellTime's managed `otel_*` keys into `[telemetry]` in `$GROK_HOME/config.toml` (default `~/.grok/config.toml`) using `otel_protocol = "http/protobuf"`, preserving other settings, comments, and key order. `$GROK_HOME` may be a comma-separated list; the first directory holds `config.toml`, and sessions are read from every directory.
 
 ### Telemetry privacy controls
 
@@ -47,7 +47,7 @@ See [docs/CC_STATUSLINE.md](CC_STATUSLINE.md) for statusline setup, output symbo
 
 Grok Build Agents Window (Desktop App & Cloud Agents, formerly Cursor) and Google Antigravity integrate via native lifecycle hooks. Each hook invokes `shelltime hook-ingest`, passes the event to the daemon (or queues it in `~/.shelltime/agent-hooks.pending.jsonl` when the daemon is stopped), and immediately returns a pass-through response so the agent is never blocked or altered.
 
-> **Automatic deduplication:** When Grok Build TUI runs with `[compat.cursor] hooks = true` (default) and native Grok OTEL is already configured in `~/.grok/config.toml`, `shelltime hook-ingest` detects `GROK_HOOK_EVENT` and skips recording the compat hook so sessions are never double-counted.
+> **Automatic deduplication:** When Grok Build TUI runs with `[compat.cursor] hooks = true` (default), native Grok OTEL points at ShellTime's HTTP receiver, and `aiCodeOtel.enabled` is true, `shelltime hook-ingest` detects `GROK_HOOK_EVENT` and skips recording the compat hook so sessions are never double-counted. A tool call that opened a pull request is still recorded so the URL can be linked. If the daemon receiver is off, the compat hook keeps recording.
 
 ### Repository hooks (default — works with Cloud Agents)
 
@@ -55,6 +55,7 @@ Run inside a git repository and commit the generated hook file:
 
 ```bash
 shelltime grok install     # updates .cursor/hooks.json + ~/.grok/config.toml (aliases: grok-build, cursor)
+                           # from outside a repository the hooks step fails, and OTEL is still installed
 shelltime agy install      # updates .agents/hooks.json (group: "shelltime")
 ```
 

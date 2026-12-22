@@ -19,11 +19,6 @@ func isGrokService(serviceName string) bool {
 	return strings.Contains(strings.ToLower(serviceName), "grok")
 }
 
-const (
-	grokUserQueryOpen  = "<user_query>"
-	grokUserQueryClose = "</user_query>"
-)
-
 // normalizeGrokEvent brings a record Grok Build exported to the meaning the server gives the
 // cursor client type, the same as the hooks and the backfill send. Only log records need it: the
 // grok_code.token.usage metric's input includes the cached tokens too, but the server takes no
@@ -32,7 +27,7 @@ func (p *AICodeOtelProcessor) normalizeGrokEvent(ctx context.Context, event *mod
 	if !isGrokService(res.attrs.ServiceName) {
 		return
 	}
-	if prompt := unwrapGrokPrompt(event.Prompt); prompt != event.Prompt {
+	if prompt := model.UnwrapGrokPrompt(event.Prompt); prompt != event.Prompt {
 		// prompt_length counts the wrapper too
 		if event.PromptLength != nil {
 			event.PromptLength = new(max(*event.PromptLength-(len(event.Prompt)-len(prompt)), 0))
@@ -123,19 +118,4 @@ func (p *AICodeOtelProcessor) grokSessionCwd(ctx context.Context, sessionID stri
 		lookup.overdue.Store(true)
 	}
 	return ""
-}
-
-// unwrapGrokPrompt takes off the <user_query> element Grok Build wraps what the user typed in.
-// The server reads a prompt that is nothing but an XML element as one the agent's harness wrote
-// and never counts or shows it as a prompt. Anything after the element isn't the user's, and a
-// capped prompt may have lost its closing tag.
-func unwrapGrokPrompt(prompt string) string {
-	inner, ok := strings.CutPrefix(strings.TrimSpace(prompt), grokUserQueryOpen)
-	if !ok {
-		return prompt
-	}
-	if end := strings.LastIndex(inner, grokUserQueryClose); end >= 0 {
-		inner = inner[:end]
-	}
-	return strings.TrimSpace(inner)
 }

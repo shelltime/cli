@@ -59,4 +59,12 @@ func TestGrokInstallAndUninstallFlags(t *testing.T) {
 	require.NoError(t, os.MkdirAll(grokHome, 0755))
 	require.NoError(t, os.WriteFile(filepath.Join(grokHome, "config.toml"), []byte("[[[bad"), 0644))
 	require.Error(t, commandGrokInstall(context.Background(), &cli.Command{Name: "install", Flags: GrokInstallCommand.Flags}))
+
+	// Hooks need a repository. OTEL does not, and a failed hooks step still writes it.
+	require.NoError(t, os.Remove(filepath.Join(grokHome, "config.toml")))
+	t.Chdir(home)
+	require.Error(t, app.Run(context.Background(), []string{"t", "grok", "install"}))
+	ok, err = model.NewGrokOtelConfigService().Check()
+	require.NoError(t, err)
+	assert.True(t, ok)
 }
