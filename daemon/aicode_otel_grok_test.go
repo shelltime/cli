@@ -5,7 +5,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -77,6 +79,62 @@ func TestNormalizeGrokEvent(t *testing.T) {
 	p.normalizeGrokEvent(t.Context(), other, grokResource("cursor"))
 	assert.Equal(t, 10, *other.InputTokens)
 	assert.Empty(t, other.Pwd)
+}
+
+func TestGrokSessionCwdHungDisk(t *testing.T) {
+	timeout, read := grokCwdTimeout, readGrokSessionCwd
+	t.Cleanup(func() { grokCwdTimeout, readGrokSessionCwd = timeout, read })
+	grokCwdTimeout = 50 * time.Millisecond
+
+	var reads atomic.Int32
+	release := make(chan struct{})
+	readGrokSessionCwd = func([]string, string) string {
+		reads.Add(1)
+		<-release
+		return "/work/app"
+	}
+
+	p := NewAICodeOtelProcessor(model.ShellTimeConfig{})
+	assert.Empty(t, p.grokSessionCwd(t.Context(), "s1"))
+
+	// Later records neither wait for the stuck read nor start another
+	grokCwdTimeout = time.Minute
+	assert.Empty(t, p.grokSessionCwd(t.Context(), "s1"))
+	assert.EqualValues(t, 1, reads.Load())
+
+	// Its answer is kept once it returns
+	close(release)
+	require.Eventually(t, func() bool {
+		_, ok := p.grokCwds.Load("s1")
+		return ok
+	}, 5*time.Second, time.Millisecond)
+	assert.Equal(t, "/work/app", p.grokSessionCwd(t.Context(), "s1"))
+	assert.EqualValues(t, 1, reads.Load())
+}
+
+func TestGrokSessionCwdSharesOneRead(t *testing.T) {
+	read := readGrokSessionCwd
+	t.Cleanup(func() { readGrokSessionCwd = read })
+
+	var reads atomic.Int32
+	release := make(chan struct{})
+	readGrokSessionCwd = func([]string, string) string {
+		reads.Add(1)
+		<-release
+		return "/work/app"
+	}
+
+	p := NewAICodeOtelProcessor(model.ShellTimeConfig{})
+	cwds := make(chan string, 8)
+	for range cap(cwds) {
+		go func() { cwds <- p.grokSessionCwd(t.Context(), "s1") }()
+	}
+	require.Eventually(t, func() bool { return reads.Load() == 1 }, 5*time.Second, time.Millisecond)
+	close(release)
+	for range cap(cwds) {
+		assert.Equal(t, "/work/app", <-cwds)
+	}
+	assert.EqualValues(t, 1, reads.Load())
 }
 
 func TestGrokToolDecisionIsNoEditDecision(t *testing.T) {

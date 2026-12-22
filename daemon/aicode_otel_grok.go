@@ -3,6 +3,8 @@ package daemon
 import (
 	"context"
 	"strings"
+	"sync/atomic"
+	"time"
 
 	"github.com/malamtime/cli/model"
 )
@@ -27,7 +29,7 @@ func (p *AICodeOtelProcessor) normalizeGrokEvent(ctx context.Context, event *mod
 	// Grok Build never exports its working directory, but keeps each session in a folder named
 	// after it.
 	if event.Pwd == "" {
-		event.Pwd = p.grokSessionCwd(event.SessionID)
+		event.Pwd = p.grokSessionCwd(ctx, event.SessionID)
 	}
 	if event.Pwd == "" || p.repos == nil {
 		return
@@ -40,20 +42,62 @@ func (p *AICodeOtelProcessor) normalizeGrokEvent(ctx context.Context, event *mod
 	}
 }
 
+// grokCwdTimeout is how long a record waits for its session's folder to be read from disk. It
+// is a variable so tests can shorten it.
+var grokCwdTimeout = time.Second
+
+// readGrokSessionCwd reads a session's folder from disk; tests replace it.
+var readGrokSessionCwd = model.GrokSessionCwd
+
+// grokCwdLookup is one read of a session's folder, shared by the records that need it.
+type grokCwdLookup struct {
+	done chan struct{}
+	cwd  string // set before done is closed
+	// overdue marks a read that outlived grokCwdTimeout, as on a hung mount: until it returns,
+	// the session's other records go on without a folder instead of each waiting for it.
+	overdue atomic.Bool
+}
+
 // grokSessionCwd returns the working directory of a local Grok Build session, or "". A session
 // that isn't on disk yet is looked up again with its next record.
-func (p *AICodeOtelProcessor) grokSessionCwd(sessionID string) string {
+func (p *AICodeOtelProcessor) grokSessionCwd(ctx context.Context, sessionID string) string {
 	if sessionID == "" {
 		return ""
 	}
 	if cwd, ok := p.grokCwds.Load(sessionID); ok {
 		return cwd.(string)
 	}
-	cwd := model.GrokSessionCwd(model.GrokSessionRoots(), sessionID)
-	if cwd != "" {
-		p.grokCwds.Store(sessionID, cwd)
+
+	lookup := &grokCwdLookup{done: make(chan struct{})}
+	if running, ok := p.grokCwdLookups.LoadOrStore(sessionID, lookup); ok {
+		lookup = running.(*grokCwdLookup)
+	} else {
+		// A read stuck in the kernel ignores any context, so it gets its own goroutine and the
+		// waiting stops instead.
+		read, roots := readGrokSessionCwd, model.GrokSessionRoots()
+		go func() {
+			defer close(lookup.done)
+			lookup.cwd = read(roots, sessionID)
+			if lookup.cwd != "" {
+				p.grokCwds.Store(sessionID, lookup.cwd)
+			}
+			p.grokCwdLookups.Delete(sessionID)
+		}()
 	}
-	return cwd
+	if lookup.overdue.Load() {
+		return ""
+	}
+
+	timer := time.NewTimer(grokCwdTimeout)
+	defer timer.Stop()
+	select {
+	case <-lookup.done:
+		return lookup.cwd
+	case <-ctx.Done():
+	case <-timer.C:
+		lookup.overdue.Store(true)
+	}
+	return ""
 }
 
 // unwrapGrokPrompt takes off the <user_query> element Grok Build wraps what the user typed in.

@@ -69,6 +69,10 @@ type grokSessionInfo struct {
 	Cwd string `json:"cwd"`
 }
 
+func (s *grokSessionSummary) cwd() string {
+	return firstNonEmptyGrok(s.Info.Cwd, s.Cwd, s.WorkspaceRoot, s.WorkspaceSnake)
+}
+
 // grokUsageFile is usage.json (SessionUsageFile): session totals plus per-turn deltas.
 type grokUsageFile struct {
 	SessionID string          `json:"sessionId"`
@@ -258,7 +262,8 @@ func ParseGrokSessions(roots []string, opts BackfillOptions) (*BackfillParseResu
 }
 
 // GrokSessionCwd returns the working directory of the session under roots, or "" when no root
-// holds it: <root>/<url-encoded cwd>/<session id>/, or a 2.x session next to root.
+// holds it: <root>/<url-encoded cwd>/<session id>/, a session directly under root whose
+// summary.json names its folder, or a 2.x session next to root.
 func GrokSessionCwd(roots []string, sessionID string) string {
 	if sessionID == "" || sessionID == "." || sessionID == ".." || strings.ContainsAny(sessionID, `/\`) {
 		return ""
@@ -266,6 +271,12 @@ func GrokSessionCwd(roots []string, sessionID string) string {
 	for _, root := range roots {
 		if meta, ok := readGrokUnifiedMeta(filepath.Join(grokUnifiedSessionsDir(root), sessionID)); ok && meta.cwd() != "" {
 			return meta.cwd()
+		}
+		if raw, err := os.ReadFile(filepath.Join(root, sessionID, "summary.json")); err == nil {
+			var summary grokSessionSummary
+			if json.Unmarshal(raw, &summary) == nil && summary.cwd() != "" {
+				return summary.cwd()
+			}
 		}
 		groups, _ := os.ReadDir(root)
 		for _, group := range groups {
@@ -336,7 +347,7 @@ func parseGrokSessionDir(dir, dirName, groupCwd string, machine backfillMachine,
 	}
 
 	sessionID := firstNonEmptyGrok(summary.Info.ID, summary.ID, summary.SessionID, summary.SessionIDSnake, dirName)
-	cwd := firstNonEmptyGrok(summary.Info.Cwd, summary.Cwd, summary.WorkspaceRoot, summary.WorkspaceSnake, groupCwd)
+	cwd := firstNonEmptyGrok(summary.cwd(), groupCwd)
 	defaultModel := firstNonEmptyGrok(grokModelString(summary.CurrentModelID), grokModelString(summary.CurrentModelCam), summary.Model)
 	defaultTime := firstGrokTime(summary.UpdatedAt, summary.UpdatedAtSnake, summary.CreatedAt, summary.CreatedAtSnake)
 	if defaultTime.IsZero() {

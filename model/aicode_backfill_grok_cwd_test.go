@@ -15,10 +15,14 @@ func TestGrokSessionCwd(t *testing.T) {
 	hashed := filepath.Join(root, "long-path-hash")
 	require.NoError(t, os.MkdirAll(filepath.Join(hashed, "s2"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(hashed, ".cwd"), []byte("/work/long\n"), 0o644))
+	flat := filepath.Join(root, "s3")
+	require.NoError(t, os.MkdirAll(flat, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(flat, "summary.json"), []byte(`{"info":{"id":"s3","cwd":"/work/flat"}}`), 0o644))
 
 	roots := []string{filepath.Join(root, "missing"), root}
 	assert.Equal(t, "/work/app", GrokSessionCwd(roots, "s1"))
 	assert.Equal(t, "/work/long", GrokSessionCwd(roots, "s2"))
+	assert.Equal(t, "/work/flat", GrokSessionCwd(roots, "s3"))
 	for _, id := range []string{"", ".", "..", "../s1", "unknown"} {
 		assert.Empty(t, GrokSessionCwd(roots, id), id)
 	}

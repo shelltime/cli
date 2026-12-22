@@ -48,6 +48,9 @@ type AICodeOtelProcessor struct {
 	dropRepository bool
 	// grokCwds remembers the working directory of each Grok Build session (session id -> path).
 	grokCwds sync.Map
+	// grokCwdLookups holds the lookups of those still reading the disk (session id ->
+	// *grokCwdLookup).
+	grokCwdLookups sync.Map
 
 	// maxRequestBytes bounds the JSON body of one backend request; larger batches are split.
 	maxRequestBytes int
