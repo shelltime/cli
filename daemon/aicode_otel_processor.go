@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -46,6 +47,12 @@ type AICodeOtelProcessor struct {
 	// dropRepository removes vcs.repository.url.full from every record, the agent's own too
 	// (aiCodeOtel.sendRepository: false).
 	dropRepository bool
+	// grokCwds remembers the working directory of each Grok Build session (session id -> path).
+	grokCwds     sync.Map
+	grokCwdCount atomic.Int64 // entries in grokCwds, see grokCwdMaxSessions
+	// grokCwdLookups holds the lookups of those still reading the disk (session id ->
+	// *grokCwdLookup).
+	grokCwdLookups sync.Map
 
 	// maxRequestBytes bounds the JSON body of one backend request; larger batches are split.
 	maxRequestBytes int
@@ -323,6 +330,7 @@ func (p *AICodeOtelProcessor) ProcessLogs(ctx context.Context, req *collogsv1.Ex
 			scope := sl.GetScope().GetName()
 			for _, lr := range sl.GetLogRecords() {
 				if event := p.parseLogRecord(lr, res, scope); event != nil {
+					p.normalizeGrokEvent(ctx, event, res)
 					events = append(events, *event)
 				}
 			}
@@ -550,7 +558,7 @@ func (p *AICodeOtelProcessor) send(ctx context.Context, req *model.AICodeOtelReq
 	}
 }
 
-// detectOtelSource checks the resource and returns the source type (claude-code, codex, or empty if unknown)
+// detectOtelSource checks the resource and returns the source type (claude-code, codex, cursor/Grok Build, or empty if unknown)
 func detectOtelSource(resource *resourcev1.Resource) string {
 	if resource == nil {
 		return ""
@@ -558,12 +566,15 @@ func detectOtelSource(resource *resourcev1.Resource) string {
 
 	for _, attr := range resource.GetAttributes() {
 		if attr.GetKey() == "service.name" {
-			serviceName := attr.GetValue().GetStringValue()
+			serviceName := strings.ToLower(attr.GetValue().GetStringValue())
 			if strings.Contains(serviceName, "claude") {
 				return model.AICodeOtelSourceClaudeCode
 			}
 			if strings.Contains(serviceName, "codex") {
 				return model.AICodeOtelSourceCodex
+			}
+			if isGrokService(serviceName) || strings.Contains(serviceName, "cursor") {
+				return model.AICodeOtelSourceGrokBuild
 			}
 		}
 	}
@@ -580,6 +591,7 @@ func extractResourceAttributes(resource *resourcev1.Resource) *model.AICodeOtelR
 	}
 
 	var accountID string
+	var clientVersion string
 	for _, attr := range resource.GetAttributes() {
 		key := attr.GetKey()
 		value := attr.GetValue()
@@ -590,10 +602,13 @@ func extractResourceAttributes(resource *resourcev1.Resource) *model.AICodeOtelR
 			attrs.SessionID = anyString(value)
 		case "event.kind":
 			attrs.EventKind = anyString(value)
-		case "conversation.id":
+		case "conversation.id", "cursor.conversation.id":
 			attrs.ConversationID = anyString(value)
 		case "app.version":
 			attrs.AppVersion = anyString(value)
+		case "client.version":
+			clientVersion = anyString(value)
+			attrs.Attributes = setAttribute(attrs.Attributes, key, anyValueToGo(value))
 		case "app.entrypoint":
 			attrs.Entrypoint = anyString(value)
 		case "organization.id":
@@ -648,6 +663,9 @@ func extractResourceAttributes(resource *resourcev1.Resource) *model.AICodeOtelR
 	// Claude sends both user.account_uuid and the tagged user.account_id; Codex only the latter.
 	if attrs.UserAccountUUID == "" {
 		attrs.UserAccountUUID = accountID
+	}
+	if attrs.AppVersion == "" {
+		attrs.AppVersion = clientVersion
 	}
 
 	return attrs
@@ -722,6 +740,13 @@ func (p *AICodeOtelProcessor) detectProject(resource *resourcev1.Resource, sourc
 		if project := os.Getenv("CODEX_PROJECT"); project != "" {
 			return project
 		}
+	} else if source == model.AICodeOtelSourceGrokBuild {
+		if project := firstNonEmpty(os.Getenv("GROK_PROJECT"), os.Getenv("GROK_WORKSPACE_ROOT")); project != "" {
+			return project
+		}
+		// Grok Build's audited resource has no cwd, and OTEL_RESOURCE_ATTRIBUTES is ignored.
+		// The daemon's PWD is not the session folder.
+		return "unknown"
 	}
 
 	if pwd := os.Getenv("PWD"); pwd != "" {
@@ -802,9 +827,11 @@ type eventFallbacks struct {
 	modelReasoningEffort string
 	reasoningEffort      string
 	costMicros           *float64
+	durationSecs         *float64
 	err                  string
 	errMessage           string
 	errType              string
+	errCategory          string
 	promptText           string
 	callID               string
 	toolUseID            string
@@ -812,6 +839,7 @@ type eventFallbacks struct {
 	originator           string
 	toolInput            string
 	argumentsInput       string
+	fullCommand          string
 }
 
 func (f *eventFallbacks) apply(event *model.AICodeOtelEvent, res *model.AICodeOtelResourceAttributes) {
@@ -821,13 +849,20 @@ func (f *eventFallbacks) apply(event *model.AICodeOtelEvent, res *model.AICodeOt
 	if event.CostUSD == nil && f.costMicros != nil {
 		event.CostUSD = new(*f.costMicros / 1e6)
 	}
-	event.Error = firstNonEmpty(f.err, f.errMessage, f.errType)
+	if event.DurationMs == nil && f.durationSecs != nil {
+		event.DurationMs = new(int(math.Round(*f.durationSecs * 1000)))
+	}
+	event.Error = firstNonEmpty(f.err, f.errMessage, f.errType, f.errCategory)
 	if event.Prompt == "" {
 		event.Prompt = f.promptText
 	}
 	event.CallID = firstNonEmpty(f.callID, f.toolUseID)
-	if input := firstNonEmpty(f.toolInput, f.argumentsInput); input != "" {
+	if input := firstNonEmpty(f.toolInput, f.argumentsInput, f.fullCommand); input != "" {
 		event.ToolInput = input
+	}
+	// The server reads the command here to find the pull requests a session opened
+	if command, _ := event.ToolParameters["full_command"].(string); command == "" && f.fullCommand != "" {
+		event.ToolParameters = setAttribute(event.ToolParameters, "full_command", f.fullCommand)
 	}
 	event.Entrypoint = firstNonEmpty(f.appEntrypoint, res.Entrypoint, f.originator, res.ServiceName)
 }
@@ -942,15 +977,17 @@ func applyEventAttribute(event *model.AICodeOtelEvent, f *eventFallbacks, key st
 		f.costMicros = optFloat(value)
 	case "duration_ms":
 		event.DurationMs = optInt(value)
-	case "input_tokens", "input_token_count":
+	case "duration_secs":
+		f.durationSecs = optFloat(value)
+	case "input_tokens", "input_token_count", "cursor.api.request.input_tokens":
 		event.InputTokens = optInt(value)
-	case "output_tokens", "output_token_count":
+	case "output_tokens", "output_token_count", "cursor.api.request.output_tokens":
 		event.OutputTokens = optInt(value)
-	case "cache_read_tokens", "cache_token_count", "cached_token_count", "cachedTokenCount":
+	case "cache_read_tokens", "cache_token_count", "cached_token_count", "cachedTokenCount", "cursor.api.request.cache_read_tokens":
 		event.CacheReadTokens = optInt(value)
-	case "cache_creation_tokens", "cache_write_token_count", "cacheWriteTokenCount":
+	case "cache_creation_tokens", "cache_write_token_count", "cacheWriteTokenCount", "cursor.api.request.cache_creation_tokens":
 		event.CacheCreationTokens = optInt(value)
-	case "reasoning_tokens", "reasoning_token_count", "reasoningTokenCount":
+	case "reasoning_tokens", "reasoning_token_count", "reasoningTokenCount", "cursor.api.request.reasoning_tokens":
 		event.ReasoningTokens = optInt(value)
 	case "tool_tokens", "toolTokens":
 		event.ToolTokens = optInt(value)
@@ -987,6 +1024,10 @@ func applyEventAttribute(event *model.AICodeOtelEvent, f *eventFallbacks, key st
 	case "arguments":
 		// Codex: raw tool arguments, JSON or freeform (apply_patch).
 		f.argumentsInput = model.CapAICodeText(anyJSONString(value), model.AICodeOtelMaxTextBytes)
+	case "full_command":
+		cmd := model.CapAICodeText(anyString(value), model.AICodeOtelMaxTextBytes)
+		f.fullCommand = cmd
+		event.Attributes = setAttribute(event.Attributes, key, cmd)
 	case "tool_arguments", "toolArguments":
 		raw := anyJSONString(value)
 		var args map[string]any
@@ -998,14 +1039,17 @@ func applyEventAttribute(event *model.AICodeOtelEvent, f *eventFallbacks, key st
 	case "output", "tool_output", "toolOutput":
 		event.ToolOutput = model.CapAICodeText(anyString(value), model.AICodeOtelMaxTextBytes)
 
-	// Errors: error wins over error.message, which wins over error_type.
+	// Errors: error wins over error.message/error_message, which wins over error_type, then error_category.
 	case "error":
 		f.err = anyString(value)
-	case "error.message":
+	case "error.message", "error_message":
 		f.errMessage = anyString(value)
 	case "error_type":
 		f.errType = anyString(value)
 		event.Attributes = setAttribute(event.Attributes, key, f.errType)
+	case "error_category":
+		f.errCategory = anyString(value)
+		event.Attributes = setAttribute(event.Attributes, key, f.errCategory)
 
 	// Prompts and responses
 	case "prompt_length":
@@ -1074,7 +1118,7 @@ func applyEventAttribute(event *model.AICodeOtelEvent, f *eventFallbacks, key st
 		f.originator = anyString(value)
 
 	// Identity attributes on the record override the resource's.
-	case "conversation.id", "conversationId":
+	case "conversation.id", "conversationId", "cursor.conversation.id":
 		event.ConversationID = anyString(value)
 	case "user.id":
 		event.UserID = anyString(value)
@@ -1084,6 +1128,11 @@ func applyEventAttribute(event *model.AICodeOtelEvent, f *eventFallbacks, key st
 		event.SessionID = anyString(value)
 	case "app.version":
 		event.AppVersion = anyString(value)
+	case "client.version":
+		if event.AppVersion == "" {
+			event.AppVersion = anyString(value)
+		}
+		event.Attributes = setAttribute(event.Attributes, key, anyValueToGo(value))
 	case "organization.id":
 		event.OrganizationID = anyString(value)
 	case "user.account_uuid":
@@ -1135,26 +1184,39 @@ func resolveEventName(lr *logsv1.LogRecord) string {
 	return ""
 }
 
-// normalizeOtelEventName strips the claude_code./codex. prefix and returns "" for dropped events.
+// normalizeOtelEventName strips agent prefixes (claude_code., codex., grok_code., cursor.) and
+// normalizes dotted Enterprise Cursor event names, returning "" for dropped events.
 func normalizeOtelEventName(name string) string {
 	name = strings.TrimSpace(name)
 	name = strings.TrimPrefix(name, "claude_code.")
 	name = strings.TrimPrefix(name, "codex.")
+	name = strings.TrimPrefix(name, "grok_code.")
+	name = strings.TrimPrefix(name, "cursor.")
+	switch name {
+	case "api.request":
+		name = model.AICodeEventApiRequest
+	case "api.error":
+		name = model.AICodeEventApiError
+	case "tool.result":
+		name = model.AICodeEventToolResult
+	case "tool.decision":
+		name = model.AICodeEventToolDecision
+	}
 	if model.IsDroppedAICodeOtelEvent(name) {
 		return ""
 	}
 	return name
 }
 
-// mapMetricName maps OTEL metric names to our internal types. Only Claude Code exports OTLP
-// metrics that ShellTime reads; Codex metrics carry no session id and stay off.
+// mapMetricName maps OTEL metric names to our internal types. grok_code.tool.decision stays out:
+// it counts every tool, not only edits, and the tool_decision events carry the same decisions.
 func mapMetricName(name string) string {
 	switch name {
-	case "claude_code.session.count":
+	case "claude_code.session.count", "grok_code.session.count":
 		return model.AICodeMetricSessionCount
-	case "claude_code.token.usage":
+	case "claude_code.token.usage", "grok_code.token.usage", "cursor.token.usage":
 		return model.AICodeMetricTokenUsage
-	case "claude_code.cost.usage":
+	case "claude_code.cost.usage", "cursor.cost.usage":
 		return model.AICodeMetricCostUsage
 	case "claude_code.lines_of_code.count":
 		return model.AICodeMetricLinesOfCodeCount
@@ -1168,6 +1230,19 @@ func mapMetricName(name string) string {
 		return model.AICodeMetricCodeEditToolDecision
 	default:
 		return ""
+	}
+}
+
+// normalizeOtelTokenType converts snake_case token types emitted by Grok Build / Cursor OTEL
+// into ShellTime's canonical camelCase token types expected by the server.
+func normalizeOtelTokenType(raw string) string {
+	switch strings.TrimSpace(raw) {
+	case "cache_read":
+		return model.AICodeTokenTypeCacheRead
+	case "cache_creation":
+		return model.AICodeTokenTypeCacheCreation
+	default:
+		return raw
 	}
 }
 
@@ -1190,14 +1265,20 @@ func applyMetricAttribute(metric *model.AICodeOtelMetric, attr *commonv1.KeyValu
 
 	switch key {
 	case "type":
-		// token_usage: input/output/cacheRead/cacheCreation; lines_of_code: added/removed;
+		// token_usage: input/output/cacheRead/cacheCreation/reasoning; lines_of_code: added/removed;
 		// active_time: user/cli, which is no token type.
 		switch metricType {
 		case model.AICodeMetricTokenUsage:
-			metric.TokenType = anyString(value)
+			metric.TokenType = normalizeOtelTokenType(anyString(value))
 		case model.AICodeMetricLinesOfCodeCount:
 			metric.LinesType = anyString(value)
 		default:
+			metric.Attributes = setAttribute(metric.Attributes, key, anyValueToGo(value))
+		}
+	case "cursor.token.type":
+		if metricType == model.AICodeMetricTokenUsage {
+			metric.TokenType = normalizeOtelTokenType(anyString(value))
+		} else {
 			metric.Attributes = setAttribute(metric.Attributes, key, anyValueToGo(value))
 		}
 	case "model":
@@ -1211,7 +1292,7 @@ func applyMetricAttribute(metric *model.AICodeOtelMetric, attr *commonv1.KeyValu
 	// Resource attributes at data point level - apply them (override if already set from resource)
 	case "session.id":
 		metric.SessionID = anyString(value)
-	case "conversation.id":
+	case "conversation.id", "cursor.conversation.id":
 		metric.ConversationID = anyString(value)
 	case "user.account_uuid":
 		metric.UserAccountUUID = anyString(value)
@@ -1225,6 +1306,11 @@ func applyMetricAttribute(metric *model.AICodeOtelMetric, attr *commonv1.KeyValu
 		metric.TerminalType = anyString(value)
 	case "app.version":
 		metric.AppVersion = anyString(value)
+	case "client.version":
+		if metric.AppVersion == "" {
+			metric.AppVersion = anyString(value)
+		}
+		metric.Attributes = setAttribute(metric.Attributes, key, anyValueToGo(value))
 	case "os.type":
 		metric.OSType = anyString(value)
 	case "os.version":

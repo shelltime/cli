@@ -665,6 +665,90 @@ func TestDoctorCheckCodex(t *testing.T) {
 	assert.Equal(t, doctorInfo, findDoctorResult(t, doctorCheckCodex(env), "codex.auth").Status, "no auth.json")
 }
 
+func TestDoctorCheckGrokOtel(t *testing.T) {
+	home, _ := setupDoctorTest(t)
+	grokHome := filepath.Join(home, ".grok")
+	require.NoError(t, os.MkdirAll(grokHome, 0755))
+	t.Setenv("GROK_HOME", grokHome)
+	env := newTestDoctorEnv(doctorTestConfig(t))
+	cfgPath := filepath.Join(grokHome, "config.toml")
+
+	missing := findDoctorResult(t, doctorCheckGrokOtel(env), "grok.otel")
+	assert.Equal(t, doctorFail, missing.Status)
+	assert.Contains(t, missing.Message, "isn't set up")
+	require.NotNil(t, missing.AutoFix)
+
+	require.NoError(t, os.WriteFile(cfgPath, []byte("[[[not toml"), 0644))
+	bad := findDoctorResult(t, doctorCheckGrokOtel(env), "grok.otel")
+	assert.Equal(t, doctorFail, bad.Status)
+	assert.Contains(t, bad.Message, "can't be read")
+
+	require.NoError(t, os.WriteFile(cfgPath, []byte("[telemetry]\notel_enabled = true\notel_endpoint = \"http://collector.example:4318\"\notel_protocol = \"http/protobuf\"\n"), 0644))
+	wrong := findDoctorResult(t, doctorCheckGrokOtel(env), "grok.otel")
+	assert.Equal(t, doctorFail, wrong.Status)
+	assert.Contains(t, wrong.Message, "instead of shelltime")
+
+	require.NoError(t, os.WriteFile(cfgPath, []byte("[telemetry]\notel_enabled = true\notel_endpoint = \""+model.AICodeOtelHTTPEndpoint+"\"\notel_protocol = \"grpc\"\n"), 0644))
+	proto := findDoctorResult(t, doctorCheckGrokOtel(env), "grok.otel")
+	assert.Equal(t, doctorFail, proto.Status)
+	assert.Contains(t, proto.Message, "http/protobuf")
+
+	require.NoError(t, model.NewGrokOtelConfigService().Install())
+	okEnv := newTestDoctorEnv(doctorTestConfig(t))
+	ok := doctorCheckGrokOtel(okEnv)
+	assert.Equal(t, doctorOK, findDoctorResult(t, ok, "grok.otel").Status)
+	assert.True(t, okEnv.grokOtel)
+	assert.False(t, hasDoctorResult(ok, "grok.otel_keys"))
+
+	require.NoError(t, os.WriteFile(cfgPath, []byte("[telemetry]\notel_enabled = true\notel_endpoint = \""+model.AICodeOtelHTTPEndpoint+"\"\notel_protocol = \"http/protobuf\"\n"), 0644))
+	staleEnv := newTestDoctorEnv(doctorTestConfig(t))
+	stale := doctorCheckGrokOtel(staleEnv)
+	assert.Equal(t, doctorOK, findDoctorResult(t, stale, "grok.otel").Status)
+	keys := findDoctorResult(t, stale, "grok.otel_keys")
+	assert.Equal(t, doctorWarn, keys.Status)
+	assert.Contains(t, keys.Message, "out of date")
+
+	require.NoError(t, os.WriteFile(cfgPath, []byte("[telemetry]\notel_enabled = false\notel_endpoint = \""+model.AICodeOtelHTTPEndpoint+"\"\notel_protocol = \"http/protobuf\"\n"), 0644))
+	disabled := findDoctorResult(t, doctorCheckGrokOtel(newTestDoctorEnv(doctorTestConfig(t))), "grok.otel")
+	assert.Equal(t, doctorFail, disabled.Status)
+	assert.Contains(t, disabled.Message, "otel_enabled is off")
+
+	enabled := true
+	recv := doctorTestConfig(t)
+	recv.AICodeOtel = &model.AICodeOtel{Enabled: &enabled, HTTPPort: 9999}
+	recvEnv := newTestDoctorEnv(recv)
+	recvEnv.grokOtel = true
+	recvEnv.daemonStatus = &daemon.StatusResponse{}
+	port := findDoctorResult(t, doctorCheckOtelReceiver(recvEnv), "otel.http_port")
+	assert.Equal(t, doctorFail, port.Status)
+
+	recv.AICodeOtel.HTTPPort = model.DefaultAICodeOtelHTTPPort
+	recvEnv = newTestDoctorEnv(recv)
+	recvEnv.grokOtel = true
+	skip := findDoctorResult(t, doctorCheckOtelReceiver(recvEnv), "otel.http_listening")
+	assert.Equal(t, doctorSkip, skip.Status)
+
+	recv.AICodeOtel.HTTPPort = 0
+	recvEnv = newTestDoctorEnv(recv)
+	recvEnv.grokOtel = true
+	recvEnv.daemonStatus = &daemon.StatusResponse{}
+	doctorDialTCP = func(network, address string, timeout time.Duration) (net.Conn, error) {
+		return nil, errors.New("connection refused")
+	}
+	down := findDoctorResult(t, doctorCheckOtelReceiver(recvEnv), "otel.http_listening")
+	assert.Equal(t, doctorFail, down.Status)
+	assert.Contains(t, down.Message, "HTTP port")
+
+	client, server := net.Pipe()
+	t.Cleanup(func() { _ = server.Close() })
+	doctorDialTCP = func(network, address string, timeout time.Duration) (net.Conn, error) {
+		return client, nil
+	}
+	listening := findDoctorResult(t, doctorCheckOtelReceiver(recvEnv), "otel.http_listening")
+	assert.Equal(t, doctorOK, listening.Status)
+	assert.Contains(t, listening.Message, "54028")
+}
+
 // --- Cursor and Antigravity ---------------------------------------------------
 
 // chdirToTestRepo runs the test in a new repository and returns its root.
@@ -687,7 +771,7 @@ func TestDoctorCheckCursor(t *testing.T) {
 	require.NoError(t, os.MkdirAll(filepath.Join(home, ".cursor"), 0755))
 	hooks := findDoctorResult(t, doctorCheckCursor(env), "cursor.hooks")
 	assert.Equal(t, doctorWarn, hooks.Status, "not installed in this project")
-	assert.Contains(t, hooks.Fix, "shelltime cursor install")
+	assert.Contains(t, hooks.Fix, "shelltime grok install")
 	assert.Contains(t, hooks.Fix, "commit "+hooksPath)
 	require.NotNil(t, hooks.AutoFix)
 	assert.Equal(t, "cursor.install", hooks.AutoFix.Key)
@@ -751,7 +835,7 @@ func TestDoctorCheckCursor(t *testing.T) {
 	user := findDoctorResult(t, doctorCheckCursor(env), "cursor.global_hooks")
 	assert.Equal(t, doctorInfo, user.Status)
 	assert.Contains(t, user.Message, "older version")
-	assert.Contains(t, user.Message, "shelltime cursor install --global")
+	assert.Contains(t, user.Message, "shelltime grok install --global")
 	assert.Nil(t, user.AutoFix, "working hooks aren't taken away")
 
 	installUserHooksFor(t, userPath, "cursor", agenthook.CursorEvents, "/gone/shelltime")
@@ -759,14 +843,14 @@ func TestDoctorCheckCursor(t *testing.T) {
 	assert.Equal(t, doctorFail, user.Status)
 	assert.Contains(t, user.Message, "/gone/shelltime")
 	assert.Contains(t, user.Message, "doesn't exist")
-	assert.Contains(t, user.Fix, "shelltime cursor uninstall --global")
+	assert.Contains(t, user.Fix, "shelltime grok uninstall --global")
 	require.NotNil(t, user.AutoFix)
 	assert.Equal(t, "cursor.global_hooks", user.AutoFix.Key)
 	captureColor(t)
 	require.NoError(t, user.AutoFix.Run(context.Background(), nil))
 	user = findDoctorResult(t, doctorCheckCursor(env), "cursor.global_hooks")
 	assert.Equal(t, doctorOK, user.Status, "the fix rewrote them into the global hooks")
-	assert.Contains(t, user.Message, "record Cursor in every folder")
+	assert.Contains(t, user.Message, "record Grok Build in every folder")
 	globalStatus, err := model.NewCursorHooksService().Status()
 	require.NoError(t, err)
 	assert.Equal(t, agenthook.CursorEvents, globalStatus.GlobalEvents)
@@ -799,7 +883,7 @@ func TestDoctorCheckCursor(t *testing.T) {
 	require.NoError(t, model.NewCursorProjectHooksService(repo).Uninstall())
 	hooks = findDoctorResult(t, doctorCheckCursor(env), "cursor.hooks")
 	assert.Equal(t, doctorInfo, hooks.Status)
-	assert.Contains(t, hooks.Message, "your global hooks record Cursor in it")
+	assert.Contains(t, hooks.Message, "your global hooks record Grok Build in it")
 	assert.Contains(t, hooks.Fix, "Cloud Agents")
 	assert.Nil(t, hooks.AutoFix)
 
@@ -831,7 +915,7 @@ func TestDoctorCheckCursor(t *testing.T) {
 	hooks = findDoctorResult(t, doctorCheckCursor(env), "cursor.hooks")
 	assert.Equal(t, doctorSkip, hooks.Status)
 	assert.Contains(t, hooks.Message, "run `shelltime doctor` in a project's repository")
-	assert.Contains(t, hooks.Message, "`shelltime cursor install --global`")
+	assert.Contains(t, hooks.Message, "`shelltime grok install --global`")
 
 	// Nor in a folder outside a repository: doctor never offers to write a hook file there
 	t.Chdir(t.TempDir())
@@ -956,6 +1040,17 @@ func TestDoctorCheckOtelReceiver(t *testing.T) {
 	enabled := findDoctorResult(t, doctorCheckOtelReceiver(env), "otel.enabled")
 	assert.Equal(t, doctorFail, enabled.Status)
 	assert.Contains(t, enabled.Fix, "aiCodeOtel.enabled: true")
+	assert.Contains(t, enabled.Message, model.AICodeOtelEndpoint)
+	assert.NotContains(t, enabled.Message, model.AICodeOtelHTTPEndpoint)
+
+	env.grokOtel = true
+	both := findDoctorResult(t, doctorCheckOtelReceiver(env), "otel.enabled").Message
+	assert.Contains(t, both, model.AICodeOtelEndpoint+" and "+model.AICodeOtelHTTPEndpoint)
+	env.claudeOtel = false
+	grokOnly := findDoctorResult(t, doctorCheckOtelReceiver(env), "otel.enabled").Message
+	assert.Contains(t, grokOnly, model.AICodeOtelHTTPEndpoint)
+	assert.NotContains(t, grokOnly, model.AICodeOtelEndpoint)
+	env.claudeOtel, env.grokOtel = true, false
 
 	env.cfg.AICodeOtel = &model.AICodeOtel{Enabled: new(true), GRPCPort: 4317}
 	assert.Equal(t, doctorFail, findDoctorResult(t, doctorCheckOtelReceiver(env), "otel.port").Status)
@@ -1005,7 +1100,7 @@ func TestDoctorCheckSync(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(base, "agent-hooks.pending.jsonl"), []byte("{}\n{}\n\n"), 0600))
 	hookEvents := findDoctorResult(t, doctorCheckSync(env), "sync.agent_hooks")
 	assert.Equal(t, doctorInfo, hookEvents.Status)
-	assert.Contains(t, hookEvents.Message, "2 Cursor or Antigravity hook event")
+	assert.Contains(t, hookEvents.Message, "2 Grok Build or Antigravity hook event")
 }
 
 func TestCountNonEmptyLines(t *testing.T) {

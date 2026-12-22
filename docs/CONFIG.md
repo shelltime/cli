@@ -301,25 +301,27 @@ ShellTime can track and forward Claude Code metrics for analysis.
 
 ### AICodeOtel (Recommended)
 
-The modern approach using OpenTelemetry gRPC passthrough for AI coding CLIs (Claude Code, Codex, etc.):
+The modern approach using OpenTelemetry gRPC and HTTP passthrough for AI coding CLIs (Claude Code, Codex, Grok Build, etc.):
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
 | `aiCodeOtel.enabled` | boolean | `false` | Enable OTEL collection |
-| `aiCodeOtel.grpcPort` | integer | `54027` | gRPC server port |
+| `aiCodeOtel.grpcPort` | integer | `54027` | OTLP gRPC server port (Claude Code, Codex) |
+| `aiCodeOtel.httpPort` | integer | `54028` | OTLP HTTP server port (`http/protobuf` & `http/json` for Grok Build) |
 | `aiCodeOtel.debug` | boolean | `false` | Write debug files |
 
 ```yaml
 aiCodeOtel:
   enabled: true
-  grpcPort: 54027   # Default ShellTime OTEL port
+  grpcPort: 54027   # Default ShellTime OTEL gRPC port
+  httpPort: 54028   # Default ShellTime OTEL HTTP port
   debug: false      # Set true to debug issues
 ```
 
 **How it works:**
-1. Daemon starts gRPC server on configured port
-2. AI coding CLIs (Claude Code, Codex) send OTEL metrics/logs to this port
-3. ShellTime auto-detects the source from service.name attribute
+1. Daemon starts OTLP gRPC (`:54027`) and OTLP HTTP (`:54028`) receivers
+2. AI coding CLIs (Claude Code, Codex, Grok Build) send OTEL metrics/logs to these ports
+3. ShellTime auto-detects the source from `service.name`
 4. Data is forwarded to shelltime.xyz for analysis
 
 ### AI Cloud Only
@@ -339,13 +341,13 @@ In this mode ShellTime records nothing about the machine, so it never shows up a
 
 - The daemon drops tracked commands, syncs and editor heartbeats, and doesn't start the services that store or resend them.
 - `shelltime track` without a daemon stores nothing, and `shelltime sync`, `alias import`, `dotfiles push` and `hooks install` say so and do nothing.
-- Claude Code and Codex sessions, prompts, tokens, cost and the pull requests they open are collected as usual.
+- Claude Code, Codex, and Grok Build sessions, prompts, tokens, cost and the pull requests they open are collected as usual.
 
-You don't need to set it in a Claude Code cloud environment ([cloud.bash](https://github.com/shelltime/installation/blob/main/cloud.bash)): when `aiCloudOnly` is unset, the mode is on wherever `CLAUDE_CODE_REMOTE=true`, which cloud environments set and your own machines never do. Other agents' cloud environments (Cursor Cloud Agents) set nothing like it, so set `SHELLTIME_CLOUD=true` in their variables or secrets: it turns the mode on the same way and marks the Cursor and Antigravity hook events as cloud sessions (`SHELLTIME_CLOUD=false` says the machine isn't one, over every other sign: `CLAUDE_CODE_REMOTE=true`, the Antigravity sandbox's user, Cursor's background agent flag) (see [Cloud agents](../README.md#cloud-agents)). In the Antigravity agent's Gemini API sandbox, its OS user, `antigravity`, marks the Antigravity events as cloud sessions but doesn't turn the mode on; set the variable there too. To track a cloud VM's commands anyway, set `aiCloudOnly: false`. `shelltime doctor` shows whether the mode is on and why.
+You don't need to set it in a Claude Code cloud environment ([cloud.bash](https://github.com/shelltime/installation/blob/main/cloud.bash)): when `aiCloudOnly` is unset, the mode is on wherever `CLAUDE_CODE_REMOTE=true`, which cloud environments set and your own machines never do. Other agents' cloud environments (Grok Build Cloud Agents) set nothing like it, so set `SHELLTIME_CLOUD=true` in their variables or secrets: it turns the mode on the same way and marks the Grok Build and Antigravity hook events as cloud sessions (`SHELLTIME_CLOUD=false` says the machine isn't one, over every other sign: `CLAUDE_CODE_REMOTE=true`, the Antigravity sandbox's user, Grok Build's background agent flag) (see [Cloud agents](../README.md#cloud-agents)). In the Antigravity agent's Gemini API sandbox, its OS user, `antigravity`, marks the Antigravity events as cloud sessions but doesn't turn the mode on; set the variable there too. To track a cloud VM's commands anyway, set `aiCloudOnly: false`. `shelltime doctor` shows whether the mode is on and why.
 
-## Cursor and Antigravity Hooks
+## Grok Build and Antigravity Hooks
 
-`shelltime cursor install` and `shelltime agy install` register ShellTime in the native hooks of Cursor (`.cursor/hooks.json`) and Google Antigravity (`.agents/hooks.json`) of the current repository, which is committed: the hooks record only on machines where `shelltime` and `shelltime-daemon` are installed. With `--global` they go into `~/.cursor/hooks.json` and `~/.gemini/config/hooks.json` instead, which the agents run in every folder on this machine (cloud agents run only a repository's hooks). Each event goes to the daemon, which applies data masking and your exclude patterns before sending it. An event whose shell command matches an exclude pattern is sent without the command, its prompt, tool input, response or error. Cursor reports per-turn token counts on its `stop` hook; Antigravity's `PostInvocation` hook reads completed model steps from the local `.jsonl` transcript file referenced by `transcriptPath` (silently falling back to activity-only tracking if the file is unavailable or has no matching completed step).
+`shelltime grok install` (aliases `grok-build`, `cursor`) and `shelltime agy install` register ShellTime in the native hooks of Grok Build (`.cursor/hooks.json`) and Google Antigravity (`.agents/hooks.json`) of the current repository, which is committed: the hooks record only on machines where `shelltime` and `shelltime-daemon` are installed. With `--global` they go into `~/.cursor/hooks.json` and `~/.gemini/config/hooks.json` instead, which the agents run in every folder on this machine (cloud agents run only a repository's hooks). `shelltime grok install` also configures Grok Build Terminal UI OTEL in `~/.grok/config.toml` (pass `--otel-only` or `--hooks-only` to configure only one). Each event goes to the daemon, which applies data masking and your exclude patterns before sending it. An event whose shell command matches an exclude pattern is sent without the command, its prompt, tool input, response or error. Grok Build reports per-turn token counts on its `stop` hook; Antigravity's `PostInvocation` hook reads completed model steps from the local `.jsonl` transcript file referenced by `transcriptPath` (silently falling back to activity-only tracking if the file is unavailable or has no matching completed step).
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
@@ -358,22 +360,22 @@ agentHooks:
 
 `shelltime config disable agentHooks.sendContent` writes this for you. The daemon reads the setting for each batch, so no restart is needed.
 
-### Cursor and Antigravity Usage Collection
+### Grok Build and Antigravity Usage Collection
 
-In addition to hooks, `shelltime-daemon` collects token usage and the agent's quota every 10 minutes while the agent is running when enabled (follows `aiCodeOtel.enabled` by default, or `cursor.enabled` / `antigravity.enabled` explicitly; skipped in `aiCloudOnly` mode). `shelltime cursor backfill` and `shelltime agy backfill` upload historical usage on demand:
+In addition to OTEL and hooks, `shelltime-daemon` collects token usage and the agent's quota every 10 minutes while the agent is running when enabled (follows `aiCodeOtel.enabled` by default, or `grokBuild.enabled` / `cursor.enabled` / `antigravity.enabled` explicitly; skipped in `aiCloudOnly` mode). `shelltime grok backfill` and `shelltime agy backfill` upload historical usage on demand:
 
-- **Cursor**: Reads `CURSOR_AUTH_TOKEN`, `CURSOR_API_KEY`, `cursor.apiKey` in config, `~/.cursor/auth.json`, or Cursor IDE's local `state.vscdb` (read-only). Credentials stay on your machine; only quota windows (`/api/v1/cursor-usage`) and token/cost events (`/api/v1/cc/backfill`) are sent to ShellTime.
+- **Grok Build**: Reads `GROK_BUILD_AUTH_TOKEN` / `CURSOR_AUTH_TOKEN`, `GROK_BUILD_API_KEY` / `CURSOR_API_KEY`, `grokBuild.apiKey` (or legacy `cursor.apiKey`) in config, `~/.cursor/auth.json`, or Grok Build / Cursor's local `state.vscdb` (read-only). Credentials stay on your machine; only quota windows (`/api/v1/cursor-usage`) and token/cost events (`/api/v1/cc/backfill`) are sent to ShellTime. `shelltime grok backfill` also imports local Grok Build TUI sessions from `$GROK_HOME/sessions/` (`~/.grok/sessions/`; Grok Build 2.x: `~/.grok/agent-host/sessions/`).
 - **Antigravity (`agy`)**: Reads its quota (a 5-hour and a weekly window for each model group, such as Gemini Models and Claude and GPT models) by running `agy usage --json`, the [Antigravity CLI](https://antigravity.google/docs/cli/install), found on `PATH` or in `~/.local/bin`, where its installer puts it; without `agy` the quota is skipped. Only the windows' used share, reset time and group names are sent (`/api/v1/antigravity-usage`). Token usage, which `agy usage` doesn't report, still comes from the local SQLite conversation databases under `~/.gemini/antigravity*` and `~/.config/antigravity` (or `ANTIGRAVITY_DATA_DIR`).
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
-| `cursor.enabled` | boolean | follows `aiCodeOtel.enabled` (or `true` if `cursor.apiKey` is set) | Enable or disable periodic Cursor quota & token usage sync in the daemon |
-| `cursor.apiKey` | string | `""` | Optional Cursor API key for usage & quota sync (exchanged locally for a bearer token) |
-| `cursor.apiEndpoint` | string | `"https://api2.cursor.sh"` | Optional custom Cursor API endpoint (also configurable via `CURSOR_API_ENDPOINT`) |
+| `grokBuild.enabled` | boolean | follows `aiCodeOtel.enabled` (or `true` if `grokBuild.apiKey` is set) | Enable or disable periodic Grok Build quota & token usage sync in the daemon (legacy alias: `cursor.enabled`) |
+| `grokBuild.apiKey` | string | `""` | Optional Grok Build API key for usage & quota sync (exchanged locally for a bearer token; legacy alias: `cursor.apiKey`) |
+| `grokBuild.apiEndpoint` | string | `"https://api2.cursor.sh"` | Optional custom Grok Build API endpoint (also configurable via `GROK_BUILD_API_ENDPOINT` / `CURSOR_API_ENDPOINT`; legacy alias: `cursor.apiEndpoint`) |
 | `antigravity.enabled` | boolean | follows `aiCodeOtel.enabled` | Enable or disable periodic Antigravity quota (`agy usage --json`) & token usage sync in the daemon |
 
 ```yaml
-cursor:
+grokBuild:
   enabled: true
   apiKey: "key_..."
 antigravity:

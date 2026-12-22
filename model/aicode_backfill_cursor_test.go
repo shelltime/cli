@@ -33,6 +33,9 @@ func TestLoadCursorAuth_PrecedenceAndExchange(t *testing.T) {
 
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("GROK_BUILD_AUTH_TOKEN", "")
+	t.Setenv("GROK_BUILD_API_KEY", "")
+	t.Setenv("GROK_BUILD_API_ENDPOINT", "")
 	t.Setenv("CURSOR_AUTH_TOKEN", "")
 	t.Setenv("CURSOR_API_KEY", "")
 	t.Setenv("CURSOR_API_ENDPOINT", srv.URL)
@@ -45,7 +48,7 @@ func TestLoadCursorAuth_PrecedenceAndExchange(t *testing.T) {
 	auth, err := loadCursorAuthWithClient(context.Background(), &CursorConfig{APIKey: "key_secret"}, srv.Client())
 	require.NoError(t, err)
 	assert.Equal(t, exchangedToken, auth.AccessToken)
-	assert.Equal(t, "config:cursor.apiKey", auth.Source)
+	assert.Equal(t, "config:grokBuild.apiKey", auth.Source)
 
 	// 3. Env API key overrides config
 	t.Setenv("CURSOR_API_KEY", "key_secret")
@@ -53,12 +56,25 @@ func TestLoadCursorAuth_PrecedenceAndExchange(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "env:CURSOR_API_KEY", auth.Source)
 
-	// 4. Env auth token overrides everything without exchange
+	// 4. GROK_BUILD_API_KEY overrides CURSOR_API_KEY
+	t.Setenv("GROK_BUILD_API_KEY", "key_secret")
+	auth, err = loadCursorAuthWithClient(context.Background(), &CursorConfig{APIKey: "other"}, srv.Client())
+	require.NoError(t, err)
+	assert.Equal(t, "env:GROK_BUILD_API_KEY", auth.Source)
+
+	// 5. Env auth token overrides everything without exchange
 	t.Setenv("CURSOR_AUTH_TOKEN", "direct-token")
 	auth, err = loadCursorAuthWithClient(context.Background(), nil, srv.Client())
 	require.NoError(t, err)
 	assert.Equal(t, "direct-token", auth.AccessToken)
 	assert.Equal(t, "env:CURSOR_AUTH_TOKEN", auth.Source)
+
+	// 6. GROK_BUILD_AUTH_TOKEN overrides CURSOR_AUTH_TOKEN
+	t.Setenv("GROK_BUILD_AUTH_TOKEN", "grok-direct-token")
+	auth, err = loadCursorAuthWithClient(context.Background(), nil, srv.Client())
+	require.NoError(t, err)
+	assert.Equal(t, "grok-direct-token", auth.AccessToken)
+	assert.Equal(t, "env:GROK_BUILD_AUTH_TOKEN", auth.Source)
 }
 
 func TestReadAccessTokenFromVscdb(t *testing.T) {
@@ -74,6 +90,30 @@ func TestReadAccessTokenFromVscdb(t *testing.T) {
 
 	assert.Equal(t, "vscdb-jwt-token", readAccessTokenFromVscdb(dbPath))
 	assert.Equal(t, "", readAccessTokenFromVscdb(filepath.Join(dir, "missing.vscdb")))
+}
+
+func TestLoadCursorAuth_EncryptedVscdbReturnsErrCursorTokenEncrypted(t *testing.T) {
+	xdg := t.TempDir()
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", xdg)
+	t.Setenv("GROK_BUILD_AUTH_TOKEN", "")
+	t.Setenv("GROK_BUILD_API_KEY", "")
+	t.Setenv("CURSOR_AUTH_TOKEN", "")
+	t.Setenv("CURSOR_API_KEY", "")
+
+	dbDir := filepath.Join(xdg, "Grok Build", "User", "globalStorage")
+	require.NoError(t, os.MkdirAll(dbDir, 0755))
+	dbPath := filepath.Join(dbDir, "state.vscdb")
+	db, err := sql.Open("sqlite", dbPath)
+	require.NoError(t, err)
+	_, err = db.Exec(`CREATE TABLE ItemTable (key TEXT UNIQUE ON CONFLICT REPLACE, value BLOB)`)
+	require.NoError(t, err)
+	_, err = db.Exec(`INSERT INTO ItemTable (key, value) VALUES ('cursorAuth/accessToken', 'cursor-safe-storage:v1:encryptedblob')`)
+	require.NoError(t, err)
+	require.NoError(t, db.Close())
+
+	_, err = loadCursorAuthWithClient(context.Background(), nil, nil)
+	require.ErrorIs(t, err, ErrCursorTokenEncrypted)
 }
 
 func TestFetchCursorUsageSessions_PersonalAndTeamWithOverlap(t *testing.T) {

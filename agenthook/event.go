@@ -108,11 +108,11 @@ func (e *Event) SetMetadata(key string, value any) {
 	e.Metadata[key] = value
 }
 
-// ParseAgent returns the canonical agent name for a --agent value: cursor, or antigravity
-// for agy and antigravity. ok is false for anything else.
+// ParseAgent returns the canonical agent name for a --agent value: cursor (also grok,
+// grok-build, grok_build), or antigravity for agy and antigravity. ok is false for anything else.
 func ParseAgent(s string) (agent string, ok bool) {
 	switch strings.ToLower(strings.TrimSpace(s)) {
-	case "cursor":
+	case "cursor", "grok", "grok-build", "grok_build":
 		return AgentCursor, true
 	case "agy", "antigravity":
 		return AgentAntigravity, true

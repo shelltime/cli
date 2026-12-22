@@ -13,11 +13,15 @@ const (
 	aiCodeOtelMarkerStart = "# >>> shelltime cc otel >>>"
 	aiCodeOtelMarkerEnd   = "# <<< shelltime cc otel <<<"
 
-	// DefaultAICodeOtelGRPCPort is the port the daemon's OTEL receiver listens on by default.
+	// DefaultAICodeOtelGRPCPort is the port the daemon's OTEL gRPC receiver listens on by default.
 	DefaultAICodeOtelGRPCPort = 54027
-	// AICodeOtelEndpoint is the OTLP endpoint `cc install` and `codex install` point Claude Code
+	// DefaultAICodeOtelHTTPPort is the port the daemon's OTEL HTTP (http/protobuf) receiver listens on by default.
+	DefaultAICodeOtelHTTPPort = 54028
+	// AICodeOtelEndpoint is the OTLP gRPC endpoint `cc install` and `codex install` point Claude Code
 	// and Codex at. It is fixed to the default port, so a custom aiCodeOtel.grpcPort breaks them.
 	AICodeOtelEndpoint = "http://localhost:54027"
+	// AICodeOtelHTTPEndpoint is the OTLP/HTTP base endpoint `grok install` points Grok Build TUI at.
+	AICodeOtelHTTPEndpoint = "http://localhost:54028"
 )
 
 // AICodeOtelEnvService interface for shell-specific env var setup

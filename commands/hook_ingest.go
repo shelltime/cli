@@ -37,12 +37,14 @@ var (
 	hookIngestGetwd            = os.Getwd
 	// hookIngestRawArgs are the command line arguments, read when urfave/cli couldn't parse
 	// them.
-	hookIngestRawArgs = func() []string { return os.Args }
+	hookIngestRawArgs  = func() []string { return os.Args }
+	grokOtelConfigured = grokReportsToDaemon
 )
 
-// HookIngestCommand is what the Cursor and Antigravity hooks run (`shelltime cursor install`,
-// `shelltime agy install`). It must never get in the agent's way: whatever happens, stdout
-// holds exactly the reply that lets the agent carry on, and the command exits 0.
+// HookIngestCommand is what the Grok Build (formerly Cursor) and Antigravity hooks run
+// (`shelltime grok install`, `shelltime agy install`). It must never get in the agent's way:
+// whatever happens, stdout holds exactly the reply that lets the agent carry on, and the
+// command exits 0.
 //
 // With --event ShellCommand it records a command an Antigravity remote agent ran instead: that
 // agent runs outside its VM and no hook there, so cloud.bash's login profile reports each
@@ -52,13 +54,13 @@ var (
 // no agent waits for a reply.
 var HookIngestCommand = &cli.Command{
 	Name:     "hook-ingest",
-	Usage:    "record a Cursor or Antigravity hook event (run by the agent's hooks)",
+	Usage:    "record a Grok Build or Antigravity hook event (run by the agent's hooks)",
 	Hidden:   true,
 	HideHelp: true,
 	Flags: []cli.Flag{
-		&cli.StringFlag{Name: "agent", Usage: "the agent that runs the hook: cursor, or agy (antigravity)"},
+		&cli.StringFlag{Name: "agent", Usage: "the agent that runs the hook: cursor (grok-build), or agy (antigravity)"},
 		&cli.StringFlag{Name: "event", Usage: "the hook event"},
-		&cli.BoolFlag{Name: "project", Usage: "run from a project's hook file (cursor/agy install)"},
+		&cli.BoolFlag{Name: "project", Usage: "run from a project's hook file (grok/agy install)"},
 		&cli.StringFlag{Name: "session", Usage: "with --event ShellCommand: the launcher's id of the command (JULES_SESSION_ID)"},
 		&cli.IntFlag{Name: "exit-code", Usage: "with --event ShellCommand: the command's exit status"},
 		&cli.Int64Flag{Name: "duration-ms", Value: -1, Usage: "with --event ShellCommand: how long the command ran"},
@@ -90,6 +92,21 @@ var HookIngestCommand = &cli.Command{
 	},
 }
 
+// grokReportsToDaemon reports whether Grok Build's own telemetry reaches the daemon: its config
+// points at the daemon's HTTP receiver, and the daemon runs one there.
+func grokReportsToDaemon(ctx context.Context) bool {
+	if ok, err := model.NewGrokOtelConfigService().Check(); err != nil || !ok {
+		return false
+	}
+	config, err := configService.ReadConfigFile(ctx)
+	if err != nil {
+		return false
+	}
+	otel := config.AICodeOtel
+	return otel != nil && otel.Enabled != nil && *otel.Enabled &&
+		(otel.HTTPPort == 0 || otel.HTTPPort == model.DefaultAICodeOtelHTTPPort)
+}
+
 // runHookIngest answers the hook on stdout, then records its event: through the daemon when
 // one takes it, else in the pending file the daemon resends from. Nothing else ever reaches
 // stdout, and a panic still answers.
@@ -97,8 +114,8 @@ var HookIngestCommand = &cli.Command{
 // project is set when a project's hook file runs it. The agent runs its user-level (global)
 // hook file next to the project's, so the event is left to the global hooks when they record it
 // too (`install --global`, or what an older version installed there), unless it ran in a cloud
-// VM: Cursor Cloud Agents never run the user's hooks, even where a setup script wrote some.
-// Cursor names a cloud run only in sessionStart, which the daemon remembers for the session's
+// VM: Grok Build / Cursor Cloud Agents never run the user's hooks, even where a setup script wrote some.
+// Grok Build names a cloud run only in sessionStart, which the daemon remembers for the session's
 // later events, so a daemon makes that call (YieldToUserHooks); without one the event is left
 // to the global hook.
 func runHookIngest(ctx context.Context, agent, event string, project bool) {
@@ -144,6 +161,16 @@ func runHookIngest(ctx context.Context, agent, event string, project bool) {
 	}
 	if err != nil {
 		slog.Warn("hook-ingest: no event recorded", slog.String("agent", agent), slog.String("event", event), slog.Any("err", err))
+		return
+	}
+	// Grok Build TUI also executes .cursor/hooks.json by default ([compat.cursor] hooks = true)
+	// and marks its hook subprocesses with GROK_HOOK_EVENT. When Grok Build's native OTEL export
+	// already reaches the daemon, skip recording the compat hook to avoid double-counting. The
+	// telemetry carries its prompts, tool calls and commands, from which the server finds pull
+	// requests too.
+	if ev.Agent == agenthook.AgentCursor && hookIngestGetenv("GROK_HOOK_EVENT") != "" && grokOtelConfigured(ctx) {
+		slog.Debug("hook-ingest: skipping Grok Build compat hook because Grok OTEL is configured",
+			slog.String("event", ev.HookEventName))
 		return
 	}
 	ev.YieldToUserHooks = project && ev.Cloud == "" && userHooksRecord(ev.Agent, ev.HookEventName)

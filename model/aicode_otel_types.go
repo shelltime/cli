@@ -277,9 +277,12 @@ func IsDroppedAICodeOtelEvent(name string) bool {
 const (
 	AICodeOtelSourceClaudeCode = "claude-code"
 	AICodeOtelSourceCodex      = "codex"
+	// AICodeOtelSourceGrokBuild maps Grok Build (formerly Cursor) OTEL streams onto the
+	// stable server client_type ("cursor") so historical Cursor and new Grok Build sessions unify.
+	AICodeOtelSourceGrokBuild = "cursor"
 )
 
-// AI Code OTEL metric types (shared between Claude Code and Codex)
+// AI Code OTEL metric types (shared between Claude Code, Codex, and Grok Build)
 const (
 	AICodeMetricSessionCount         = "session_count"
 	AICodeMetricLinesOfCodeCount     = "lines_of_code_count"
@@ -291,7 +294,7 @@ const (
 	AICodeMetricActiveTimeTotal      = "active_time_total"
 )
 
-// AI Code OTEL event types (shared between Claude Code and Codex)
+// AI Code OTEL event types (shared between Claude Code, Codex, and Grok Build)
 const (
 	AICodeEventUserPrompt         = "user_prompt"
 	AICodeEventToolResult         = "tool_result"
@@ -304,9 +307,15 @@ const (
 	AICodeEventGuardianAssessment = "guardian_assessment" // Codex: automated approval review (opt-in)
 	AICodeEventSkillInvocation    = "skill_invocation"    // Codex: skill injected or used
 
-	AICodeEventAssistantResponse = "assistant_response" // Claude: assistant response text
+	AICodeEventAssistantResponse = "assistant_response" // Claude & Grok Build: assistant response text
 	AICodeEventAgentResponse     = "agent_response"     // Codex: final agent response text
 	AICodeEventTurnCost          = "turn_cost"          // Codex: estimated cost of a turn
+
+	AICodeEventSessionStart  = "session_start"  // Grok Build: session start
+	AICodeEventSessionEnd    = "session_end"    // Grok Build: session end
+	AICodeEventTurnCompleted = "turn_completed" // Grok Build: turn finished
+	AICodeEventSubagent      = "subagent"       // Grok Build: subagent launched/completed
+	AICodeEventModelSwitched = "model_switched" // Grok Build: model switch
 )
 
 // AICodeSSEEventKindCompleted is the kind of the Codex sse_event that carries one model response's
@@ -320,6 +329,7 @@ const (
 	AICodeTokenTypeOutput        = "output"
 	AICodeTokenTypeCacheRead     = "cacheRead"
 	AICodeTokenTypeCacheCreation = "cacheCreation"
+	AICodeTokenTypeReasoning     = "reasoning"
 )
 
 // Lines types for AICodeMetricLinesOfCodeCount

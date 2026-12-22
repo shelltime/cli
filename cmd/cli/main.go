@@ -115,7 +115,7 @@ func run() int {
 		commands.QueryCommand,
 		commands.CCCommand,
 		commands.CodexCommand,
-		commands.CursorCommand,
+		commands.GrokCommand,
 		commands.AgyCommand,
 		commands.HookIngestCommand,
 		commands.SchemaCommand,

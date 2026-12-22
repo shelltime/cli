@@ -332,6 +332,25 @@ func TestBackfillOptionsFromFlags(t *testing.T) {
 	assert.ErrorContains(t, err, "must not be after")
 }
 
+func TestCursorBackfill_LocalSessionsWhenDashboardAuthMissing(t *testing.T) {
+	bs := setupBackfillTest(t, "test-token")
+	home := os.Getenv("HOME")
+	sessDir := filepath.Join(home, ".grok", "sessions", "repo", "local-1")
+	require.NoError(t, os.MkdirAll(sessDir, 0755))
+	require.NoError(t, os.WriteFile(filepath.Join(sessDir, "summary.json"), []byte(`{"info":{"id":"local-1","cwd":"/tmp/local"},"current_model_id":"grok-4.7","created_at":"2026-12-01T00:00:00Z"}`), 0644))
+	require.NoError(t, os.WriteFile(filepath.Join(sessDir, "usage.json"), []byte(`{"sessionId":"local-1","updatedAt":"2026-12-01T00:01:00Z","session":{"inputTokens":8,"outputTokens":2,"costUsdTicks":100000000},"turns":[]}`), 0644))
+	t.Setenv("GROK_HOME", filepath.Join(home, ".grok"))
+	t.Setenv("CURSOR_AUTH_TOKEN", "")
+	t.Setenv("GROK_BUILD_AUTH_TOKEN", "")
+	t.Setenv("GROK_BUILD_API_KEY", "")
+
+	require.NoError(t, runBackfill(t, CursorBackfillCommand, "cursor"))
+	require.Len(t, bs.uploads, 1)
+	assert.Equal(t, model.AICodeClientCursor, bs.uploads[0].ClientType)
+	require.NotEmpty(t, bs.uploads[0].Events)
+	assert.Equal(t, "local-1", bs.uploads[0].Events[0].SessionID)
+}
+
 func TestCursorBackfill_UploadsSessions(t *testing.T) {
 	bs := setupBackfillTest(t, "test-token")
 

@@ -3,12 +3,29 @@ package commands
 import (
 	"os"
 	"path/filepath"
+
+	"github.com/malamtime/cli/model"
 )
 
-// cursorDetected reports whether Cursor looks installed: ~/.cursor exists, or cursor or
-// cursor-agent is on PATH.
-func cursorDetected(lookPath func(string) (string, error)) bool {
-	return homeDirExists(".cursor") || onPath(lookPath, "cursor", "cursor-agent")
+// grokTUIDetected reports whether Grok Build Terminal UI looks installed: $GROK_HOME / ~/.grok
+// exists, or grok is on PATH.
+func grokTUIDetected(lookPath func(string) (string, error)) bool {
+	return grokHomeDirExists() || onPath(lookPath, "grok")
+}
+
+// cursorHooksDetected reports whether Grok Build Agents Window / Cursor looks installed:
+// ~/.cursor exists, or cursor, cursor-agent, or grok-build is on PATH.
+func cursorHooksDetected(lookPath func(string) (string, error)) bool {
+	return homeDirExists(".cursor") || onPath(lookPath, "cursor", "cursor-agent", "grok-build")
+}
+
+func grokHomeDirExists() bool {
+	home := model.ResolveGrokHome()
+	if home == "" {
+		return false
+	}
+	info, err := os.Stat(home)
+	return err == nil && info.IsDir()
 }
 
 // antigravityDetected reports whether Google Antigravity looks installed: the app's or the

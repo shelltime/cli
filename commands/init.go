@@ -63,7 +63,7 @@ func commandInit(ctx context.Context, c *cli.Command) error {
 	daemonErr := runInitStep(verbose, func() error { return commandDaemonInstall(ctx, c) })
 	printDaemonStep(verbose, daemonErr)
 
-	// Steps 4 and 5: Claude Code and Codex OTEL configuration
+	// Steps 4 and 5: Claude Code, Codex, and (when detected) Grok Build OTEL configuration
 	ccErr := runInitStep(verbose, func() error {
 		_, err := installCCOtelConfig()
 		return err
@@ -72,6 +72,15 @@ func commandInit(ctx context.Context, c *cli.Command) error {
 	agents := []agentSetupStep{
 		{name: "Claude Code", config: "Claude Code OTEL config", retry: "shelltime cc install", err: ccErr},
 		{name: "Codex", config: "Codex OTEL config", retry: "shelltime codex install", err: codexErr},
+	}
+	if grokTUIDetected(initLookPath) {
+		grokErr := runInitStep(verbose, installGrokOtelConfig)
+		agents = append(agents, agentSetupStep{
+			name:   "Grok Build",
+			config: "Grok Build OTEL config",
+			retry:  "shelltime grok install --otel-only",
+			err:    grokErr,
+		})
 	}
 
 	printAgentTelemetrySummary(verbose, agents)
@@ -182,16 +191,16 @@ func runInitStep(verbose bool, step func() error) error {
 }
 
 // printProjectAgentHooksHint says how to track the detected agents whose hooks go into each
-// project's repository, or with --global into every folder: Cursor and Antigravity. Not on
+// project's repository, or with --global into every folder: Grok Build and Antigravity. Not on
 // Windows, where their install refuses.
 func printProjectAgentHooksHint(lookPath func(string) (string, error)) {
 	if agentHooksGOOS == "windows" {
 		return
 	}
 	var agents, commands []string
-	if cursorDetected(lookPath) {
-		agents = append(agents, "Cursor")
-		commands = append(commands, "`shelltime cursor install`")
+	if cursorHooksDetected(lookPath) {
+		agents = append(agents, "Grok Build")
+		commands = append(commands, "`shelltime grok install`")
 	}
 	if antigravityDetected(lookPath) {
 		agents = append(agents, "Antigravity")

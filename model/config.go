@@ -191,6 +191,9 @@ func mergeConfig(base, local *ShellTimeConfig) {
 		if local.AICodeOtel.GRPCPort != 0 {
 			merged.GRPCPort = local.AICodeOtel.GRPCPort
 		}
+		if local.AICodeOtel.HTTPPort != 0 {
+			merged.HTTPPort = local.AICodeOtel.HTTPPort
+		}
 		if local.AICodeOtel.Debug != nil {
 			merged.Debug = local.AICodeOtel.Debug
 		}
@@ -233,6 +236,22 @@ func mergeConfig(base, local *ShellTimeConfig) {
 			merged.SendContent = local.AgentHooks.SendContent
 		}
 		base.AgentHooks = &merged
+	}
+	if local.GrokBuild != nil {
+		if base.GrokBuild == nil {
+			base.GrokBuild = &CursorConfig{}
+		}
+		merged := *base.GrokBuild
+		if local.GrokBuild.Enabled != nil {
+			merged.Enabled = local.GrokBuild.Enabled
+		}
+		if local.GrokBuild.APIKey != "" {
+			merged.APIKey = local.GrokBuild.APIKey
+		}
+		if local.GrokBuild.APIEndpoint != "" {
+			merged.APIEndpoint = local.GrokBuild.APIEndpoint
+		}
+		base.GrokBuild = &merged
 	}
 	if local.Cursor != nil {
 		if base.Cursor == nil {
@@ -359,9 +378,12 @@ func (cs *configService) ReadConfigFile(ctx context.Context, opts ...ReadConfigO
 		config.AI = DefaultAIConfig
 	}
 
-	// Initialize AICodeOtel config with default port if enabled but port not set
+	// Initialize AICodeOtel config with default ports if enabled but port not set
 	if config.AICodeOtel != nil && config.AICodeOtel.GRPCPort == 0 {
 		config.AICodeOtel.GRPCPort = DefaultAICodeOtelGRPCPort
+	}
+	if config.AICodeOtel != nil && config.AICodeOtel.HTTPPort == 0 {
+		config.AICodeOtel.HTTPPort = DefaultAICodeOtelHTTPPort
 	}
 
 	if config.AICodeOtel != nil && config.AICodeOtel.Debug != nil && *config.AICodeOtel.Debug {

@@ -28,11 +28,12 @@ type AIConfig struct {
 	ShareContext *bool `toml:"shareContext,omitempty" yaml:"shareContext,omitempty" json:"shareContext,omitempty"`
 }
 
-// AICodeOtel configuration for OTEL-based AI CLI tracking (Claude Code, Codex, etc.)
+// AICodeOtel configuration for OTEL-based AI CLI tracking (Claude Code, Codex, Grok Build, etc.)
 // The processor auto-detects the source from service.name attribute
 type AICodeOtel struct {
 	Enabled  *bool `toml:"enabled" yaml:"enabled" json:"enabled"`
 	GRPCPort int   `toml:"grpcPort,omitempty" yaml:"grpcPort,omitempty" json:"grpcPort,omitempty"` // default: 54027
+	HTTPPort int   `toml:"httpPort,omitempty" yaml:"httpPort,omitempty" json:"httpPort,omitempty"` // default: 54028
 	Debug    *bool `toml:"debug" yaml:"debug" json:"debug"`                                        // write raw JSON to debug files
 	// SendRepository names the git repository of each coding agent session's folder, so the
 	// server groups sessions by repository (default true). False: ShellTime never asks git or
@@ -47,8 +48,8 @@ func (c ShellTimeConfig) SendsRepository() bool {
 	return c.AICodeOtel == nil || c.AICodeOtel.SendRepository == nil || *c.AICodeOtel.SendRepository
 }
 
-// AgentHooksConfig configures the hooks of coding agents without OTEL (Cursor, Antigravity):
-// `shelltime cursor install` and `shelltime agy install`.
+// AgentHooksConfig configures the hooks of coding agents (Grok Build Desktop/Cloud, Antigravity):
+// `shelltime grok install` and `shelltime agy install`.
 type AgentHooksConfig struct {
 	// SendContent sends the text of prompts, agent responses and tool input (default true).
 	// False sends only the activity: event types, tool names, commands, file paths, timing.
@@ -61,8 +62,8 @@ func (c ShellTimeConfig) AgentHooksSendContent() bool {
 	return c.AgentHooks == nil || c.AgentHooks.SendContent == nil || *c.AgentHooks.SendContent
 }
 
-// CursorConfig configures optional Cursor API credentials and usage sync.
-// When credentials are unset, ShellTime checks CURSOR_AUTH_TOKEN, CURSOR_API_KEY, and local Cursor auth files.
+// CursorConfig configures optional Grok Build (formerly Cursor) API credentials and usage sync.
+// When credentials are unset, ShellTime checks GROK_BUILD_* / CURSOR_* env vars and local auth files.
 type CursorConfig struct {
 	Enabled     *bool  `toml:"enabled,omitempty" yaml:"enabled,omitempty" json:"enabled,omitempty"`
 	APIKey      string `toml:"apiKey,omitempty" yaml:"apiKey,omitempty" json:"apiKey,omitempty"`
@@ -74,16 +75,46 @@ type AntigravityConfig struct {
 	Enabled *bool `toml:"enabled,omitempty" yaml:"enabled,omitempty" json:"enabled,omitempty"`
 }
 
-// CursorUsageSyncEnabled reports whether the daemon should poll Cursor quota and token usage:
-// explicitly controlled by cursor.enabled, otherwise enabled when aiCodeOtel.enabled is true or cursor.apiKey is set.
-func (c ShellTimeConfig) CursorUsageSyncEnabled() bool {
-	if c.Cursor != nil && c.Cursor.Enabled != nil {
-		return *c.Cursor.Enabled
+// ResolvedGrokBuildConfig merges the legacy `cursor` config with `grokBuild`, letting `grokBuild` win.
+func (c ShellTimeConfig) ResolvedGrokBuildConfig() *CursorConfig {
+	if c.Cursor == nil && c.GrokBuild == nil {
+		return nil
 	}
-	if c.Cursor != nil && c.Cursor.APIKey != "" {
+	var merged CursorConfig
+	if c.Cursor != nil {
+		merged = *c.Cursor
+	}
+	if c.GrokBuild != nil {
+		if c.GrokBuild.Enabled != nil {
+			merged.Enabled = c.GrokBuild.Enabled
+		}
+		if c.GrokBuild.APIKey != "" {
+			merged.APIKey = c.GrokBuild.APIKey
+		}
+		if c.GrokBuild.APIEndpoint != "" {
+			merged.APIEndpoint = c.GrokBuild.APIEndpoint
+		}
+	}
+	return &merged
+}
+
+// CursorUsageSyncEnabled reports whether the daemon should poll Grok Build (formerly Cursor) quota
+// and token usage: explicitly controlled by grokBuild.enabled / cursor.enabled, otherwise enabled
+// when aiCodeOtel.enabled is true or an API key is set.
+func (c ShellTimeConfig) CursorUsageSyncEnabled() bool {
+	cfg := c.ResolvedGrokBuildConfig()
+	if cfg != nil && cfg.Enabled != nil {
+		return *cfg.Enabled
+	}
+	if cfg != nil && cfg.APIKey != "" {
 		return true
 	}
 	return c.AICodeOtel != nil && c.AICodeOtel.Enabled != nil && *c.AICodeOtel.Enabled
+}
+
+// GrokBuildUsageSyncEnabled is an alias for CursorUsageSyncEnabled.
+func (c ShellTimeConfig) GrokBuildUsageSyncEnabled() bool {
+	return c.CursorUsageSyncEnabled()
 }
 
 // AntigravityUsageSyncEnabled reports whether the daemon should poll local Antigravity state DBs:
@@ -149,10 +180,13 @@ type ShellTimeConfig struct {
 	// CodeTracking configuration for coding activity heartbeat tracking
 	CodeTracking *CodeTracking `toml:"codeTracking" yaml:"codeTracking" json:"codeTracking"`
 
-	// AgentHooks configures what the Cursor and Antigravity hooks send
+	// AgentHooks configures what the Grok Build (formerly Cursor) and Antigravity hooks send
 	AgentHooks *AgentHooksConfig `toml:"agentHooks,omitempty" yaml:"agentHooks,omitempty" json:"agentHooks,omitempty"`
 
-	// Cursor configures optional Cursor API credentials and usage sync
+	// GrokBuild configures optional Grok Build API credentials and usage sync
+	GrokBuild *CursorConfig `toml:"grokBuild,omitempty" yaml:"grokBuild,omitempty" json:"grokBuild,omitempty"`
+
+	// Cursor is the legacy alias for GrokBuild
 	Cursor *CursorConfig `toml:"cursor,omitempty" yaml:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// Antigravity configures optional Google Antigravity usage sync
@@ -225,6 +259,7 @@ var DefaultConfig = ShellTimeConfig{
 	AICodeOtel: new(AICodeOtel{
 		Enabled:  new(true),
 		GRPCPort: DefaultAICodeOtelGRPCPort,
+		HTTPPort: DefaultAICodeOtelHTTPPort,
 		Debug:    new(false),
 	}),
 	CodeTracking: new(CodeTracking{

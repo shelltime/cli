@@ -15,7 +15,7 @@ const usageSyncInterval = 10 * time.Minute
 var (
 	claudeProcessKeywords      = []string{"claude"}
 	codexProcessKeywords       = []string{"codex", "chatgpt"}
-	cursorProcessKeywords      = []string{"cursor"}
+	cursorProcessKeywords      = []string{"cursor", "grok build", "grok-build"}
 	antigravityProcessKeywords = []string{"antigravity"}
 )
 
@@ -67,7 +67,18 @@ func isCodexRunning() bool {
 }
 
 func isCursorRunning() bool {
-	return isProcessRunning(cursorProcessKeywords)
+	names, err := listProcessNamesFunc()
+	if err != nil {
+		slog.Debug("Failed to list processes, assuming client is running", slog.Any("err", err))
+		return true
+	}
+	for _, name := range names {
+		base := filepath.Base(name)
+		if strings.EqualFold(base, "grok") || matchKnownName(base, cursorProcessKeywords) != "" {
+			return true
+		}
+	}
+	return false
 }
 
 func isAntigravityRunning() bool {
