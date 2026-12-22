@@ -625,8 +625,8 @@ func doctorCheckPrivacy(env *doctorEnv) []doctorResult {
 		results = append(results, doctorResult{
 			ID:      "privacy.masking",
 			Status:  doctorOK,
-			Message: "Data masking is on: JWT-style tokens in commands are masked before upload.",
-			Fix:     "To hide other secrets, add regular expressions under `exclude` in your config.",
+			Message: "Data masking is on: API keys, tokens and passwords it recognizes in commands are masked before upload.",
+			Fix:     "To keep a command from being uploaded at all, add a regular expression under `exclude` in your config.",
 		})
 	}
 

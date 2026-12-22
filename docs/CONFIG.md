@@ -139,22 +139,42 @@ socketPath: "/tmp/shelltime.sock"
 |--------|------|---------|
 | `dataMasking` | boolean | `true` |
 
-Data masking hides JSON Web Tokens (`eyJ….….…`) in your commands, and in the text the Grok Build and Antigravity hooks send, before upload:
+Data masking replaces the API keys, tokens and passwords it recognizes with `***` in your commands, and in the text the Grok Build and Antigravity hooks send, before upload:
 
 ```yaml
-# Mask JSON Web Tokens (recommended)
+# Mask API keys, tokens and passwords (recommended)
 dataMasking: true
 ```
 
 ```bash
 # Typed:
-curl -H 'Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.abcDEF123456'
+export DB_PASSWORD='hunter2'
+mysql -uroot -phunter2 app
+psql postgres://admin:hunter2@db.example.com/app
+curl -H 'X-Api-Key: 4f9a8c2e' https://api.example.com
 
 # Uploaded:
-curl -H 'Authorization: Bearer eyJh***3456'
+export DB_PASSWORD=***
+mysql -uroot -p*** app
+psql postgres://admin:***@db.example.com/app
+curl -H 'X-Api-Key: ***' https://api.example.com
 ```
 
-**Not masked:** API keys, passwords, connection strings, and other secrets. Keep commands that carry them out with [exclude patterns](#exclude-patterns), or store the secret in the [vault](VAULT.md) and run the command with `shelltime vault run`.
+It recognizes a secret by:
+
+| How | Examples |
+|-----|----------|
+| **Its own shape** | JSON Web Tokens (`eyJh***3456`), private key blocks, and keys that start with a known prefix: OpenAI, Anthropic, GitHub, GitLab, AWS, Google, Slack, Stripe, npm and others. The prefix stays (`ghp_***`) |
+| **A connection string** | `scheme://user:***@host`, `Server=…;Password=***;` |
+| **The name it is given to** | A variable, flag, header, query parameter or JSON field whose name ends in `password`, `secret`, `token`, `api_key` and the like: `API_KEY=***`, `--token ***`, `Authorization: Bearer ***`, `"password":"***"` |
+| **The program it is given to** | `mysql -p***`, `curl -u user:***`, `sshpass -p ***`, `redis-cli -a ***`, `docker login -p ***`, `echo *** \| docker login --password-stdin` and others |
+
+A value that only says where the secret is stays readable: `$API_KEY`, `$(pass show api)`, `op://vault/item`.
+
+**Not masked:**
+- A secret with no known shape that nothing names, such as `./deploy.sh hunter2`. Keep such commands out with [exclude patterns](#exclude-patterns), or store the secret in the [vault](VAULT.md) and run the command with `shelltime vault run`.
+- What Claude Code, Codex and Grok Build report through OpenTelemetry, and history imported from them.
+- Commands uploaded before you updated the CLI, and your local history in `~/.shelltime`.
 
 ### End-to-End Encryption
 
@@ -552,7 +572,7 @@ flushInterval: 30     # ...or after 30 seconds
 gcTime: 14            # Keep 14 days of history
 
 # --- Privacy ---
-dataMasking: true     # Mask JSON Web Tokens
+dataMasking: true     # Mask API keys, tokens and passwords
 encrypted: false      # E2E encryption (requires daemon)
 
 # --- Command Filtering ---
