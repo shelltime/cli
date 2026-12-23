@@ -157,15 +157,17 @@ func (s *qrScreen) showMatch(code string) {
 	s.waiting = "  Waiting for your approval"
 	spaced := strings.Join(strings.Split(code, ""), " ")
 	edge := strings.Repeat("─", len(spaced)+4)
-	lines := []string{
-		"",
-		"  Scanned. Check that your phone shows the same code:",
-		"",
-		"  ╭" + edge + "╮",
-		"  │  " + spaced + "  │",
-		"  ╰" + edge + "╯",
-		"",
+	check := []string{"", "  Scanned. Check that your phone shows the same code:"}
+	if s.wrapped(check) > len(check) {
+		check = []string{"", "  Scanned. Check that your phone", "  shows the same code:"}
 	}
+	lines := append(check,
+		"",
+		"  ╭"+edge+"╮",
+		"  │  "+spaced+"  │",
+		"  ╰"+edge+"╯",
+		"",
+	)
 	s.draw(lines, s.wrapped(lines))
 	s.status()
 }

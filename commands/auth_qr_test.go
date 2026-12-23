@@ -250,8 +250,12 @@ func TestQRScreenNarrow(t *testing.T) {
 	lines := strings.Split(out.String(), "\r\x1b[K")
 	assert.Less(t, len(sgr.ReplaceAllString(lines[len(lines)-1], "")), qrMinColumns, "the countdown never wraps")
 
+	out.Reset()
 	screen.showMatch("47")
-	assert.Equal(t, 8, screen.drawn, "the line that wraps counts twice")
+	text := sgr.ReplaceAllString(out.String(), "")
+	assert.Contains(t, text, "  Scanned. Check that your phone\n  shows the same code:\n")
+	assert.Equal(t, 8, screen.drawn)
+	assert.Equal(t, strings.Count(text, "\n"), screen.drawn, "no line wraps")
 }
 
 func TestQRScreenCountsDown(t *testing.T) {
