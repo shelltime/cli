@@ -68,6 +68,7 @@ Keep code within these package boundaries — do not mix CLI wiring, daemon inte
 ### CLI & Dependency Injection
 - **CLI framework**: `github.com/urfave/cli/v3`. Every command with an `Action` **must** set `StopOnNthArg: flagsEndAtFirstArg` (`commands/cli_parse.go`) so flag parsing stops at the first positional argument (matching v2; essential for `vault run` and pass-through args).
 - **Services** (`model/`): `ConfigService`, `AIService` (SSE streaming via `POST /api/v1/ai/command-suggest`), and `CommandService` (binary lookup with fallback paths for the daemon's limited `PATH`). Injected in `cmd/cli/main.go` via `commands.InjectVar()` and `commands.InjectAIService()`.
+- **Sign-in** (`commands/auth.go`): browser handshake, `--email` (push to the app) or `--qrcode` (`commands/auth_qr.go`, `commands/qr_terminal.go`). The last two share `model.AppApprovalService` and `waitForAppApproval`; a QR request also reports `scanned` with the number to compare. The code is half blocks with every color set (a code in a dark terminal's own colors is inverted), error correction Q because the mark covers the middle, and must stay within 40×24 for the production address.
 - **Error reporting** (`commands/exit.go`): `main` logs errors where `ShouldLog(err)` is true, prints via `ReportError` unless already `reported(err)`, and exits with `ExitCode(err)` (`VaultRunExitError` forwards the child command's exit code).
 
 ### Config, Proxy, Auth & Cloud Mode

@@ -33,6 +33,10 @@ func (f *fakeAppApproval) Request(context.Context, string) (model.AppApprovalTic
 	return f.ticket, f.err
 }
 
+func (f *fakeAppApproval) RequestQR(context.Context) (model.AppApprovalTicket, error) {
+	return f.ticket, f.err
+}
+
 func (f *fakeAppApproval) Poll(_ context.Context, requestID, pollToken string) (model.AppApprovalPollResult, error) {
 	if requestID != f.ticket.RequestID || pollToken != f.ticket.PollToken {
 		return model.AppApprovalPollResult{}, errors.New("unexpected request")
@@ -73,7 +77,7 @@ func TestWaitForAppApprovalApproved(t *testing.T) {
 	}}
 	var waits []time.Duration
 
-	token, err := waitForAppApproval(context.Background(), svc, testTicket, noSleep(&waits))
+	token, err := waitForAppApproval(context.Background(), svc, testTicket, noSleep(&waits), nil)
 	require.NoError(t, err)
 	assert.Equal(t, "st_v1_token", token)
 	assert.Equal(t, 3, svc.polls)
@@ -84,7 +88,7 @@ func TestWaitForAppApprovalDenied(t *testing.T) {
 	svc := &fakeAppApproval{ticket: testTicket, steps: []pollStep{statusStep(model.AppApprovalDenied)}}
 	var waits []time.Duration
 
-	_, err := waitForAppApproval(context.Background(), svc, testTicket, noSleep(&waits))
+	_, err := waitForAppApproval(context.Background(), svc, testTicket, noSleep(&waits), nil)
 	assert.ErrorIs(t, err, ErrAuthNotApproved)
 	assert.Contains(t, err.Error(), "denied")
 }
@@ -93,7 +97,7 @@ func TestWaitForAppApprovalExpired(t *testing.T) {
 	svc := &fakeAppApproval{ticket: testTicket, steps: []pollStep{statusStep(model.AppApprovalExpired)}}
 	var waits []time.Duration
 
-	_, err := waitForAppApproval(context.Background(), svc, testTicket, noSleep(&waits))
+	_, err := waitForAppApproval(context.Background(), svc, testTicket, noSleep(&waits), nil)
 	assert.ErrorIs(t, err, ErrAuthNotApproved)
 	assert.Contains(t, err.Error(), "expired")
 }
@@ -106,7 +110,7 @@ func TestWaitForAppApprovalRetriesServerErrors(t *testing.T) {
 	}}
 	var waits []time.Duration
 
-	token, err := waitForAppApproval(context.Background(), svc, testTicket, noSleep(&waits))
+	token, err := waitForAppApproval(context.Background(), svc, testTicket, noSleep(&waits), nil)
 	require.NoError(t, err)
 	assert.Equal(t, "st_v1_token", token)
 }
@@ -119,7 +123,7 @@ func TestWaitForAppApprovalRetriesProxyTimeouts(t *testing.T) {
 	}}
 	var waits []time.Duration
 
-	token, err := waitForAppApproval(context.Background(), svc, testTicket, noSleep(&waits))
+	token, err := waitForAppApproval(context.Background(), svc, testTicket, noSleep(&waits), nil)
 	require.NoError(t, err)
 	assert.Equal(t, "st_v1_token", token)
 }
@@ -130,7 +134,7 @@ func TestWaitForAppApprovalClampsTheInterval(t *testing.T) {
 	svc := &fakeAppApproval{ticket: ticket, steps: []pollStep{approvedWith("st_v1_token")}}
 	var waits []time.Duration
 
-	_, err := waitForAppApproval(context.Background(), svc, ticket, noSleep(&waits))
+	_, err := waitForAppApproval(context.Background(), svc, ticket, noSleep(&waits), nil)
 	require.NoError(t, err)
 	assert.Equal(t, []time.Duration{30 * time.Second}, waits)
 }
@@ -141,7 +145,7 @@ func TestWaitForAppApprovalStopsOnRefusal(t *testing.T) {
 	}}
 	var waits []time.Duration
 
-	_, err := waitForAppApproval(context.Background(), svc, testTicket, noSleep(&waits))
+	_, err := waitForAppApproval(context.Background(), svc, testTicket, noSleep(&waits), nil)
 	assert.ErrorIs(t, err, ErrAuthNotApproved)
 	assert.Contains(t, err.Error(), "Invalid sign-in request")
 	assert.Equal(t, 1, svc.polls)
@@ -153,7 +157,7 @@ func TestWaitForAppApprovalCancelled(t *testing.T) {
 	cancel()
 	var waits []time.Duration
 
-	_, err := waitForAppApproval(ctx, svc, testTicket, noSleep(&waits))
+	_, err := waitForAppApproval(ctx, svc, testTicket, noSleep(&waits), nil)
 	assert.ErrorIs(t, err, context.Canceled)
 	assert.Equal(t, 0, svc.polls)
 }
@@ -164,7 +168,7 @@ func TestWaitForAppApprovalGivesUpAfterExpiry(t *testing.T) {
 	svc := &fakeAppApproval{ticket: ticket, steps: []pollStep{statusStep(model.AppApprovalPending)}}
 	var waits []time.Duration
 
-	_, err := waitForAppApproval(context.Background(), svc, ticket, noSleep(&waits))
+	_, err := waitForAppApproval(context.Background(), svc, ticket, noSleep(&waits), nil)
 	assert.ErrorIs(t, err, ErrAuthNotApproved)
 	assert.Equal(t, 1, svc.polls)
 }

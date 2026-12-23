@@ -32,6 +32,10 @@ var AuthCommand *cli.Command = &cli.Command{
 			Required: false,
 		},
 		emailFlag,
+		&cli.BoolFlag{
+			Name:  "qrcode",
+			Usage: "Sign in by scanning a QR code with the ShellTime app on your iPhone or Android phone",
+		},
 	},
 	Action:       commandAuth,
 	StopOnNthArg: flagsEndAtFirstArg,
@@ -46,7 +50,7 @@ var emailFlag = &cli.StringFlag{
 	Required: false,
 }
 
-// ErrAuthNotApproved means signing in through the iOS app did not complete:
+// ErrAuthNotApproved means signing in through the app did not complete:
 // the request was denied, expired or refused. The CLI exits non-zero.
 var ErrAuthNotApproved = errors.New("sign-in was not approved")
 
@@ -68,6 +72,17 @@ func authenticate(ctx context.Context, c *cli.Command, verbose bool) error {
 	email := c.String("email")
 	if newToken != "" && email != "" {
 		return errors.New("use either --token or --email, not both")
+	}
+	useQRCode := c.Bool("qrcode")
+	if useQRCode {
+		if newToken != "" || email != "" {
+			return errors.New("use --qrcode on its own, without --token or --email")
+		}
+		// Before anything is written or asked for: without room for the code
+		// there is nothing to scan
+		if err := checkQRTerminal(); err != nil {
+			return err
+		}
 	}
 
 	ctx, span := commandTracer.Start(ctx, "auth")
@@ -117,7 +132,16 @@ func authenticate(ctx context.Context, c *cli.Command, verbose bool) error {
 		config = existingConfig
 	}
 
-	if newToken == "" && email != "" {
+	if useQRCode {
+		nt, err := ApplyTokenByQRCode(ctx, config)
+		if err != nil {
+			return err
+		}
+		newToken = nt
+		if verbose {
+			color.Green.Println(" ✅ You are ready to go!")
+		}
+	} else if newToken == "" && email != "" {
 		nt, err := ApplyTokenByAppApproval(ctx, config, email)
 		if err != nil {
 			return err
@@ -234,7 +258,7 @@ func ApplyTokenByAppApproval(_ctx context.Context, config model.ShellTimeConfig,
 
 	printAppApprovalIntro(os.Stdout, ticket)
 	stopIndicator := startWaitingIndicator()
-	token, err := waitForAppApproval(ctx, svc, ticket, appApprovalSleep)
+	token, err := waitForAppApproval(ctx, svc, ticket, appApprovalSleep, nil)
 	stopIndicator()
 	if err != nil {
 		color.Red.Println(" ❌ " + err.Error())
@@ -253,14 +277,22 @@ func printAppApprovalIntro(out io.Writer, ticket model.AppApprovalTicket) {
 // server's clock is ahead; the server answers "expired" on its own anyway.
 const appApprovalPollGrace = 30 * time.Second
 
+// How a wait for approval ends without one. Both are ErrAuthNotApproved.
+var (
+	errAppApprovalDenied  = fmt.Errorf("%w: the request was denied on your phone", ErrAuthNotApproved)
+	errAppApprovalExpired = fmt.Errorf("%w: the request expired before it was approved", ErrAuthNotApproved)
+)
+
 // waitForAppApproval polls until the request is approved, denied or expired.
 // Network and server errors are retried until the request expires; a request
-// the API refuses ends the wait.
+// the API refuses ends the wait. onScan, if any, is called once, with the code
+// to compare, when a phone has scanned the request's QR code.
 func waitForAppApproval(
 	ctx context.Context,
 	svc model.AppApprovalService,
 	ticket model.AppApprovalTicket,
 	sleep func(context.Context, time.Duration) error,
+	onScan func(matchCode string),
 ) (string, error) {
 	// The server sends 2 s; keep a bad value from stalling or hammering it
 	interval := time.Duration(min(max(ticket.Interval, 1), 30)) * time.Second
@@ -288,15 +320,20 @@ func waitForAppApproval(
 					return "", fmt.Errorf("%w: the server approved the request but sent no token", ErrAuthNotApproved)
 				}
 				return result.OpenToken.Token, nil
+			case model.AppApprovalScanned:
+				if onScan != nil {
+					onScan(result.MatchCode)
+					onScan = nil
+				}
 			case model.AppApprovalDenied:
-				return "", fmt.Errorf("%w: the request was denied on your iPhone", ErrAuthNotApproved)
+				return "", errAppApprovalDenied
 			case model.AppApprovalExpired:
-				return "", fmt.Errorf("%w: the request expired before it was approved", ErrAuthNotApproved)
+				return "", errAppApprovalExpired
 			}
 		}
 
 		if time.Now().After(giveUpAt) {
-			return "", fmt.Errorf("%w: the request expired before it was approved", ErrAuthNotApproved)
+			return "", errAppApprovalExpired
 		}
 	}
 }

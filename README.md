@@ -59,6 +59,8 @@ shelltime agy install      # run in a repo (or pass --global)
 
 </details>
 
+No browser on this machine? `shelltime auth --qrcode` draws a QR code in the terminal (at least 40 columns by 24 rows). Scan it with the ShellTime app on an iPhone or Android phone that is signed in (**You**, then the scan button at the top), check that both show the same number, and approve. Then run the other steps above.
+
 ## Commands
 
 ### Setup & Diagnostics
@@ -66,7 +68,7 @@ shelltime agy install      # run in a repo (or pass --global)
 | Command | Description |
 |---------|-------------|
 | `shelltime init` | Interactive bootstrap for auth, shell hooks, daemon, and AI integrations |
-| `shelltime auth` | Authenticate via browser, iOS app (`--email`), or token (`--token`) |
+| `shelltime auth` | Authenticate via browser, by scanning a QR code with the ShellTime app on your phone (`--qrcode`), iOS app (`--email`), or token (`--token`) |
 | `shelltime doctor` | Diagnose setup issues (`--fix`, `--yes`, `--offline`, `--format json`) |
 | `shelltime update` | Update `shelltime` and `shelltime-daemon` in place (`--check`, `--force`) |
 | `shelltime web` | Open the ShellTime dashboard in your browser |

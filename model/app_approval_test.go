@@ -36,6 +36,35 @@ func TestAppApprovalRequest(t *testing.T) {
 	assert.Equal(t, AppApprovalTicket{RequestID: "rid", PollToken: "ptok", MatchCode: "42", ExpiresIn: 300, Interval: 2}, ticket)
 }
 
+func TestAppApprovalRequestQR(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "/api/v1/auth/qr/request", r.URL.Path)
+		assert.Empty(t, r.Header.Get("Authorization"))
+		var payload map[string]any
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&payload))
+		assert.Equal(t, "cli", payload["client"])
+		assert.NotEmpty(t, payload["hostname"])
+		assert.NotContains(t, payload, "email")
+
+		w.Write([]byte(`{"requestId":"rid","pollToken":"ptok","url":"https://shelltime.xyz/qr/abc","expiresIn":300,"interval":2}`))
+	}))
+	defer server.Close()
+
+	ticket, err := NewAppApprovalService(ShellTimeConfig{APIEndpoint: server.URL}).RequestQR(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, AppApprovalTicket{RequestID: "rid", PollToken: "ptok", URL: "https://shelltime.xyz/qr/abc", ExpiresIn: 300, Interval: 2}, ticket)
+}
+
+func TestAppApprovalRequestQRWithoutCode(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Write([]byte(`{}`))
+	}))
+	defer server.Close()
+
+	_, err := NewAppApprovalService(ShellTimeConfig{APIEndpoint: server.URL}).RequestQR(context.Background())
+	assert.ErrorContains(t, err, "no code")
+}
+
 func TestAppApprovalRequestRefused(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
