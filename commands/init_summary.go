@@ -49,8 +49,8 @@ type initAccount struct {
 }
 
 // initSignIn signs in, or keeps the saved sign-in unless the server refuses it or another was
-// asked for (--token, --email): running init again says what works instead of starting over.
-// `shelltime auth` signs in to another account.
+// asked for (--token, --email, --qrcode): running init again says what works instead of starting
+// over. `shelltime auth` signs in to another account.
 func initSignIn(ctx context.Context, c *cli.Command, verbose bool) (initAccount, error) {
 	if err := checkSignInFlags(c); err != nil {
 		return initAccount{}, err
@@ -60,7 +60,7 @@ func initSignIn(ctx context.Context, c *cli.Command, verbose bool) (initAccount,
 		return initAccount{}, err
 	}
 	token, email := c.String("token"), c.String("email")
-	if token == "" && email == "" {
+	if token == "" && email == "" && !c.Bool("qrcode") {
 		if account, ok := savedSignIn(ctx); ok {
 			return account, nil
 		}

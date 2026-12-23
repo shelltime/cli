@@ -29,6 +29,7 @@ var InitCommand *cli.Command = &cli.Command{
 			Required: false,
 		},
 		emailFlag,
+		qrcodeFlag,
 		&cli.BoolFlag{
 			Name:  "verbose",
 			Usage: "Print every step's details instead of one line per step",

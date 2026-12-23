@@ -57,7 +57,7 @@ See it arrive: https://shelltime.xyz/start
 
 - Run it again at any time: it keeps your sign-in and says what works, what isn't connected yet and when your account's last command arrived. `shelltime auth` signs in to another account.
 - It names the agents to restart: sessions that were already open when it connected them don't report yet.
-- Pass `--email you@example.com` to approve via the ShellTime iOS app (no browser required), `--token <token>` for headless setups, or `--verbose` for detailed output.
+- Pass `--qrcode` to sign in by scanning a QR code with the ShellTime app on your phone, `--email you@example.com` to approve via the ShellTime iOS app (neither needs a browser), `--token <token>` for headless setups, or `--verbose` for detailed output.
 - Grok Build Agents Window and Antigravity hooks live in each repository by default (or add `--global` to track all local workspaces). Grok Build Terminal UI (`grok`) sends native OpenTelemetry via `~/.grok/config.toml`.
 
 <details>
@@ -75,6 +75,8 @@ shelltime agy install      # run in a repo (or pass --global)
 
 </details>
 
+No browser on this machine? `shelltime init --qrcode` (or `shelltime auth --qrcode` for the sign-in alone) draws a QR code in the terminal (at least 40 columns by 24 rows). Scan it with the ShellTime app on an iPhone or Android phone that is signed in (**You**, then the scan button at the top), check that both show the same number, and approve.
+
 ## Commands
 
 ### Setup & Diagnostics
@@ -82,7 +84,7 @@ shelltime agy install      # run in a repo (or pass --global)
 | Command | Description |
 |---------|-------------|
 | `shelltime init` | Set up this computer (sign-in, shell hooks, daemon, AI integrations), or say what works and what to do next |
-| `shelltime auth` | Authenticate via browser, iOS app (`--email`), or token (`--token`) |
+| `shelltime auth` | Authenticate via browser, by scanning a QR code with the ShellTime app on your phone (`--qrcode`), iOS app (`--email`), or token (`--token`) |
 | `shelltime doctor` | Diagnose setup issues (`--fix`, `--yes`, `--offline`, `--format json`) |
 | `shelltime update` | Update `shelltime` and `shelltime-daemon` in place (`--check`, `--force`) |
 | `shelltime web` | Open the ShellTime dashboard in your browser |

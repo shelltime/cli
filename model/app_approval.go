@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -13,14 +14,17 @@ import (
 )
 
 // AppApprovalTicket is a sign-in request waiting for approval in the ShellTime
-// iOS app.
+// app.
 type AppApprovalTicket struct {
 	RequestID string `json:"requestId"`
 	// PollToken authenticates our polls; only this CLI has it
 	PollToken string `json:"pollToken"`
-	// MatchCode is also shown in the iOS app, so the user can check the
-	// request they approve is this one
+	// MatchCode is also shown in the app, so the user can check the request
+	// they approve is this one. A QR request has it only once a phone scanned
+	// the code, in the poll's result.
 	MatchCode string `json:"matchCode"`
+	// URL is what a QR request's code holds; empty for a request by email
+	URL       string `json:"url"`
 	ExpiresIn int    `json:"expiresIn"`
 	// Interval is the number of seconds between polls
 	Interval int `json:"interval"`
@@ -29,7 +33,9 @@ type AppApprovalTicket struct {
 type AppApprovalStatus string
 
 const (
-	AppApprovalPending  AppApprovalStatus = "pending"
+	AppApprovalPending AppApprovalStatus = "pending"
+	// AppApprovalScanned: a phone scanned the QR code and hasn't answered yet
+	AppApprovalScanned  AppApprovalStatus = "scanned"
 	AppApprovalApproved AppApprovalStatus = "approved"
 	AppApprovalDenied   AppApprovalStatus = "denied"
 	AppApprovalExpired  AppApprovalStatus = "expired"
@@ -38,6 +44,8 @@ const (
 type AppApprovalPollResult struct {
 	Status    AppApprovalStatus `json:"status"`
 	ExpiresIn int               `json:"expiresIn,omitempty"`
+	// MatchCode comes with AppApprovalScanned
+	MatchCode string `json:"matchCode,omitempty"`
 	// OpenToken is set on the one poll that collects an approved request
 	OpenToken *struct {
 		ID    int    `json:"id"`
@@ -55,11 +63,13 @@ func (e *AppApprovalError) Error() string {
 	return fmt.Sprintf("app approval: HTTP %d: %s", e.StatusCode, e.Message)
 }
 
-// AppApprovalService signs the CLI in by having the user approve a push in the
-// ShellTime iOS app.
+// AppApprovalService signs the CLI in by having the user approve it in the
+// ShellTime app.
 type AppApprovalService interface {
 	// Request pushes a sign-in request to the iOS app of the account with this email.
 	Request(ctx context.Context, email string) (AppApprovalTicket, error)
+	// RequestQR starts a request the user approves by scanning the ticket's URL as a QR code.
+	RequestQR(ctx context.Context) (AppApprovalTicket, error)
 	// Poll reports the request's status; the first poll after approval carries the token.
 	Poll(ctx context.Context, requestID, pollToken string) (AppApprovalPollResult, error)
 }
@@ -73,7 +83,7 @@ func NewAppApprovalService(config ShellTimeConfig) AppApprovalService {
 }
 
 type appApprovalRequestBody struct {
-	Email     string `json:"email"`
+	Email     string `json:"email,omitempty"`
 	Client    string `json:"client"`
 	Hostname  string `json:"hostname"`
 	OS        string `json:"os"`
@@ -86,6 +96,26 @@ type appApprovalPollBody struct {
 }
 
 func (s appApprovalService) Request(ctx context.Context, email string) (AppApprovalTicket, error) {
+	body := newAppApprovalRequestBody()
+	body.Email = email
+	var ticket AppApprovalTicket
+	err := s.post(ctx, "/app-approval/request", body, &ticket)
+	return ticket, err
+}
+
+func (s appApprovalService) RequestQR(ctx context.Context) (AppApprovalTicket, error) {
+	var ticket AppApprovalTicket
+	if err := s.post(ctx, "/qr/request", newAppApprovalRequestBody(), &ticket); err != nil {
+		return ticket, err
+	}
+	if ticket.URL == "" {
+		return ticket, errors.New("the server sent no code")
+	}
+	return ticket, nil
+}
+
+// newAppApprovalRequestBody says which machine is signing in: the app shows it.
+func newAppApprovalRequestBody() appApprovalRequestBody {
 	sysInfo, err := GetOSAndVersion()
 	if err != nil {
 		slog.Error("failed to get OS version", slog.Any("err", err))
@@ -95,21 +125,17 @@ func (s appApprovalService) Request(ctx context.Context, email string) (AppAppro
 	if err != nil {
 		hostname = "unknown"
 	}
-
-	var ticket AppApprovalTicket
-	err = s.post(ctx, "/request", appApprovalRequestBody{
-		Email:     email,
+	return appApprovalRequestBody{
 		Client:    "cli",
 		Hostname:  hostname,
 		OS:        sysInfo.Os,
 		OSVersion: sysInfo.Version,
-	}, &ticket)
-	return ticket, err
+	}
 }
 
 func (s appApprovalService) Poll(ctx context.Context, requestID, pollToken string) (AppApprovalPollResult, error) {
 	var result AppApprovalPollResult
-	err := s.post(ctx, "/poll", appApprovalPollBody{RequestID: requestID, PollToken: pollToken}, &result)
+	err := s.post(ctx, "/app-approval/poll", appApprovalPollBody{RequestID: requestID, PollToken: pollToken}, &result)
 	return result, err
 }
 
@@ -119,7 +145,7 @@ func (s appApprovalService) post(ctx context.Context, path string, payload, resu
 	if err != nil {
 		return err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.config.APIEndpoint+"/api/v1/auth/app-approval"+path, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.config.APIEndpoint+"/api/v1/auth"+path, bytes.NewReader(body))
 	if err != nil {
 		return err
 	}
