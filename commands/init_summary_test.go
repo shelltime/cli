@@ -78,6 +78,9 @@ func setupInitTest(t *testing.T) *initTest {
 			if err != nil {
 				return
 			}
+			// The question first: closing before it arrives fails the client's write
+			var question json.RawMessage
+			_ = json.NewDecoder(conn).Decode(&question)
 			if it.daemonUp {
 				_ = json.NewEncoder(conn).Encode(daemon.StatusResponse{Version: "v0.1.105"})
 			}
@@ -147,6 +150,7 @@ func TestInit_FirstRunThenAgain(t *testing.T) {
 	assert.Equal(t, `✓ Signed in as ada
 ✓ Daemon running
 ✓ zsh and Claude Code connected
+    Restart Claude Code if it's open.
 
 One step left:
   Open a new terminal window and run any command.
@@ -187,6 +191,21 @@ func TestInit_AnotherComputer(t *testing.T) {
 	assert.Contains(t, out, "One step left:")
 	assert.Contains(t, out, "See it arrive: https://shelltime.xyz/users/ada/commands")
 	assert.NotContains(t, out, "Last command received")
+}
+
+// Without an answer the saved sign-in stays: a new one would need the server too.
+func TestInit_ServerDoesNotAnswer(t *testing.T) {
+	it := setupInitTest(t)
+	it.answer = setupAnswer("ada", "null")
+	_, err := it.run(t, "--token", "st_v1_first")
+	require.NoError(t, err)
+	it.status, it.answer = http.StatusBadGateway, "bad gateway"
+
+	out, err := it.run(t)
+	require.NoError(t, err)
+	assert.True(t, strings.HasPrefix(out, "○ ShellTime can't be reached now. Your saved sign-in is kept\n    shelltime doctor\n✓ Daemon running\n"), out)
+	assert.True(t, strings.HasSuffix(out, "See it arrive: https://shelltime.xyz/start"), out)
+	assert.Equal(t, "st_v1_first", it.token(t))
 }
 
 func TestInit_TokenRejected(t *testing.T) {
@@ -288,6 +307,7 @@ func TestHookAgentsFound(t *testing.T) {
 	setup := newInitSetup(nil, nil, agents)
 	assert.Equal(t, []string{"Antigravity"}, setup.agents)
 	assert.Empty(t, setup.missing)
+	assert.Empty(t, setup.changed)
 
 	orig := agentHooksGOOS
 	agentHooksGOOS = "windows"
@@ -323,6 +343,21 @@ func TestNewInitSetup_ShellsReady(t *testing.T) {
 	assert.False(t, newInitSetup([]model.HookInstallResult{hook("zsh", model.HookAlreadyInstalled), hook("bash", model.HookInstalled)}, nil, nil).shellsReady)
 	assert.False(t, newInitSetup([]model.HookInstallResult{hook("zsh", model.HookSkipped)}, nil, nil).shellsReady)
 	assert.False(t, newInitSetup(nil, nil, nil).shellsReady)
+}
+
+func TestPrintConnected_Restart(t *testing.T) {
+	step := func(name string, changed, absent bool) agentSetupStep {
+		return agentSetupStep{name: name, changed: changed, absent: absent}
+	}
+	printed := func(verbose bool, agents ...agentSetupStep) string {
+		out := captureColor(t)
+		printConnected(verbose, newInitSetup(nil, agents, nil))
+		return stripANSI(out.String())
+	}
+	assert.Equal(t, "✓ Claude Code and Codex connected\n    Restart Claude Code and Codex if they're open.",
+		printed(false, step("Claude Code", true, false), step("Codex", true, false)))
+	assert.Equal(t, "✓ Claude Code connected", printed(false, step("Claude Code", false, false), step("Codex", true, true)))
+	assert.Equal(t, "Restart Codex if it's open.", printed(true, step("Codex", true, false)))
 }
 
 func TestAgoText(t *testing.T) {

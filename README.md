@@ -45,6 +45,7 @@ shelltime init
 ✓ Signed in as ada
 ✓ Daemon running
 ✓ zsh, Claude Code and Codex connected
+    Restart Claude Code and Codex if they're open.
 
 One step left:
   Open a new terminal window and run any command.

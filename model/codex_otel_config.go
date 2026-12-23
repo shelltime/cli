@@ -44,6 +44,8 @@ type CodexOtelConfigService interface {
 	// MissingManagedKeys returns the managed [otel] flags that aren't set, such as
 	// log_guardian_assessments in a config written by an older `shelltime codex install`.
 	MissingManagedKeys() ([]string, error)
+	// ConfigPath returns the path to config.toml.
+	ConfigPath() string
 }
 
 type codexOtelConfigService struct {
@@ -57,6 +59,10 @@ func NewCodexOtelConfigService() CodexOtelConfigService {
 	return &codexOtelConfigService{
 		configPath: configPath,
 	}
+}
+
+func (s *codexOtelConfigService) ConfigPath() string {
+	return s.configPath
 }
 
 // readConfig parses ~/.codex/config.toml. A missing or empty file yields an empty map.

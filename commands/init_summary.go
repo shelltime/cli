@@ -34,15 +34,23 @@ type initAccount struct {
 	config model.ShellTimeConfig
 	login  string // "" when the server couldn't be asked
 	kept   bool   // the saved sign-in still works, so init didn't sign in again
-	// asked is true when the server said whether it has a command, lastCommandAt which
-	asked         bool
+	// asked is true when the server said whether it has a command from the account
+	asked bool
+	// lastCommandAt is when the newest one arrived, nil without any
 	lastCommandAt *time.Time
 }
 
-// initSignIn signs in, or keeps the saved sign-in when the server still accepts it and no other
-// was asked for (--token, --email): running init again says what works instead of starting over.
+// initSignIn signs in, or keeps the saved sign-in unless the server refuses it or another was
+// asked for (--token, --email): running init again says what works instead of starting over.
 // `shelltime auth` signs in to another account.
 func initSignIn(ctx context.Context, c *cli.Command, verbose bool) (initAccount, error) {
+	if err := checkSignInFlags(c); err != nil {
+		return initAccount{}, err
+	}
+	configDir, err := prepareConfigDir()
+	if err != nil {
+		return initAccount{}, err
+	}
 	token, email := c.String("token"), c.String("email")
 	if token == "" && email == "" {
 		if account, ok := savedSignIn(ctx); ok {
@@ -53,9 +61,6 @@ func initSignIn(ctx context.Context, c *cli.Command, verbose bool) (initAccount,
 	account, asked := initAccount{}, false
 	if saved, err := configService.ReadConfigFile(ctx, model.WithSkipCache()); err == nil && token != "" && email == "" {
 		// Asked before it is saved, so a wrong token never replaces a sign-in that works
-		if _, err := prepareConfigDir(); err != nil {
-			return initAccount{}, err
-		}
 		account.config, asked = saved, true
 		account.config.Token = token
 		if err := account.ask(ctx); isTokenRejected(token, err) {
@@ -63,7 +68,7 @@ func initSignIn(ctx context.Context, c *cli.Command, verbose bool) (initAccount,
 		}
 	}
 
-	if err := authenticate(ctx, c, verbose); err != nil {
+	if err := signIn(ctx, c, configDir, verbose); err != nil {
 		return initAccount{}, err
 	}
 	config, err := configService.ReadConfigFile(ctx, model.WithSkipCache())
@@ -80,21 +85,18 @@ func initSignIn(ctx context.Context, c *cli.Command, verbose bool) (initAccount,
 	return account, nil
 }
 
-// savedSignIn is the account of the saved token, when the server accepts it.
+// savedSignIn is the account of the saved token, unless the server refuses it. One the server
+// couldn't be asked about is kept too: signing in again needs the server as well.
 func savedSignIn(ctx context.Context) (initAccount, bool) {
 	config, err := configService.ReadConfigFile(ctx, model.WithSkipCache())
 	if err != nil || strings.TrimSpace(config.Token) == "" {
 		return initAccount{}, false
 	}
-	// Also what signing in again would do for the folder
-	if _, err := prepareConfigDir(); err != nil {
-		return initAccount{}, false
-	}
 	account := initAccount{config: config, kept: true}
-	if err := account.ask(ctx); err != nil || account.login == "" {
-		return initAccount{}, false
+	if err := account.ask(ctx); err != nil {
+		return account, !isTokenRejected(config.Token, err)
 	}
-	return account, true
+	return account, account.login != ""
 }
 
 // ask fills in what the server knows about the account.
@@ -109,7 +111,7 @@ func (a *initAccount) ask(ctx context.Context) error {
 	return nil
 }
 
-// isTokenRejected reports whether err is the server refusing the --token init was given. A cloud
+// isTokenRejected reports whether err is the server refusing token, the saved one or --token's. A cloud
 // environment adds its token to requests on their way out, which may not have started yet when
 // its setup script runs init, so that one is never refused.
 func isTokenRejected(token string, err error) bool {
@@ -121,6 +123,10 @@ func isTokenRejected(token string, err error) bool {
 }
 
 func printSignedIn(account initAccount) {
+	if account.login == "" && account.kept {
+		printNotDone("ShellTime can't be reached now. Your saved sign-in is kept", "shelltime doctor")
+		return
+	}
 	if account.login == "" {
 		color.Green.Println("✓ Signed in")
 		return
@@ -187,6 +193,7 @@ type initSetup struct {
 	// may be recorded already
 	shellsReady bool
 	agents      []string // the agents on this computer that are connected
+	changed     []string // those whose config this run changed: open sessions don't have it yet
 	missing     []hookAgent
 }
 
@@ -208,6 +215,9 @@ func newInitSetup(hooks []model.HookInstallResult, agents []agentSetupStep, hook
 	for _, a := range agents {
 		if a.err == nil && !a.absent {
 			setup.agents = append(setup.agents, a.name)
+			if a.changed {
+				setup.changed = append(setup.changed, a.name)
+			}
 		}
 	}
 	for _, a := range hookAgents {
@@ -220,12 +230,20 @@ func newInitSetup(hooks []model.HookInstallResult, agents []agentSetupStep, hook
 	return setup
 }
 
-// printConnected prints, quiet, one line for the shells and agents that are connected, and in
-// any case a line and the command for each agent that was found and isn't.
+// printConnected prints, quiet, one line for the shells and agents that are connected, with the
+// agents to restart under it, and in any case a line and the command for each agent that was
+// found and isn't.
 func printConnected(verbose bool, setup initSetup) {
 	connected := slices.Concat(setup.shells, setup.agents)
 	if !verbose && len(connected) > 0 {
 		color.Green.Printf("✓ %s connected\n", joinWithAnd(connected))
+	}
+	switch len(setup.changed) {
+	case 0:
+	case 1:
+		color.Gray.Printf("    Restart %s if it's open.\n", setup.changed[0])
+	default:
+		color.Gray.Printf("    Restart %s if they're open.\n", joinWithAnd(setup.changed))
 	}
 	for _, a := range setup.missing {
 		printNotDone(a.name+" found, not connected", a.command)

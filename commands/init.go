@@ -69,22 +69,29 @@ func commandInit(ctx context.Context, c *cli.Command) error {
 	// Claude Code and Codex get theirs also when they aren't here yet, for the day they are;
 	// looked for first, since their config creates the folder an install would have
 	claudeFound, codexFound := claudeCodeDetected(initLookPath), codexDetected(initLookPath)
-	ccErr := runInitStep(verbose, func() error {
-		_, err := installCCOtelConfig()
-		return err
+	ccChanged, ccErr := changesFile(model.NewClaudeSettingsAICodeOtelEnvService().SettingsPath(), func() error {
+		return runInitStep(verbose, func() error {
+			_, err := installCCOtelConfig()
+			return err
+		})
 	})
-	codexErr := runInitStep(verbose, installCodexOtelConfig)
+	codexChanged, codexErr := changesFile(model.NewCodexOtelConfigService().ConfigPath(), func() error {
+		return runInitStep(verbose, installCodexOtelConfig)
+	})
 	agents := []agentSetupStep{
-		{name: "Claude Code", config: "Claude Code OTEL config", retry: "shelltime cc install", absent: !claudeFound, err: ccErr},
-		{name: "Codex", config: "Codex OTEL config", retry: "shelltime codex install", absent: !codexFound, err: codexErr},
+		{name: "Claude Code", config: "Claude Code OTEL config", retry: "shelltime cc install", absent: !claudeFound, changed: ccChanged, err: ccErr},
+		{name: "Codex", config: "Codex OTEL config", retry: "shelltime codex install", absent: !codexFound, changed: codexChanged, err: codexErr},
 	}
 	if grokTUIDetected(initLookPath) {
-		grokErr := runInitStep(verbose, installGrokOtelConfig)
+		grokChanged, grokErr := changesFile(model.NewGrokOtelConfigService().ConfigPath(), func() error {
+			return runInitStep(verbose, installGrokOtelConfig)
+		})
 		agents = append(agents, agentSetupStep{
-			name:   "Grok Build",
-			config: "Grok Build OTEL config",
-			retry:  "shelltime grok install --otel-only",
-			err:    grokErr,
+			name:    "Grok Build",
+			config:  "Grok Build OTEL config",
+			retry:   "shelltime grok install --otel-only",
+			changed: grokChanged,
+			err:     grokErr,
 		})
 	}
 	printAgentFailures(agents)
@@ -167,11 +174,20 @@ var initLookPath = exec.LookPath
 
 // agentSetupStep is the outcome of setting up one coding agent's telemetry in init.
 type agentSetupStep struct {
-	name   string // the agent, e.g. Claude Code
-	config string // what was installed, e.g. Claude Code OTEL config
-	retry  string // the command that installs it again, e.g. shelltime cc install
-	absent bool   // set up for later: the agent isn't on this computer
-	err    error
+	name    string // the agent, e.g. Claude Code
+	config  string // what was installed, e.g. Claude Code OTEL config
+	retry   string // the command that installs it again, e.g. shelltime cc install
+	absent  bool   // set up for later: the agent isn't on this computer
+	changed bool   // its config wasn't there before: sessions that are open don't have it
+	err     error
+}
+
+// changesFile runs step and reports whether the file at path holds something else after it.
+func changesFile(path string, step func() error) (bool, error) {
+	before, _ := os.ReadFile(path)
+	err := step()
+	after, _ := os.ReadFile(path)
+	return !bytes.Equal(before, after), err
 }
 
 // initStepOutput is where a quiet step's held-back output goes when the step fails.

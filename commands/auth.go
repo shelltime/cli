@@ -64,18 +64,31 @@ func commandAuth(ctx context.Context, c *cli.Command) error {
 // --verbose), it prints only what the sign-in needs (the link to open, the app's code and
 // errors), and the caller reports the result.
 func authenticate(ctx context.Context, c *cli.Command, verbose bool) error {
-	newToken := c.String("token")
-	email := c.String("email")
-	if newToken != "" && email != "" {
-		return errors.New("use either --token or --email, not both")
+	if err := checkSignInFlags(c); err != nil {
+		return err
 	}
-
-	ctx, span := commandTracer.Start(ctx, "auth")
-	defer span.End()
 	configDir, err := prepareConfigDir()
 	if err != nil {
 		return err
 	}
+	return signIn(ctx, c, configDir, verbose)
+}
+
+func checkSignInFlags(c *cli.Command) error {
+	if c.String("token") != "" && c.String("email") != "" {
+		return errors.New("use either --token or --email, not both")
+	}
+	return nil
+}
+
+// signIn gets a token, unless --token gives it, and saves it to the config in configDir, which
+// prepareConfigDir has made.
+func signIn(ctx context.Context, c *cli.Command, configDir string, verbose bool) error {
+	newToken := c.String("token")
+	email := c.String("email")
+
+	ctx, span := commandTracer.Start(ctx, "auth")
+	defer span.End()
 
 	var config model.ShellTimeConfig
 	configFile := configDir + "/config.yaml"
