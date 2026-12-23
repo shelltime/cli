@@ -10,7 +10,7 @@ ShellTime tracks usage, sessions, tokens, costs, quota windows, and pull request
 |-------|---------------|-------------------|---------------------|----------|
 | **Claude Code** | `shelltime cc install` | OTEL gRPC (`~/.claude/settings.json`) | Anthropic OAuth | `shelltime cc backfill` |
 | **OpenAI Codex** | `shelltime codex install` | OTEL gRPC (`~/.codex/config.toml`) | `~/.codex/auth.json` | `shelltime codex backfill` |
-| **Grok Build** | `shelltime grok install` | OTEL HTTP (`~/.grok/config.toml`) + hooks (`.cursor/hooks.json`) | Grok Build API / `state.vscdb` | `shelltime grok backfill` |
+| **Grok Build** | `shelltime grok install` | OTEL HTTP (`~/.grok/config.toml`) + hooks (`.cursor/hooks.json`) | `~/.grok/auth.json` | `shelltime grok backfill` |
 | **Google Antigravity** | `shelltime agy install` | Native hooks (`.agents/hooks.json`) | `agy usage --json` | `shelltime agy backfill` |
 
 ---
@@ -128,7 +128,7 @@ Details:
 - **Data sources**:
   - **Claude Code**: `~/.claude/projects`, `~/.config/claude/projects`, or `CLAUDE_CONFIG_DIR` (note: Claude Code cleans up transcripts after 30 days by default).
   - **Codex**: `~/.codex/sessions`, `~/.codex/archived_sessions`, or `CODEX_HOME`.
-  - **Grok Build**: Local TUI sessions under `$GROK_HOME/sessions/` (default `~/.grok/sessions/`; Grok Build 2.x: `~/.grok/agent-host/sessions/`) plus Grok Build / Cursor's `GetFilteredUsageEvents` API using `GROK_BUILD_AUTH_TOKEN` / `CURSOR_AUTH_TOKEN`, `GROK_BUILD_API_KEY` / `CURSOR_API_KEY`, `grokBuild.apiKey` (or `cursor.apiKey`) in config, `~/.cursor/auth.json`, or `state.vscdb`. The daemon also syncs Grok Build quota (weekly or monthly pools) and recent usage every 10 minutes while Grok Build (`Grok Build`, `Cursor`, or `grok`) is running.
+  - **Grok Build**: Local TUI sessions under `$GROK_HOME/sessions/` (default `~/.grok/sessions/`; Grok Build 2.x: `~/.grok/agent-host/sessions/`) plus Grok Build / Cursor's `GetFilteredUsageEvents` API using `GROK_BUILD_AUTH_TOKEN` / `CURSOR_AUTH_TOKEN`, `GROK_BUILD_API_KEY` / `CURSOR_API_KEY`, `grokBuild.apiKey` (or `cursor.apiKey`) in config, the TUI login in `$GROK_HOME/auth.json` (default `~/.grok/auth.json`), `~/.cursor/auth.json`, or `state.vscdb`. The daemon also syncs Grok Build quota (weekly or monthly pools) and recent usage every 10 minutes while Grok Build (`Grok Build`, `Cursor`, or `grok`) is running.
   - **Antigravity**: Local SQLite conversation DBs under `~/.gemini/antigravity*`, `~/.config/antigravity`, or `ANTIGRAVITY_DATA_DIR`. The daemon also scans modified DBs and runs `agy usage --json` for quota every 10 minutes while Antigravity is running.
 
 ---

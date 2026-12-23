@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/malamtime/cli/agenthook"
@@ -39,5 +40,7 @@ func runInTempHome(m *testing.M) int {
 	}
 	defer os.RemoveAll(home)
 	os.Setenv("HOME", home)
+	os.Setenv("GROK_HOME", filepath.Join(home, ".grok"))
+	os.Unsetenv("GROK_AUTH_PATH")
 	return m.Run()
 }

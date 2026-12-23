@@ -340,6 +340,7 @@ func TestCursorBackfill_LocalSessionsWhenDashboardAuthMissing(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(sessDir, "summary.json"), []byte(`{"info":{"id":"local-1","cwd":"/tmp/local"},"current_model_id":"grok-4.7","created_at":"2026-12-01T00:00:00Z"}`), 0644))
 	require.NoError(t, os.WriteFile(filepath.Join(sessDir, "usage.json"), []byte(`{"sessionId":"local-1","updatedAt":"2026-12-01T00:01:00Z","session":{"inputTokens":8,"outputTokens":2,"costUsdTicks":100000000},"turns":[]}`), 0644))
 	t.Setenv("GROK_HOME", filepath.Join(home, ".grok"))
+	t.Setenv("GROK_AUTH_PATH", "")
 	t.Setenv("CURSOR_AUTH_TOKEN", "")
 	t.Setenv("GROK_BUILD_AUTH_TOKEN", "")
 	t.Setenv("GROK_BUILD_API_KEY", "")
