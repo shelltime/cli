@@ -9,7 +9,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strings"
 	"testing"
 
@@ -96,36 +95,35 @@ func TestPrintHookResults(t *testing.T) {
 	})
 }
 
-func TestPrintHookSummary(t *testing.T) {
+func TestPrintHookProblems(t *testing.T) {
 	t.Setenv("HOME", "/home/u")
 
-	t.Run("names the hooked shells only", func(t *testing.T) {
+	t.Run("nothing to say when the hooks are in", func(t *testing.T) {
 		out := captureColor(t)
-		printHookSummary([]model.HookInstallResult{
+		printHookProblems([]model.HookInstallResult{
 			{Shell: "zsh", ConfigPath: "/home/u/.zshrc", Status: model.HookInstalled},
 			{Shell: "fish", ConfigPath: "/home/u/.config/fish/config.fish", Status: model.HookSkipped},
 			{Shell: "bash", ConfigPath: "/home/u/.bashrc", Status: model.HookAlreadyInstalled},
 		})
-		assert.Equal(t, "✅ Shell hooks installed for zsh and bash", stripANSI(out.String()))
+		assert.Empty(t, out.String())
 	})
 
 	t.Run("reports failures", func(t *testing.T) {
 		out := captureColor(t)
-		printHookSummary([]model.HookInstallResult{
+		printHookProblems([]model.HookInstallResult{
 			{Shell: "zsh", ConfigPath: "/home/u/.zshrc", Status: model.HookFailed, Err: errors.New("denied")},
 			{Shell: "bash", ConfigPath: "/home/u/.bashrc", Status: model.HookSkipped},
 		})
-		text := out.String()
-		assert.Contains(t, text, "Failed to install the zsh hook: denied")
-		assert.NotContains(t, text, "No shell hook installed", "a failure already says what went wrong")
+		assert.Equal(t, "✗ Failed to install the zsh hook: denied", stripANSI(out.String()))
 	})
 
 	t.Run("no shell found", func(t *testing.T) {
 		out := captureColor(t)
-		printHookSummary([]model.HookInstallResult{
+		printHookProblems([]model.HookInstallResult{
 			{Shell: "bash", ConfigPath: "/home/u/.bashrc", Status: model.HookSkipped},
 		})
-		assert.Contains(t, out.String(), "No shell hook installed")
+		assert.Equal(t, "○ No shell hook installed: none of ~/.bashrc exists, and $SHELL isn't zsh, fish or bash. "+
+			"Create your shell's config file, then run:\n    shelltime hooks install", stripANSI(out.String()))
 	})
 }
 
@@ -182,48 +180,14 @@ func TestRunInitStep(t *testing.T) {
 	})
 }
 
-func TestPrintAgentTelemetrySummary(t *testing.T) {
-	boom := errors.New("boom")
-	cc := func(err error) agentSetupStep {
-		return agentSetupStep{name: "Claude Code", config: "Claude Code OTEL config", err: err}
-	}
-	codex := func(err error) agentSetupStep {
-		return agentSetupStep{name: "Codex", config: "Codex OTEL config", err: err}
-	}
-	cursor := func(err error) agentSetupStep {
-		return agentSetupStep{name: "Cursor", config: "Cursor hooks", err: err}
-	}
-	agy := func(err error) agentSetupStep {
-		return agentSetupStep{name: "Antigravity", config: "Antigravity hooks", err: err}
-	}
-	tests := []struct {
-		name          string
-		verbose       bool
-		agents        []agentSetupStep
-		want, notWant []string
-	}{
-		{name: "both", agents: []agentSetupStep{cc(nil), codex(nil)}, want: []string{"✅ Claude Code and Codex telemetry configured"}},
-		{name: "codex failed", agents: []agentSetupStep{cc(nil), codex(boom)}, want: []string{"✅ Claude Code telemetry configured", "Failed to install Codex OTEL config: boom"}},
-		{name: "claude code failed", agents: []agentSetupStep{cc(boom), codex(nil)}, want: []string{"✅ Codex telemetry configured", "Failed to install Claude Code OTEL config: boom"}},
-		{name: "all four", agents: []agentSetupStep{cc(nil), codex(nil), cursor(nil), agy(nil)}, want: []string{"✅ Claude Code, Codex, Cursor and Antigravity telemetry configured"}},
-		{name: "cursor failed", agents: []agentSetupStep{cc(nil), codex(nil), cursor(boom)}, want: []string{"✅ Claude Code and Codex telemetry configured", "Failed to install Cursor hooks: boom"}},
-		{name: "a failure printed already", agents: []agentSetupStep{cc(reported(boom)), codex(nil)}, want: []string{"✅ Codex telemetry configured"}, notWant: []string{"Failed to install Claude Code"}},
-		{name: "everything failed", agents: []agentSetupStep{cc(boom), codex(boom)}, notWant: []string{"✅"}},
-		{name: "verbose has no summary", verbose: true, agents: []agentSetupStep{cc(nil), codex(nil)}, notWant: []string{"telemetry configured"}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			out := captureColor(t)
-			printAgentTelemetrySummary(tt.verbose, tt.agents)
-			for _, w := range tt.want {
-				assert.Contains(t, out.String(), w)
-			}
-			for _, w := range tt.notWant {
-				assert.NotContains(t, out.String(), w)
-			}
-			assert.NotContains(t, out.String(), "Privacy")
-		})
-	}
+func TestPrintAgentFailures(t *testing.T) {
+	out := captureColor(t)
+	printAgentFailures([]agentSetupStep{
+		{name: "Claude Code", config: "Claude Code OTEL config"},
+		{name: "Codex", config: "Codex OTEL config", err: errors.New("boom")},
+		{name: "Grok Build", config: "Grok Build OTEL config", err: reported(errors.New("printed already"))},
+	})
+	assert.Equal(t, "✗ Failed to install Codex OTEL config: boom", stripANSI(out.String()))
 }
 
 func TestPrintInitWithoutDaemon(t *testing.T) {
@@ -244,21 +208,21 @@ func TestPrintInitWithoutDaemon(t *testing.T) {
 
 func TestPrintDaemonStep(t *testing.T) {
 	out := captureColor(t)
-	printDaemonStep(false, nil)
-	assert.Contains(t, out.String(), "✅ Daemon installed and running")
+	printDaemonStep(nil, true)
+	assert.Equal(t, "✓ Daemon running", stripANSI(out.String()))
+
+	// Installed is not running: that is said only once it answers
+	out = captureColor(t)
+	printDaemonStep(nil, false)
+	assert.Equal(t, "○ Daemon installed, but it isn't answering yet\n    shelltime doctor --fix", stripANSI(out.String()))
 
 	out = captureColor(t)
-	printDaemonStep(true, nil)
-	assert.Empty(t, out.String())
-
-	out = captureColor(t)
-	printDaemonStep(false, errors.New("no systemd"))
-	assert.Contains(t, out.String(), "❌ Failed to install the daemon: no systemd")
-	assert.NotContains(t, out.String(), "✅")
+	printDaemonStep(errors.New("no systemd"), false)
+	assert.Equal(t, "✗ Failed to install the daemon: no systemd", stripANSI(out.String()))
 
 	// A failure the daemon step printed in its own words isn't repeated
 	out = captureColor(t)
-	printDaemonStep(false, reported(errors.New("shelltime-daemon binary not found")))
+	printDaemonStep(reported(errors.New("shelltime-daemon binary not found")), false)
 	assert.Empty(t, out.String())
 }
 
@@ -269,31 +233,43 @@ func TestFinishInit(t *testing.T) {
 			{name: "Codex", retry: "shelltime codex install", err: codexErr},
 		}
 	}
+	account := initAccount{config: model.ShellTimeConfig{WebEndpoint: "https://shelltime.xyz"}, login: "ada"}
+	finish := func(daemonErr error, agents []agentSetupStep) error {
+		return finishInit(account, initSetup{shells: []string{"zsh"}}, daemonErr, agents)
+	}
 
 	out := captureColor(t)
-	assert.NoError(t, finishInit(nil, agents(nil, nil)))
-	assert.Contains(t, out.String(), "ShellTime is ready.")
-	assert.Contains(t, out.String(), "restart any running Claude Code or Codex sessions")
+	assert.NoError(t, finish(nil, agents(nil, nil)))
+	assert.Contains(t, out.String(), "One step left:")
 
 	out = captureColor(t)
-	err := finishInit(errors.New("no systemd"), agents(nil, nil))
+	err := finish(errors.New("no systemd"), agents(nil, nil))
 	assert.ErrorIs(t, err, ErrInitIncomplete)
 	assert.Equal(t, 1, ExitCode(err))
 	assert.Contains(t, out.String(), "set up, except for the daemon")
-	assert.NotContains(t, out.String(), "ShellTime is ready")
+	assert.Contains(t, out.String(), "Claude Code and Codex activity reaches ShellTime only through the daemon")
+	assert.NotContains(t, out.String(), "One step left")
 	assert.NotContains(t, out.String(), "To track")
+
+	// An agent set up for the day it is installed is not said to be missing anything
+	out = captureColor(t)
+	steps := agents(nil, nil)
+	steps[1].absent = true
+	assert.ErrorIs(t, finish(errors.New("no systemd"), steps), ErrInitIncomplete)
+	assert.Contains(t, out.String(), "Claude Code activity reaches ShellTime only through the daemon")
+	assert.NotContains(t, out.String(), "Codex")
 
 	// A failed agent step fails init too, and says how to finish it
 	out = captureColor(t)
-	err = finishInit(nil, agents(errors.New("permission denied"), nil))
+	err = finish(nil, agents(errors.New("permission denied"), nil))
 	assert.ErrorIs(t, err, ErrInitIncomplete)
 	assert.Contains(t, out.String(), "set up, except for Claude Code.")
 	assert.Contains(t, out.String(), "To track Claude Code, fix the problem above, then run `shelltime cc install`.")
 	assert.NotContains(t, out.String(), "shelltime codex install")
-	assert.NotContains(t, out.String(), "ShellTime is ready")
+	assert.NotContains(t, out.String(), "One step left")
 
 	out = captureColor(t)
-	err = finishInit(errors.New("no systemd"), agents(nil, errors.New("read-only")))
+	err = finish(errors.New("no systemd"), agents(nil, errors.New("read-only")))
 	assert.ErrorIs(t, err, ErrInitIncomplete)
 	assert.Contains(t, out.String(), "set up, except for the daemon")
 	assert.Contains(t, out.String(), "Claude Code activity reaches ShellTime only through the daemon")
@@ -336,36 +312,19 @@ func TestAgentDetection(t *testing.T) {
 
 	require.NoError(t, os.MkdirAll(filepath.Join(home, ".cursor"), 0755))
 	assert.True(t, cursorHooksDetected(notFound))
-}
 
-func TestPrintProjectAgentHooksHint(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
-	notFound := func(string) (string, error) { return "", exec.ErrNotFound }
-	found := func(names ...string) func(string) (string, error) {
-		return func(name string) (string, error) {
-			if slices.Contains(names, name) {
-				return "/usr/local/bin/" + name, nil
-			}
-			return "", exec.ErrNotFound
-		}
+	// The folders init itself creates with the agents' config say nothing
+	for _, dir := range []string{".claude", ".codex"} {
+		require.NoError(t, os.MkdirAll(filepath.Join(home, dir), 0755))
 	}
-
-	out := captureColor(t)
-	printProjectAgentHooksHint(notFound)
-	assert.Empty(t, out.String(), "nothing to say without the agents")
-
-	printProjectAgentHooksHint(found("cursor-agent"))
-	assert.Equal(t, "To track Grok Build, run `shelltime grok install` in each project's repository and commit the hook file,\nor add --global to track every folder on this machine (cloud agents run only a repository's hooks).", stripANSI(out.String()))
-
-	out.Reset()
-	orig := agentHooksGOOS
-	agentHooksGOOS = "windows"
-	printProjectAgentHooksHint(found("cursor", "agy"))
-	agentHooksGOOS = orig
-	assert.Empty(t, out.String(), "Windows can't install them")
-
-	printProjectAgentHooksHint(found("cursor", "agy"))
-	assert.Equal(t, "To track Grok Build and Antigravity, run `shelltime grok install` and `shelltime agy install` in each project's repository and commit the hook file,\nor add --global to track every folder on this machine (cloud agents run only a repository's hooks).", stripANSI(out.String()))
+	assert.False(t, claudeCodeDetected(notFound))
+	assert.False(t, codexDetected(notFound))
+	assert.True(t, claudeCodeDetected(found("claude")))
+	assert.True(t, codexDetected(found("codex")))
+	require.NoError(t, os.MkdirAll(filepath.Join(home, ".claude", "projects"), 0755))
+	require.NoError(t, os.WriteFile(filepath.Join(home, ".codex", "auth.json"), []byte("{}"), 0600))
+	assert.True(t, claudeCodeDetected(notFound))
+	assert.True(t, codexDetected(notFound))
 }
 
 // --- gc ----------------------------------------------------------------------------

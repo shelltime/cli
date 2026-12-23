@@ -41,6 +41,22 @@ Run a single command to sign in, install shell hooks (zsh, bash, fish), start th
 shelltime init
 ```
 
+```
+✓ Signed in as ada
+✓ Daemon running
+✓ zsh, Claude Code and Codex connected
+    Restart Claude Code and Codex if they're open.
+    Coding agents send prompts, responses and tool details to your account. To send less:
+    https://github.com/shelltime/cli/blob/main/docs/AI_AGENTS.md#privacy
+
+One step left:
+  Open a new terminal window and run any command.
+
+See it arrive: https://shelltime.xyz/start
+```
+
+- Run it again at any time: it keeps your sign-in and says what works, what isn't connected yet and when your account's last command arrived. `shelltime auth` signs in to another account.
+- It names the agents to restart: sessions that were already open when it connected them don't report yet.
 - Pass `--qrcode` to sign in by scanning a QR code with the ShellTime app on your phone, `--email you@example.com` to approve via the ShellTime iOS app (neither needs a browser), `--token <token>` for headless setups, or `--verbose` for detailed output.
 - Grok Build Agents Window and Antigravity hooks live in each repository by default (or add `--global` to track all local workspaces). Grok Build Terminal UI (`grok`) sends native OpenTelemetry via `~/.grok/config.toml`.
 
@@ -67,7 +83,7 @@ No browser on this machine? `shelltime init --qrcode` (or `shelltime auth --qrco
 
 | Command | Description |
 |---------|-------------|
-| `shelltime init` | Interactive bootstrap for auth, shell hooks, daemon, and AI integrations |
+| `shelltime init` | Set up this computer (sign-in, shell hooks, daemon, AI integrations), or say what works and what to do next |
 | `shelltime auth` | Authenticate via browser, by scanning a QR code with the ShellTime app on your phone (`--qrcode`), iOS app (`--email`), or token (`--token`) |
 | `shelltime doctor` | Diagnose setup issues (`--fix`, `--yes`, `--offline`, `--format json`) |
 | `shelltime update` | Update `shelltime` and `shelltime-daemon` in place (`--check`, `--force`) |
@@ -134,7 +150,7 @@ ShellTime supports live tracking, 10-minute quota sync (while each tool is runni
 |-------|-------|----------|------------|
 | **Claude Code** | `shelltime cc install` | OTEL gRPC (`~/.claude/settings.json`) | Anthropic OAuth |
 | **OpenAI Codex** | `shelltime codex install` | OTEL gRPC (`~/.codex/config.toml`) | `~/.codex/auth.json` |
-| **Grok Build** | `shelltime grok install` | OTEL HTTP (`~/.grok/config.toml`) + hooks (`.cursor/hooks.json` or `--global`) | Grok Build API / `state.vscdb` |
+| **Grok Build** | `shelltime grok install` | OTEL HTTP (`~/.grok/config.toml`) + hooks (`.cursor/hooks.json` or `--global`) | `~/.grok/auth.json` |
 | **Google Antigravity** | `shelltime agy install` | Native hooks (`.agents/hooks.json` or `--global`) | `agy usage --json` |
 
 ### Claude Code Statusline

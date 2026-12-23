@@ -168,7 +168,9 @@ func TestCCBackfill_UploadsOnlyNewSessions(t *testing.T) {
 	bs.statuses["sess-done"] = model.AICodeBackfillSessionStatus{SessionID: "sess-done", Status: model.AICodeBackfillStatusBackfilled, EventCount: 2}
 	bs.statuses["sess-partial"] = model.AICodeBackfillSessionStatus{SessionID: "sess-partial", Status: model.AICodeBackfillStatusBackfilled, EventCount: 1}
 
+	out := captureColor(t)
 	require.NoError(t, runBackfill(t, CCBackfillCommand, "cc"))
+	assert.NotContains(t, out.String(), "Free plans", "every session is recent enough for them")
 
 	require.Len(t, bs.uploads, 1)
 	upload := bs.uploads[0]
@@ -184,6 +186,17 @@ func TestCCBackfill_UploadsOnlyNewSessions(t *testing.T) {
 	require.Len(t, bs.completeCalls, 1)
 	assert.Equal(t, model.AICodeClientClaudeCode, bs.completeCalls[0].ClientType)
 	assert.False(t, bs.completeCalls[0].From.After(bs.completeCalls[0].To))
+}
+
+func TestCCBackfill_SaysWhatFreePlansDoNotShow(t *testing.T) {
+	setupBackfillTest(t, "test-token")
+	root := t.TempDir()
+	writeClaudeSession(t, filepath.Join(root, "projects"), "sess-old", time.Now().AddDate(0, 0, -20), 1)
+	t.Setenv("CLAUDE_CONFIG_DIR", root)
+
+	out := captureColor(t)
+	require.NoError(t, runBackfill(t, CCBackfillCommand, "cc"))
+	assert.Contains(t, stripANSI(out.String()), "Free plans show the last 7 days of AI coding history.")
 }
 
 func TestCCBackfill_SplitsLargeBackfills(t *testing.T) {
@@ -340,6 +353,7 @@ func TestCursorBackfill_LocalSessionsWhenDashboardAuthMissing(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(sessDir, "summary.json"), []byte(`{"info":{"id":"local-1","cwd":"/tmp/local"},"current_model_id":"grok-4.7","created_at":"2026-12-01T00:00:00Z"}`), 0644))
 	require.NoError(t, os.WriteFile(filepath.Join(sessDir, "usage.json"), []byte(`{"sessionId":"local-1","updatedAt":"2026-12-01T00:01:00Z","session":{"inputTokens":8,"outputTokens":2,"costUsdTicks":100000000},"turns":[]}`), 0644))
 	t.Setenv("GROK_HOME", filepath.Join(home, ".grok"))
+	t.Setenv("GROK_AUTH_PATH", "")
 	t.Setenv("CURSOR_AUTH_TOKEN", "")
 	t.Setenv("GROK_BUILD_AUTH_TOKEN", "")
 	t.Setenv("GROK_BUILD_API_KEY", "")

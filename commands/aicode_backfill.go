@@ -179,6 +179,9 @@ func aiCodeBackfillFlags() []cli.Flag {
 	}
 }
 
+// freePlanSessionDays is how far back a free account sees its coding agent sessions.
+const freePlanSessionDays = 7
+
 // backfillBackoff is how long to wait before each retry of a failed upload.
 var backfillBackoff = []time.Duration{time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second, 16 * time.Second}
 
@@ -299,7 +302,9 @@ func runAICodeBackfill(ctx context.Context, c *cli.Command, src aiCodeBackfillSo
 	if c.Bool("ai-summary") {
 		fmt.Println("AI summaries are being generated in the background.")
 	}
-	fmt.Println("Note: free plans show the last 7 days of AI coding history.")
+	if from.Before(opts.Now.AddDate(0, 0, -freePlanSessionDays)) {
+		color.Gray.Printf("Free plans show the last %d days of AI coding history.\n", freePlanSessionDays)
+	}
 	return nil
 }
 

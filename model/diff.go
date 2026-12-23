@@ -2,7 +2,6 @@ package model
 
 import (
 	"bytes"
-	"fmt"
 	"strings"
 	"time"
 
@@ -76,75 +75,20 @@ func (s *diffMergeService) ApplyDiff(baseContent string, changes []diffmatchpatc
 	return result
 }
 
-// PrettyPrint renders diff changes in a beautiful format using pterm (shows added lines only)
+// PrettyPrint renders the lines the diffs add, numbered, one per line.
 func (s *diffMergeService) PrettyPrint(diffs []diffmatchpatch.Diff) string {
-	// Filter for added lines only
-	var hasAdditions bool
+	var lines []string
 	for _, diff := range diffs {
-		if diff.Type == diffmatchpatch.DiffInsert {
-			hasAdditions = true
-			break
-		}
-	}
-
-	if !hasAdditions {
-		return pterm.Info.Sprint("No additions detected")
-	}
-
-	var builder strings.Builder
-	lineNum := 1
-
-	// Create styled renderers
-	addStyle := pterm.NewStyle(pterm.FgGreen, pterm.BgDefault)
-	lineNumStyle := pterm.NewStyle(pterm.FgCyan)
-
-	// Header
-	header := pterm.DefaultBox.WithTitle("Added Lines").Sprint("")
-	builder.WriteString(header)
-	builder.WriteString("\n\n")
-
-	// Process only insertions
-	for _, diff := range diffs {
-		if diff.Type != diffmatchpatch.DiffInsert {
+		if diff.Type != diffmatchpatch.DiffInsert || diff.Text == "" {
 			continue
 		}
-
-		lines := strings.Split(diff.Text, "\n")
-
-		for i, line := range lines {
-			// Skip empty lines at the end of the diff text
-			if i == len(lines)-1 && line == "" {
-				continue
-			}
-
-			// Format line number
-			lineNumStr := fmt.Sprintf("%4d │ ", lineNum)
-			builder.WriteString(lineNumStyle.Sprint(lineNumStr))
-
-			// Print the added line
-			builder.WriteString(addStyle.Sprint("+ " + line))
-			builder.WriteString("\n")
-			lineNum++
+		for line := range strings.SplitSeq(strings.TrimSuffix(diff.Text, "\n"), "\n") {
+			number := pterm.FgCyan.Sprintf("%4d │ ", len(lines)+1)
+			lines = append(lines, number+pterm.FgGreen.Sprint("+ "+line))
 		}
 	}
-
-	// Summary section
-	var addCount int
-	for _, diff := range diffs {
-		if diff.Type == diffmatchpatch.DiffInsert {
-			lineCount := strings.Count(diff.Text, "\n")
-			if lineCount == 0 && diff.Text != "" {
-				lineCount = 1
-			}
-			addCount += lineCount
-		}
+	if len(lines) == 0 {
+		return "Nothing to add"
 	}
-
-	// Create summary
-	builder.WriteString("\n")
-	builder.WriteString(pterm.DefaultSection.Sprint("Summary"))
-	summary := pterm.Success.Sprintf("Total lines added: %d", addCount)
-	builder.WriteString(summary)
-
-	return builder.String()
+	return strings.Join(lines, "\n")
 }

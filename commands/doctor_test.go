@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gookit/color"
 	"github.com/malamtime/cli/agenthook"
 	"github.com/malamtime/cli/daemon"
 	"github.com/malamtime/cli/model"
@@ -30,14 +31,15 @@ import (
 	"go.opentelemetry.io/otel/trace/noop"
 )
 
-// setupDoctorTest isolates HOME, installs a mock ConfigService and stubs every doctor seam that
-// would touch the network, the service manager or the real daemon.
+// setupDoctorTest isolates HOME and GROK_HOME, installs a mock ConfigService and stubs every
+// doctor seam that would touch the network, the service manager or the real daemon.
 func setupDoctorTest(t *testing.T) (string, *model.MockConfigService) {
 	t.Helper()
 	otel.SetTracerProvider(noop.NewTracerProvider())
 	SKIP_LOGGER_SETTINGS = true
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("GROK_HOME", filepath.Join(home, ".grok"))
 	t.Setenv("SHELL", "/bin/zsh")
 	for _, key := range []string{"HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"} {
 		t.Setenv(key, "")
@@ -693,7 +695,10 @@ func TestDoctorCheckGrokOtel(t *testing.T) {
 	assert.Equal(t, doctorFail, proto.Status)
 	assert.Contains(t, proto.Message, "http/protobuf")
 
-	require.NoError(t, model.NewGrokOtelConfigService().Install())
+	out := captureColor(t)
+	require.NoError(t, missing.AutoFix.Run(context.Background(), nil))
+	assert.Contains(t, stripANSI(out.String()), grokRestartStep)
+	assert.Contains(t, out.String(), privacyDocsURL)
 	okEnv := newTestDoctorEnv(doctorTestConfig(t))
 	ok := doctorCheckGrokOtel(okEnv)
 	assert.Equal(t, doctorOK, findDoctorResult(t, ok, "grok.otel").Status)
@@ -846,8 +851,10 @@ func TestDoctorCheckCursor(t *testing.T) {
 	assert.Contains(t, user.Fix, "shelltime grok uninstall --global")
 	require.NotNil(t, user.AutoFix)
 	assert.Equal(t, "cursor.global_hooks", user.AutoFix.Key)
-	captureColor(t)
+	out := captureColor(t)
 	require.NoError(t, user.AutoFix.Run(context.Background(), nil))
+	assert.Contains(t, stripANSI(out.String()), "Restart Grok Build if it's open.\n"+cursorHooks.cloudStep(true), "the fix ends like `grok install --global`")
+	assert.Contains(t, out.String(), privacyDocsURL)
 	user = findDoctorResult(t, doctorCheckCursor(env), "cursor.global_hooks")
 	assert.Equal(t, doctorOK, user.Status, "the fix rewrote them into the global hooks")
 	assert.Contains(t, user.Message, "record Grok Build in every folder")
@@ -1146,10 +1153,45 @@ func TestGroupDoctorActionsAndFixes(t *testing.T) {
 	assert.Same(t, hookFix, fixes[0])
 	assert.Same(t, daemonFix, fixes[1])
 
-	assert.NotPanics(t, func() {
-		printDoctorReport(results)
-		printDoctorSummary(nil, false)
-	})
+}
+
+func TestPrintDoctorReport(t *testing.T) {
+	results := []doctorResult{
+		{Section: "System", Status: doctorOK, Message: "On your PATH."},
+		{Section: "System", Status: doctorSkip, Message: "Skipped the update check."},
+		{Section: "Codex", Status: doctorSkip, Message: "Codex wasn't found."},
+		{Section: "Daemon", Status: doctorInfo, Message: "Encryption is off.", Fix: "Turn it on."},
+		{Section: "Daemon", Status: doctorWarn, Message: "The daemon isn't running.", Fix: "Run it.", AutoFix: &doctorFix{Key: "daemon"}},
+	}
+	print := func(fn func()) string {
+		return stripANSI(captureStdout(t, func() {
+			color.SetOutput(os.Stdout)
+			defer color.ResetOutput()
+			fn()
+		}))
+	}
+
+	assert.Equal(t, `System
+  ✓ On your PATH.
+  - Skipped the update check.
+
+Daemon
+  ℹ️ Encryption is off.
+    → Turn it on.
+  ⚠️ The daemon isn't running.
+
+Not checked
+  - Codex wasn't found.
+
+1 passed · 1 warning · 0 failed · 2 skipped
+
+How to fix
+  1. Run it. (auto-fixable)`, print(func() { printDoctorReport(results) }))
+
+	// After --fix ran, nothing above says what is still wrong
+	assert.Contains(t, print(func() { printDoctorSummary(results, false) }), "  1. Run it.\n     ⚠️ [Daemon] The daemon isn't running.")
+	assert.Equal(t, "✓ Everything looks good: 1 passed · 0 warnings · 0 failed · 0 skipped",
+		print(func() { printDoctorSummary(results[:1], true) }))
 }
 
 func doctorActionIDs(action *doctorAction) []string {

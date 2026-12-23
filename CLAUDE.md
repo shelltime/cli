@@ -71,6 +71,13 @@ Keep code within these package boundaries — do not mix CLI wiring, daemon inte
 - **Sign-in** (`commands/auth.go`): browser handshake, `--email` (push to the app) or `--qrcode` (`commands/auth_qr.go`, `commands/qr_terminal.go`). The last two share `model.AppApprovalService` and `waitForAppApproval`; a QR request also reports `scanned` with the number to compare. The code is half blocks with every color set (a code in a dark terminal's own colors is inverted), error correction Q because the mark covers the middle, and must stay within 40×24 for the production address.
 - **Error reporting** (`commands/exit.go`): `main` logs errors where `ShouldLog(err)` is true, prints via `ReportError` unless already `reported(err)`, and exits with `ExitCode(err)` (`VaultRunExitError` forwards the child command's exit code).
 
+### `shelltime init` (`commands/init.go`, `commands/init_summary.go`)
+- It ends on what is true and one next step: `✓` for what the server or the daemon's socket confirmed (the account, the daemon, the shells and agents it connected), `○` with the command under it for what isn't connected or doesn't answer yet, `✗` for what failed. The last line is one link: `/start` until the account's first command, then its commands page (without a shell hook its coding agent page) or the dashboard. With nothing connected it is the way to connect, never "See it arrive". Never print "ready" for something nobody checked.
+- Running it again keeps a saved sign-in unless the server refuses it, so also when the server doesn't answer (`savedSignIn`); only `--token`, `--email`, `--qrcode` or a refused token sign in anew. A `--token` the server refuses ends init before it replaces the saved one (`errTokenRejected`), except `model.ProxyInjectedToken`. One the server doesn't answer about is saved, but `○`, not `✓` (`unconfirmed`), and so are a saved sign-in it names no account for and a browser, `--email` or `--qrcode` sign-in's token once the server refuses it.
+- An agent whose config this run changed (`changesFile`) is named to restart under the connected line: sessions already open don't have it. That run also says what agents send, with `privacyDocsURL`. An agent only the current repository's hooks record is `○ … connected in this repository only`, never "not connected".
+- Without a shell hook (an AI cloud environment) the agents say whether this computer was set up before (`initSetup.ready`), and the account's last command, which came from another computer, isn't shown.
+- `model.FetchSetupStatus` reads the login and the last command (GraphQL `User.setup`), and only the login from an older server. Without an answer, init says less; it never fails because of it.
+
 ### Config, Proxy, Auth & Cloud Mode
 - **Config files**: `~/.shelltime/config.yaml` (preferred; `.yml`/`.toml` also supported) merged with `config.local.*`.
 - **Boolean switches**: `shelltime config enable|disable` (`commands/config_set.go`, `model/config_edit.go`) patches only target lines (YAML node positions / TOML `unstable` parser) and verifies the decoded diff before saving.
@@ -138,5 +145,6 @@ Keep code within these package boundaries — do not mix CLI wiring, daemon inte
 ## Conventions
 
 - **Commits**: Conventional Commits with scope (`fix(daemon): ...`, `feat(commands): ...`, `refactor(model): ...`, `docs(readme): ...`).
+- **Command output**: Short. One line per result with its path (`tildePath`), then the next step; no "Starting..." lines before quick work, and no explanations that belong in `docs/`. A command that starts sending content says so in one line with a link (`printInstallEnding`).
 - **Docs**: Update `README.md` and `docs/` in the same commit when commands, config, or integrations change.
 - **Encryption**: Requires daemon mode and a token with encryption capability; fails closed on key/crypto errors.

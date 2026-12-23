@@ -22,87 +22,60 @@ var DaemonStatusCommand = &cli.Command{
 }
 
 func commandDaemonStatus(ctx context.Context, c *cli.Command) error {
-
-	printSectionHeader("Daemon Status")
-
-	// Read config for socket path and feature flags
 	cfg, err := configService.ReadConfigFile(ctx)
 	socketPath := model.DefaultSocketPath
 	if err == nil && cfg.SocketPath != "" {
 		socketPath = cfg.SocketPath
 	}
 
-	// Check 1: Socket file existence
-	socketExists := checkSocketFileExists(socketPath)
-	if socketExists {
-		printSuccess(fmt.Sprintf("Socket file exists at %s", socketPath))
+	status, latency, connErr := requestDaemonStatus(socketPath, 2*time.Second)
+	if status != nil {
+		color.Green.Println("✅ Daemon is running")
+		printStatusRow("Version", fmt.Sprintf("%s (%s, %s)", status.Version, status.GoVersion, status.Platform))
+		printStatusRow("Uptime", fmt.Sprintf("%s (since %s)", status.Uptime, status.StartedAt.Format("2006-01-02 15:04:05")))
+		printStatusRow("Socket", fmt.Sprintf("%s (answers in %v)", socketPath, latency.Round(time.Microsecond)))
 	} else {
-		printError(fmt.Sprintf("Socket file does not exist at %s", socketPath))
-	}
-
-	// Check 2: Socket connectivity and get status
-	statusResp, latency, connErr := requestDaemonStatus(socketPath, 2*time.Second)
-	connected := statusResp != nil
-	if connected {
-		printSuccess(fmt.Sprintf("Daemon is responding (latency: %v)", latency.Round(time.Microsecond)))
-	} else {
-		if socketExists {
-			printError(fmt.Sprintf("Cannot connect to daemon: %v", connErr))
+		color.Red.Println("❌ Daemon isn't running")
+		if checkSocketFileExists(socketPath) {
+			printStatusRow("Socket", fmt.Sprintf("%s (no answer: %v)", socketPath, connErr))
 		} else {
-			printError("Cannot connect to daemon (socket not found)")
+			printStatusRow("Socket", socketPath+" (not found)")
 		}
 	}
 
-	// Check 3: Service manager status
-	installer, installerErr := model.NewDaemonInstaller("", "", "")
-	if installerErr == nil {
+	if installer, err := model.NewDaemonInstaller("", "", ""); err == nil {
 		if err := installer.Check(); err == nil {
-			printSuccess("Service is registered and running")
+			printStatusRow("Service", "running")
 		} else {
-			printWarning("Service is not running via system service manager")
+			printStatusRow("Service", "not running in the system service manager")
 		}
 	}
 
-	// Daemon info section (if connected)
-	if statusResp != nil {
-		printSectionHeader("Daemon Info")
-		fmt.Printf("  Version:    %s\n", statusResp.Version)
-		fmt.Printf("  Uptime:     %s (since %s)\n", statusResp.Uptime, statusResp.StartedAt.Format("2006-01-02 15:04:05"))
-		fmt.Printf("  Go Version: %s\n", statusResp.GoVersion)
-		fmt.Printf("  Platform:   %s\n", statusResp.Platform)
-	}
-
-	// Configuration section
-	printSectionHeader("Configuration")
-	fmt.Printf("  Socket Path: %s\n", socketPath)
-
+	aiCodeOtel := "disabled"
 	if cfg.AICodeOtel != nil && cfg.AICodeOtel.Enabled != nil && *cfg.AICodeOtel.Enabled {
 		debugStatus := "off"
 		if cfg.AICodeOtel.Debug != nil && *cfg.AICodeOtel.Debug {
 			debugStatus = "on"
 		}
-		fmt.Printf("  AICodeOtel: enabled (port %d, debug %s)\n", cfg.AICodeOtel.GRPCPort, debugStatus)
-	} else {
-		fmt.Println("  AICodeOtel: disabled")
+		aiCodeOtel = fmt.Sprintf("enabled (port %d, debug %s)", cfg.AICodeOtel.GRPCPort, debugStatus)
 	}
+	printStatusRow("AICodeOtel", aiCodeOtel)
 
+	codeTracking := "disabled"
 	if cfg.CodeTracking != nil && cfg.CodeTracking.Enabled != nil && *cfg.CodeTracking.Enabled {
-		fmt.Println("  Code Tracking: enabled")
-	} else {
-		fmt.Println("  Code Tracking: disabled")
+		codeTracking = "enabled"
 	}
+	printStatusRow("Code tracking", codeTracking)
 
-	// Overall status
-	fmt.Println()
-	if connected {
-		color.Green.Println("Status: Running")
-	} else {
-		color.Red.Println("Status: Stopped")
-		fmt.Println()
-		color.Yellow.Println("Run 'shelltime daemon install' to start the daemon service.")
+	if status == nil {
+		fmt.Println("\nRun `shelltime daemon install` to start it.")
 	}
-
 	return nil
+}
+
+// printStatusRow prints one line of the status, its value aligned with the others'.
+func printStatusRow(label, value string) {
+	fmt.Printf("   %-15s%s\n", label, value)
 }
 
 func checkSocketFileExists(socketPath string) bool {

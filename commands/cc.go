@@ -2,6 +2,7 @@ package commands
 
 import (
 	"context"
+	"errors"
 
 	"github.com/gookit/color"
 	"github.com/malamtime/cli/model"
@@ -48,26 +49,23 @@ func legacyAICodeOtelEnvServices() []model.AICodeOtelEnvService {
 }
 
 func commandCCInstall(ctx context.Context, c *cli.Command) error {
-	settingsPath, err := installCCOtelConfig()
-	if err != nil {
+	if err := installCCOtelConfig(); err != nil {
 		return err
 	}
-	printCCPrivacyNote(settingsPath)
+	printInstallEnding("Restart any open Claude Code sessions (terminal, desktop app, IDE).")
 	return nil
 }
 
-// installCCOtelConfig is `cc install` without the privacy note, which init leaves out. It
-// returns the settings file it wrote.
-func installCCOtelConfig() (string, error) {
-	color.Yellow.Println("Installing Claude Code OTEL configuration...")
-
+// installCCOtelConfig is `cc install` without what comes next, which init says in its own words.
+func installCCOtelConfig() error {
 	// settings.json env reaches every Claude Code session (terminal, desktop app, IDE),
 	// unlike shell rc exports.
 	settingsService := model.NewClaudeSettingsAICodeOtelEnvService()
 	if err := settingsService.Install(); err != nil {
-		color.Red.Printf("Failed to install into %s: %v\n", settingsService.SettingsPath(), err)
-		return "", reported(err)
+		color.Red.Printf("❌ Claude Code telemetry not installed: %v\n", err)
+		return reported(err)
 	}
+	color.Green.Printf("✅ Claude Code telemetry installed in %s\n", tildePath(settingsService.SettingsPath()))
 
 	// Migrate: drop the shell rc blocks written by older versions. Only touch files that have one.
 	for _, shellService := range legacyAICodeOtelEnvServices() {
@@ -75,41 +73,32 @@ func installCCOtelConfig() (string, error) {
 			continue
 		}
 		if err := shellService.Uninstall(); err != nil {
-			color.Red.Printf("Failed to remove legacy OTEL block for %s: %v\n", shellService.ShellName(), err)
+			color.Red.Printf("❌ Failed to remove the older setup from your %s config: %v\n", shellService.ShellName(), err)
 			continue
 		}
-		color.Green.Printf("Removed legacy shell OTEL block for %s\n", shellService.ShellName())
+		color.Gray.Printf("   Removed the older setup from your %s config.\n", shellService.ShellName())
 	}
-
-	color.Green.Println("Claude Code OTEL configuration has been installed!")
-	color.Yellow.Println("Please restart your Claude Code sessions (terminal, desktop app, IDE) to apply changes.")
-	return settingsService.SettingsPath(), nil
-}
-
-// printCCPrivacyNote says what the installed config sends beyond token and cost counts.
-func printCCPrivacyNote(settingsPath string) {
-	color.Gray.Println("Privacy: besides usage and cost, Claude Code now sends your prompts, tool details (Bash")
-	color.Gray.Println("commands, file paths, truncated tool input, tool errors) and assistant responses to your")
-	color.Gray.Printf("ShellTime account. To keep some of them out, set OTEL_LOG_USER_PROMPTS, OTEL_LOG_TOOL_DETAILS or\n")
-	color.Gray.Printf("OTEL_LOG_ASSISTANT_RESPONSES to 0 in the env of %s (re-running install resets them).\n", settingsPath)
+	return nil
 }
 
 func commandCCUninstall(ctx context.Context, c *cli.Command) error {
-	color.Yellow.Println("Removing Claude Code OTEL configuration...")
-
 	settingsService := model.NewClaudeSettingsAICodeOtelEnvService()
-	if err := settingsService.Uninstall(); err != nil {
-		color.Red.Printf("Failed to uninstall from %s: %v\n", settingsService.SettingsPath(), err)
+	err := settingsService.Uninstall()
+	if err != nil {
+		color.Red.Printf("❌ Claude Code telemetry not removed: %v\n", err)
+	} else {
+		color.Green.Printf("✅ Claude Code telemetry removed from %s\n", tildePath(settingsService.SettingsPath()))
 	}
 
 	// Also clean up shell rc blocks written by older versions
 	for _, shellService := range legacyAICodeOtelEnvServices() {
-		if err := shellService.Uninstall(); err != nil {
-			color.Red.Printf("Failed to uninstall from %s: %v\n", shellService.ShellName(), err)
+		if shellErr := shellService.Uninstall(); shellErr != nil {
+			color.Red.Printf("❌ Failed to remove the older setup from your %s config: %v\n", shellService.ShellName(), shellErr)
+			err = errors.Join(err, shellErr)
 		}
 	}
-
-	color.Green.Println("Claude Code OTEL configuration has been removed!")
-
+	if err != nil {
+		return reported(err)
+	}
 	return nil
 }

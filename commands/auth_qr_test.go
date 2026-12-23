@@ -119,24 +119,36 @@ func TestAuthWithQRCodeNeedsATerminal(t *testing.T) {
 	}
 }
 
-// init signs in with the same flags. Both of these end before it installs anything.
-func TestInitTakesQRCode(t *testing.T) {
-	run := func(args ...string) (string, error) {
-		home := t.TempDir()
-		t.Setenv("HOME", home)
-		app := &cli.Command{Commands: []*cli.Command{InitCommand}}
-		return home, app.Run(context.Background(), append([]string{"shelltime", "init"}, args...))
-	}
-
+// init takes the flag too, and looks for room for the code before it writes anything.
+func TestInitWithQRCodeNeedsATerminal(t *testing.T) {
 	useQRTerminal(t, 0, 0, false)
-	home, err := run("--qrcode")
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	app := &cli.Command{Commands: []*cli.Command{InitCommand}}
+	err := app.Run(context.Background(), []string{"shelltime", "init", "--qrcode"})
 	require.ErrorContains(t, err, "--qrcode needs a terminal")
 	assert.NoDirExists(t, filepath.Join(home, model.COMMAND_BASE_STORAGE_FOLDER))
+}
 
+// Asking for a code signs in anew where the saved sign-in still works, which init keeps otherwise,
+// and one that isn't approved leaves the saved one alone.
+func TestInitWithQRCodeReplacesTheSavedSignIn(t *testing.T) {
 	useQRTerminal(t, 80, 24, true)
+	it := setupInitTest(t)
+	it.answer = setupAnswer("ada", "null")
+	_, err := it.run(t, "--token", "st_v1_saved")
+	require.NoError(t, err)
+
 	useFakeAppApproval(t, &fakeAppApproval{ticket: testQRTicket, steps: []pollStep{statusStep(model.AppApprovalDenied)}})
-	_, err = run("--qrcode")
+	_, err = it.run(t, "--qrcode")
 	require.ErrorIs(t, err, ErrAuthNotApproved)
+	assert.Equal(t, "st_v1_saved", it.token(t))
+
+	useFakeAppApproval(t, &fakeAppApproval{ticket: testQRTicket, steps: []pollStep{scannedWith("47"), approvedWith("st_v1_scanned")}})
+	out, err := it.run(t, "--qrcode")
+	require.NoError(t, err)
+	assert.Contains(t, out, "✓ Signed in as ada\n")
+	assert.Equal(t, "st_v1_scanned", it.token(t))
 }
 
 // An address too long for the window, once the server named it.

@@ -144,7 +144,7 @@ func ExitCode(err error) int {
 
 // ReportError prints why a command failed to w (stderr), unless the command printed it
 // already. Without it a failed command said nothing in the terminal: `shelltime init`
-// that couldn't reach the API stopped after "Initializing ShellTime..." and the reason
+// that couldn't reach the API stopped without a word and the reason
 // was only in ~/.shelltime/log.log.
 func ReportError(w io.Writer, err error) {
 	if err == nil || isOutcome(err) {
