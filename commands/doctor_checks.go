@@ -17,7 +17,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/gookit/color"
 	"github.com/malamtime/cli/agenthook"
 	"github.com/malamtime/cli/daemon"
 	"github.com/malamtime/cli/model"
@@ -1048,7 +1047,11 @@ func doctorCheckGrokOtel(env *doctorEnv) []doctorResult {
 		Key:   "grok.otel",
 		Label: "Configure Grok Build OTEL (shelltime grok install --otel-only)",
 		Run: func(context.Context, *cli.Command) error {
-			return installGrokOtelConfig()
+			if err := installGrokOtelConfig(); err != nil {
+				return err
+			}
+			printInstallEnding(grokRestartStep)
+			return nil
 		},
 	}
 	fixHint := "Run `shelltime grok install --otel-only`, then restart Grok Build."
@@ -1288,7 +1291,7 @@ func doctorCheckGlobalHooks(a doctorAgentHooks, file agentHooksFile, status mode
 			if err := installAgentHooks(a.hooks, true); err != nil {
 				return err
 			}
-			color.Normal.Printf("Restart %s if it's open.\n", a.hooks.name)
+			printInstallEnding(fmt.Sprintf("Restart %s if it's open.", a.hooks.name), a.hooks.cloudStep(true))
 			return nil
 		},
 	}

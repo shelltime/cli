@@ -67,6 +67,8 @@ var GrokUninstallCommand = &cli.Command{
 	StopOnNthArg: flagsEndAtFirstArg,
 }
 
+const grokRestartStep = "Restart Grok Build if it's open."
+
 func commandGrokInstall(ctx context.Context, c *cli.Command) error {
 	otelOnly := c != nil && c.Bool("otel-only")
 	hooksOnly := c != nil && c.Bool("hooks-only")
@@ -89,7 +91,7 @@ func commandGrokInstall(ctx context.Context, c *cli.Command) error {
 
 	hooksInstalled := !otelOnly && hooksErr == nil
 	if hooksInstalled || (!hooksOnly && otelErr == nil) {
-		steps := []string{"Restart Grok Build if it's open."}
+		steps := []string{grokRestartStep}
 		if hooksInstalled {
 			steps = append(steps, cursorHooks.cloudStep(global))
 		}

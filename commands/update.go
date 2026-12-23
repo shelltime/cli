@@ -154,7 +154,7 @@ func commandUpdate(ctx context.Context, c *cli.Command) error {
 		color.Yellow.Println("The daemon wasn't restarted. Run `shelltime daemon reinstall` if you use it.")
 	}
 
-	color.Green.Printf("✅ Updated to %s. Restart your shell to use it.\n", latest)
+	color.Green.Printf("✅ Updated %s to %s. Restart your shell to use it.\n", tildePath(cliPath), latest)
 	return nil
 }
 
