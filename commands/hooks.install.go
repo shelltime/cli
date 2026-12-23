@@ -73,7 +73,8 @@ func printHookResults(results []model.HookInstallResult) {
 
 	switch {
 	case len(skipped) == len(results):
-		printNoShellFound(results)
+		color.Yellow.Println("⚠️  " + noShellFound(results))
+		color.Yellow.Println("Create your shell's config file, then run `shelltime hooks install`.")
 	case len(skipped) > 0:
 		color.Gray.Printf("Skipped %s: no config file, and not your login shell.\n", joinWithAnd(skipped))
 	}
@@ -92,19 +93,18 @@ func printHookProblems(results []model.HookInstallResult) {
 		}
 	}
 	if skipped == len(results) {
-		printNoShellFound(results)
+		printNotDone(noShellFound(results)+" Create your shell's config file, then run:", "shelltime hooks install")
 	}
 }
 
-// printNoShellFound explains why no shell got the hook: none of the config files exists,
-// and $SHELL is none of the supported shells.
-func printNoShellFound(results []model.HookInstallResult) {
+// noShellFound explains why no shell got the hook: none of the config files exists, and $SHELL
+// is none of the supported shells.
+func noShellFound(results []model.HookInstallResult) string {
 	paths := make([]string, 0, len(results))
 	for _, r := range results {
 		paths = append(paths, tildePath(r.ConfigPath))
 	}
-	color.Yellow.Printf("⚠️  No shell hook installed: none of %s exists, and $SHELL isn't zsh, fish or bash.\n", strings.Join(paths, ", "))
-	color.Yellow.Println("Create your shell's config file, then run `shelltime hooks install`.")
+	return fmt.Sprintf("No shell hook installed: none of %s exists, and $SHELL isn't zsh, fish or bash.", strings.Join(paths, ", "))
 }
 
 // joinWithAnd joins names as "a", "a and b" or "a, b and c".

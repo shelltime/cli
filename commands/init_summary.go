@@ -36,6 +36,9 @@ type initAccount struct {
 	config model.ShellTimeConfig
 	login  string // "" when the server couldn't be asked
 	kept   bool   // the saved sign-in still works, so init didn't sign in again
+	// unconfirmed is true for a --token that is saved without an answer from the server; a
+	// sign-in with the browser or a code got its token from it
+	unconfirmed bool
 	// asked is true when the server said whether it has a command from the account
 	asked bool
 	// lastCommandAt is when the newest one arrived, nil without any
@@ -61,13 +64,14 @@ func initSignIn(ctx context.Context, c *cli.Command, verbose bool) (initAccount,
 	}
 
 	account, asked := initAccount{}, false
+	var askErr error
 	saved, err := configService.ReadConfigFile(ctx, model.WithSkipCache())
 	firstConfig := errors.Is(err, model.ErrConfigNotFound)
 	if err == nil && token != "" && email == "" {
 		// Asked before it is saved, so a wrong token never replaces a sign-in that works
 		account.config, asked = saved, true
 		account.config.Token = token
-		if err := account.ask(ctx); isTokenRejected(token, err) {
+		if askErr = account.ask(ctx); isTokenRejected(token, askErr) {
 			return initAccount{}, errTokenRejected
 		}
 	}
@@ -82,7 +86,7 @@ func initSignIn(ctx context.Context, c *cli.Command, verbose bool) (initAccount,
 	account.config = config
 	if !asked {
 		// Without an answer init only doesn't say whose account it is
-		if err := account.ask(ctx); isTokenRejected(token, err) {
+		if askErr = account.ask(ctx); isTokenRejected(token, askErr) {
 			if firstConfig {
 				// signIn has just made it, to know which server to ask: nothing but the token is in it
 				_ = os.Remove(filepath.Join(configDir, "config.yaml"))
@@ -90,6 +94,7 @@ func initSignIn(ctx context.Context, c *cli.Command, verbose bool) (initAccount,
 			return initAccount{}, errTokenRejected
 		}
 	}
+	account.unconfirmed = token != "" && askErr != nil
 	return account, nil
 }
 
@@ -135,6 +140,10 @@ func printSignedIn(account initAccount) {
 		printNotDone("ShellTime can't be reached now. Your saved sign-in is kept", "shelltime doctor")
 		return
 	}
+	if account.unconfirmed {
+		printNotDone("Token saved, but ShellTime hasn't confirmed it yet", "shelltime doctor")
+		return
+	}
 	if account.login == "" {
 		color.Green.Println("✓ Signed in")
 		return
@@ -163,6 +172,7 @@ type hookAgent struct {
 	name      string // as init names it, e.g. Antigravity
 	command   string // what connects it in every folder
 	connected bool   // its user-level hooks record every folder already
+	here      bool   // only the hooks of the repository init runs in record it
 }
 
 // hookAgentsFound are the agents on this computer that report through hooks: Antigravity, and
@@ -174,11 +184,13 @@ func hookAgentsFound(lookPath func(string) (string, error)) []hookAgent {
 	var found []hookAgent
 	add := func(name string, a agentHooks) {
 		status, err := a.global().Status()
-		found = append(found, hookAgent{
+		agent := hookAgent{
 			name:      name,
 			command:   a.command + " --global",
 			connected: err == nil && globalHooksRecord(status),
-		})
+		}
+		agent.here = !agent.connected && projectHooksRecord(a)
+		found = append(found, agent)
 	}
 	if cursorHooksDetected(lookPath) {
 		name := cursorHooks.name
@@ -194,6 +206,17 @@ func hookAgentsFound(lookPath func(string) (string, error)) []hookAgent {
 	return found
 }
 
+// projectHooksRecord reports whether the hook file of the repository the working directory is in
+// has ShellTime's hooks for an agent.
+func projectHooksRecord(a agentHooks) bool {
+	root, err := currentProjectRoot()
+	if err != nil {
+		return false
+	}
+	status, err := a.project(root).Status()
+	return err == nil && status.Installed
+}
+
 // initSetup is what init found and connected on this computer.
 type initSetup struct {
 	shells []string // the shells that have the hook
@@ -201,9 +224,9 @@ type initSetup struct {
 	// hook, so terminals that are open may be recorded already. One without any (an AI cloud
 	// environment) goes by its agents, when this run changed none of them
 	ready   bool
-	agents  []string // the agents on this computer that are connected
-	changed []string // those whose config this run changed: open sessions don't have it yet
-	missing []hookAgent
+	agents  []string    // the agents on this computer that are connected
+	changed []string    // those whose config this run changed: open sessions don't have it yet
+	missing []hookAgent // those that don't report from every folder
 }
 
 func newInitSetup(hooks []model.HookInstallResult, agents []agentSetupStep, hookAgents []hookAgent) initSetup {
@@ -243,7 +266,7 @@ func newInitSetup(hooks []model.HookInstallResult, agents []agentSetupStep, hook
 
 // printConnected prints, quiet, one line for the shells and agents that are connected, with the
 // agents to restart under it (--verbose has each installer's own lines), and in any case a line
-// and the command for each agent that was found and isn't.
+// and the command for each agent that was found and doesn't report from every folder.
 func printConnected(verbose bool, setup initSetup) {
 	if !verbose {
 		if connected := slices.Concat(setup.shells, setup.agents); len(connected) > 0 {
@@ -258,7 +281,11 @@ func printConnected(verbose bool, setup initSetup) {
 		}
 	}
 	for _, a := range setup.missing {
-		printNotDone(a.name+" found, not connected", a.command)
+		what := a.name + " found, not connected"
+		if a.here {
+			what = a.name + " connected in this repository only. For every folder:"
+		}
+		printNotDone(what, a.command)
 	}
 }
 

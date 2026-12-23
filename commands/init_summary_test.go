@@ -39,6 +39,7 @@ func setupInitTest(t *testing.T) *initTest {
 	otel.SetTracerProvider(noop.NewTracerProvider())
 	it := &initTest{home: t.TempDir(), status: http.StatusOK, daemonUp: true}
 	t.Setenv("HOME", it.home)
+	t.Chdir(it.home) // this repository has project hooks
 	t.Setenv("GROK_HOME", filepath.Join(it.home, ".grok"))
 	t.Setenv("SHELL", "/bin/zsh")
 
@@ -224,8 +225,49 @@ func TestInit_TokenRejected(t *testing.T) {
 	// The agent proxy of a cloud environment may not be up yet when init runs
 	out, err = it.run(t, "--token", model.ProxyInjectedToken)
 	require.NoError(t, err)
-	assert.Contains(t, out, "✓ Signed in\n")
+	assert.Contains(t, out, "○ Token saved, but ShellTime hasn't confirmed it yet\n    shelltime doctor\n")
 	assert.Equal(t, model.ProxyInjectedToken, it.token(t))
+}
+
+// A --token is only as good as the server's word, so without an answer init doesn't call it signed in.
+func TestInit_TokenUnconfirmed(t *testing.T) {
+	it := setupInitTest(t)
+	it.status, it.answer = http.StatusBadGateway, "bad gateway"
+
+	out, err := it.run(t, "--token", "st_v1_first")
+	require.NoError(t, err)
+	assert.True(t, strings.HasPrefix(out, "○ Token saved, but ShellTime hasn't confirmed it yet\n    shelltime doctor\n✓ Daemon running\n"), out)
+	assert.NotContains(t, out, "Signed in")
+	assert.Equal(t, "st_v1_first", it.token(t))
+}
+
+// The hooks of the repository init runs in record that one alone: said so, with what connects the rest.
+func TestInit_ProjectHooks(t *testing.T) {
+	it := setupInitTest(t)
+	it.answer = setupAnswer("ada", "null")
+	it.install("agy")
+	repo := filepath.Join(it.home, "repo")
+	require.NoError(t, os.MkdirAll(filepath.Join(repo, ".git"), 0755))
+	require.NoError(t, os.MkdirAll(filepath.Join(repo, "cmd"), 0755))
+	require.NoError(t, antigravityHooks.project(repo).Install())
+
+	t.Chdir(filepath.Join(repo, "cmd"))
+	out, err := it.run(t, "--token", "st_v1_first")
+	require.NoError(t, err)
+	assert.Contains(t, out, "○ Antigravity connected in this repository only. For every folder:\n    shelltime agy install --global\n")
+	assert.NotContains(t, out, "not connected")
+
+	t.Chdir(it.home)
+	out, err = it.run(t)
+	require.NoError(t, err)
+	assert.Contains(t, out, "○ Antigravity found, not connected\n    shelltime agy install --global\n")
+
+	require.NoError(t, antigravityHooks.global().Install())
+	t.Chdir(repo)
+	out, err = it.run(t)
+	require.NoError(t, err)
+	assert.Contains(t, out, "Antigravity connected\n")
+	assert.NotContains(t, out, "this repository only")
 }
 
 // A computer whose only config is config.local.yaml, which names another server: that one is asked.
@@ -302,6 +344,7 @@ func TestHookAgentsFound(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("GROK_HOME", filepath.Join(home, ".grok"))
+	t.Chdir(home) // this repository has project hooks
 	found := func(names ...string) func(string) (string, error) {
 		return func(name string) (string, error) {
 			if slices.Contains(names, name) {

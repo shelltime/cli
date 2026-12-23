@@ -122,7 +122,8 @@ func TestPrintHookProblems(t *testing.T) {
 		printHookProblems([]model.HookInstallResult{
 			{Shell: "bash", ConfigPath: "/home/u/.bashrc", Status: model.HookSkipped},
 		})
-		assert.Contains(t, out.String(), "No shell hook installed")
+		assert.Equal(t, "○ No shell hook installed: none of ~/.bashrc exists, and $SHELL isn't zsh, fish or bash. "+
+			"Create your shell's config file, then run:\n    shelltime hooks install", stripANSI(out.String()))
 	})
 }
 
