@@ -21,6 +21,11 @@ func TestMain(m *testing.M) {
 	os.Unsetenv("SHELLTIME_CLOUD")
 	// An Antigravity sandbox runs as the OS user antigravity, which counts as a cloud VM
 	agenthook.OSUserLookup = func() (string, error) { return "shelltime-test", nil }
+	// LoadCursorAuth reads $GROK_HOME/auth.json; keep tests off the developer's login.
+	// Leave the folder missing so doctor does not treat Grok Build TUI as installed.
+	grokHome := filepath.Join(os.TempDir(), fmt.Sprintf("shelltime-commands-test-grok-home-%d", os.Getpid()))
+	os.Setenv("GROK_HOME", grokHome)
+	os.Unsetenv("GROK_AUTH_PATH")
 	trackSocketPath = filepath.Join(os.TempDir(), fmt.Sprintf("shelltime-commands-test-%d.sock", os.Getpid()))
 	// `shelltime q` counts calls for its tip under $HOME; keep the count out of the real one
 	tipDir, err := os.MkdirTemp("", "shelltime-commands-test-tips")
@@ -30,5 +35,6 @@ func TestMain(m *testing.M) {
 	queryTipCountPath = func() string { return filepath.Join(tipDir, "query-tip.count") }
 	code := m.Run()
 	os.RemoveAll(tipDir)
+	os.RemoveAll(grokHome)
 	os.Exit(code)
 }

@@ -5,8 +5,10 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"testing"
 
+	"github.com/gookit/color"
 	"github.com/malamtime/cli/model"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -29,45 +31,45 @@ func setupDotfilesTest(t *testing.T) *model.MockConfigService {
 
 // --- printPullResults (pure-ish stdout glue) ----------------------------------
 
-func TestPrintPullResults_Empty(t *testing.T) {
-	// Empty result map -> "No dotfiles to process" branch, returns early.
-	assert.NotPanics(t, func() {
-		printPullResults(map[model.DotfileAppName][]dotfilePullFileResult{}, false)
-	})
-}
-
-func TestPrintPullResults_AllSkipped(t *testing.T) {
-	result := map[model.DotfileAppName][]dotfilePullFileResult{
-		model.AppBash: {
-			{path: "~/.bashrc", isSkipped: true},
+func TestPrintPullResults(t *testing.T) {
+	updated := []dotfilePullFileResult{{path: "~/.zshrc", isSuccess: true}, {path: "~/.zprofile", isSuccess: true}}
+	tests := []struct {
+		name   string
+		result map[model.DotfileAppName][]dotfilePullFileResult
+		dryRun bool
+		want   string
+	}{
+		{name: "nothing on the server", want: "No dotfiles to pull"},
+		{
+			name:   "all up to date",
+			result: map[model.DotfileAppName][]dotfilePullFileResult{model.AppBash: {{path: "~/.bashrc", isSkipped: true}}},
+			want:   "✅ 1 dotfile already up to date",
+		},
+		{
+			name: "updated, failed and up to date",
+			result: map[model.DotfileAppName][]dotfilePullFileResult{
+				model.AppZsh:  updated,
+				model.AppBash: {{path: "~/.bash_profile", isFailed: true}, {path: "~/.bashrc", isSkipped: true}},
+			},
+			want: "✅ Updated 2 dotfiles:\n   ~/.zprofile\n   ~/.zshrc\n❌ Failed to update 1 dotfile:\n   ~/.bash_profile\n1 already up to date",
+		},
+		{
+			name:   "dry run",
+			result: map[model.DotfileAppName][]dotfilePullFileResult{model.AppZsh: updated},
+			dryRun: true,
+			want:   "Would update 2 dotfiles",
 		},
 	}
-	// Only skipped -> summary printed, "All dotfiles are up to date" branch.
-	assert.NotPanics(t, func() { printPullResults(result, false) })
-}
-
-func TestPrintPullResults_UpdatedAndFailed(t *testing.T) {
-	result := map[model.DotfileAppName][]dotfilePullFileResult{
-		model.AppBash: {
-			{path: "~/.bashrc", isSuccess: true},
-			{path: "~/.bash_profile", isFailed: true},
-		},
-		model.AppZsh: {
-			{path: "~/.zshrc", isSkipped: true},
-		},
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			out := captureStdout(t, func() {
+				color.SetOutput(os.Stdout)
+				defer color.ResetOutput()
+				printPullResults(tt.result, tt.dryRun)
+			})
+			assert.Equal(t, tt.want, stripANSI(out))
+		})
 	}
-	// Non-dry-run: "Updated"/"Failed" plus details table.
-	assert.NotPanics(t, func() { printPullResults(result, false) })
-}
-
-func TestPrintPullResults_DryRunWouldUpdate(t *testing.T) {
-	result := map[model.DotfileAppName][]dotfilePullFileResult{
-		model.AppGit: {
-			{path: "~/.gitconfig", isSuccess: true},
-		},
-	}
-	// Dry-run: "Would Update" labels.
-	assert.NotPanics(t, func() { printPullResults(result, true) })
 }
 
 // --- pushDotfiles action ------------------------------------------------------

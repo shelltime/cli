@@ -5,9 +5,10 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"slices"
 
+	"github.com/gookit/color"
 	"github.com/malamtime/cli/model"
-	"github.com/pterm/pterm"
 	"github.com/urfave/cli/v3"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
@@ -20,105 +21,66 @@ type dotfilePullFileResult struct {
 	isFailed  bool
 }
 
-// printPullResults prints the pull operation results in a formatted way
+// printPullResults prints what the pull did: the files it updated (or, with dryRun, would) and those
+// it couldn't, and how many needed nothing.
 func printPullResults(result map[model.DotfileAppName][]dotfilePullFileResult, dryRun bool) {
-	// Calculate totals from result map
-	var totalProcessed, totalFailed, totalSkipped int
+	var updated, failed []string
+	skipped := 0
 	for _, fileResults := range result {
-		for _, fileResult := range fileResults {
-			if fileResult.isSuccess {
-				totalProcessed++
-			} else if fileResult.isFailed {
-				totalFailed++
-			} else if fileResult.isSkipped {
-				totalSkipped++
+		for _, file := range fileResults {
+			switch {
+			case file.isSuccess:
+				updated = append(updated, tildePath(file.path))
+			case file.isFailed:
+				failed = append(failed, tildePath(file.path))
+			case file.isSkipped:
+				skipped++
 			}
 		}
 	}
+	slog.Info("Pull complete", slog.Int("processed", len(updated)), slog.Int("skipped", skipped), slog.Int("failed", len(failed)))
 
-	// No files to process
-	if totalProcessed == 0 && totalFailed == 0 && totalSkipped == 0 {
-		slog.Info("No dotfiles found to process")
-		pterm.Info.Println("No dotfiles to process")
+	if len(updated)+len(failed)+skipped == 0 {
+		fmt.Println("No dotfiles to pull")
+		return
+	}
+	if len(updated)+len(failed) == 0 {
+		color.Green.Printf("✅ %s already up to date\n", countOf(skipped, "dotfile"))
 		return
 	}
 
-	// Print header
-	fmt.Println()
-	if dryRun {
-		pterm.DefaultHeader.WithBackgroundStyle(pterm.NewStyle(pterm.BgBlue)).Println("DRY RUN - Dotfiles Pull Summary")
-	} else {
-		pterm.DefaultHeader.WithBackgroundStyle(pterm.NewStyle(pterm.BgGreen)).Println("Dotfiles Pull Summary")
-	}
-
-	// Print summary statistics
-	summaryData := pterm.TableData{
-		{"Status", "Count"},
-	}
-
-	if totalProcessed > 0 {
+	if len(updated) > 0 {
 		if dryRun {
-			summaryData = append(summaryData, []string{pterm.FgYellow.Sprint("Would Update"), fmt.Sprintf("%d", totalProcessed)})
+			// The changes to each file are above
+			color.Yellow.Printf("Would update %s\n", countOf(len(updated), "dotfile"))
 		} else {
-			summaryData = append(summaryData, []string{pterm.FgGreen.Sprint("Updated"), fmt.Sprintf("%d", totalProcessed)})
+			color.Green.Printf("✅ Updated %s:\n", countOf(len(updated), "dotfile"))
+			printIndented(updated)
 		}
 	}
-
-	if totalFailed > 0 {
-		summaryData = append(summaryData, []string{pterm.FgRed.Sprint("Failed"), fmt.Sprintf("%d", totalFailed)})
+	if len(failed) > 0 {
+		color.Red.Printf("❌ Failed to update %s:\n", countOf(len(failed), "dotfile"))
+		printIndented(failed)
 	}
-
-	if totalSkipped > 0 {
-		summaryData = append(summaryData, []string{pterm.FgGray.Sprint("Skipped"), fmt.Sprintf("%d", totalSkipped)})
+	if skipped > 0 {
+		color.Gray.Printf("%d already up to date\n", skipped)
 	}
+}
 
-	pterm.DefaultTable.WithHasHeader().WithData(summaryData).Render()
-
-	// If there are no updates or failures, just show the summary
-	if totalProcessed == 0 && totalFailed == 0 {
-		pterm.Success.Println("All dotfiles are up to date")
-		return
+// printIndented prints lines in order, one under the other below a heading.
+func printIndented(lines []string) {
+	slices.Sort(lines)
+	for _, line := range lines {
+		fmt.Printf("   %s\n", line)
 	}
+}
 
-	// Build detailed table for updated and failed files
-	var detailsData pterm.TableData
-	detailsData = append(detailsData, []string{"App", "File", "Status"})
-
-	// Collect all non-skipped files
-	for appName, fileResults := range result {
-		for _, fileResult := range fileResults {
-			if fileResult.isSkipped {
-				continue // Skip files that are already identical
-			}
-
-			var status string
-			if fileResult.isSuccess {
-				if dryRun {
-					status = pterm.FgYellow.Sprint("Would Update")
-				} else {
-					status = pterm.FgGreen.Sprint("Updated")
-				}
-			} else if fileResult.isFailed {
-				status = pterm.FgRed.Sprint("Failed")
-			}
-
-			detailsData = append(detailsData, []string{
-				string(appName),
-				fileResult.path,
-				status,
-			})
-		}
+// countOf writes a count with its noun: "1 dotfile", "2 dotfiles".
+func countOf(n int, noun string) string {
+	if n != 1 {
+		noun += "s"
 	}
-
-	// Only show details table if there are updated or failed files
-	if len(detailsData) > 1 {
-		fmt.Println() // Add spacing
-		pterm.DefaultSection.Println("File Details")
-		pterm.DefaultTable.WithHasHeader().WithData(detailsData).Render()
-	}
-
-	// Log for debugging
-	slog.Info("Pull complete", slog.Int("processed", totalProcessed), slog.Int("skipped", totalSkipped), slog.Int("failed", totalFailed))
+	return fmt.Sprintf("%d %s", n, noun)
 }
 
 func pullDotfiles(ctx context.Context, c *cli.Command) error {
@@ -179,7 +141,7 @@ func pullDotfiles(ctx context.Context, c *cli.Command) error {
 
 	if resp == nil || len(resp.Data.FetchUser.Dotfiles.Apps) == 0 {
 		slog.Info("No dotfiles found on server")
-		fmt.Println("\n📭 No dotfiles found on server")
+		fmt.Println("No dotfiles found on the server")
 		return nil
 	}
 

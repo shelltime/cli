@@ -32,6 +32,8 @@ func TestLoadCursorAuth_PrecedenceAndExchange(t *testing.T) {
 	defer srv.Close()
 
 	t.Setenv("HOME", t.TempDir())
+	t.Setenv("GROK_HOME", t.TempDir())
+	t.Setenv("GROK_AUTH_PATH", "")
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("GROK_BUILD_AUTH_TOKEN", "")
 	t.Setenv("GROK_BUILD_API_KEY", "")
@@ -95,15 +97,18 @@ func TestReadAccessTokenFromVscdb(t *testing.T) {
 func TestLoadCursorAuth_EncryptedVscdbReturnsErrCursorTokenEncrypted(t *testing.T) {
 	xdg := t.TempDir()
 	t.Setenv("HOME", t.TempDir())
+	t.Setenv("GROK_HOME", t.TempDir())
+	t.Setenv("GROK_AUTH_PATH", "")
 	t.Setenv("XDG_CONFIG_HOME", xdg)
 	t.Setenv("GROK_BUILD_AUTH_TOKEN", "")
 	t.Setenv("GROK_BUILD_API_KEY", "")
 	t.Setenv("CURSOR_AUTH_TOKEN", "")
 	t.Setenv("CURSOR_API_KEY", "")
 
-	dbDir := filepath.Join(xdg, "Grok Build", "User", "globalStorage")
-	require.NoError(t, os.MkdirAll(dbDir, 0755))
-	dbPath := filepath.Join(dbDir, "state.vscdb")
+	paths := cursorStateVscdbPaths()
+	require.NotEmpty(t, paths)
+	dbPath := paths[0]
+	require.NoError(t, os.MkdirAll(filepath.Dir(dbPath), 0755))
 	db, err := sql.Open("sqlite", dbPath)
 	require.NoError(t, err)
 	_, err = db.Exec(`CREATE TABLE ItemTable (key TEXT UNIQUE ON CONFLICT REPLACE, value BLOB)`)
@@ -224,6 +229,8 @@ func TestCursorBoundaryOverlap(t *testing.T) {
 func TestReadLocalCursorAuthFile(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("GROK_HOME", t.TempDir())
+	t.Setenv("GROK_AUTH_PATH", "")
 	require.NoError(t, os.MkdirAll(filepath.Join(home, ".cursor"), 0700))
 	require.NoError(t, os.WriteFile(filepath.Join(home, ".cursor", "auth.json"), []byte(`{"accessToken":"file-tok"}`), 0600))
 

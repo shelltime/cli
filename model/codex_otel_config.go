@@ -44,7 +44,7 @@ type CodexOtelConfigService interface {
 	// MissingManagedKeys returns the managed [otel] flags that aren't set, such as
 	// log_guardian_assessments in a config written by an older `shelltime codex install`.
 	MissingManagedKeys() ([]string, error)
-	// ConfigPath returns the path to config.toml.
+	// ConfigPath returns the file the configuration is written to.
 	ConfigPath() string
 }
 

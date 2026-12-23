@@ -41,6 +41,7 @@ Use Go 1.27.5, as declared in `go.mod`.
 Use standard Go conventions and keep code `gofmt`-clean.
 
 - File naming: lowercase with underscores or dotted qualifiers such as `daemon.install.go` or `api.base.go`
+- Command output: Short. One line per result with its path (`tildePath`), then the next step; no "Starting..." lines before quick work, and no explanations that belong in `docs/`. A command that starts sending content says so in one line with a link (`printInstallEnding`).
 - Tests: `*_test.go` with clear `TestXxx` names
 - Prefer table-driven tests for pure logic
 - Use `testify` suites for stateful daemon flows

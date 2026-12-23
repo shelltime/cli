@@ -277,7 +277,7 @@ func TestInit_VerboseDaemon(t *testing.T) {
 
 	out, err := it.run(t, "--token", "st_v1_first", "--verbose")
 	require.NoError(t, err)
-	assert.Contains(t, out, "Starting hooks installation...")
+	assert.Contains(t, out, "✅ Installed the zsh hook in ~/.zshrc\n")
 	assert.Equal(t, 1, strings.Count(out, "✓ Daemon running"), out)
 
 	it.daemonUp = false
@@ -479,7 +479,7 @@ func TestPrintConnected_Restart(t *testing.T) {
 	assert.Equal(t, "✓ Claude Code and Codex connected\n    Restart Claude Code and Codex if they're open.",
 		printed(false, step("Claude Code", true, false), step("Codex", true, false)))
 	assert.Equal(t, "✓ Claude Code connected", printed(false, step("Claude Code", false, false), step("Codex", true, true)))
-	assert.Empty(t, printed(true, step("Codex", true, false)), "its installer said so")
+	assert.Equal(t, "Restart Codex if it's open.", printed(true, step("Codex", true, false)), "its installer has printed the rest")
 }
 
 func TestAgoText(t *testing.T) {

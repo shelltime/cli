@@ -3,7 +3,6 @@ package commands
 
 import (
 	"context"
-	"os"
 
 	"github.com/gookit/color"
 	"github.com/malamtime/cli/model"
@@ -18,11 +17,6 @@ var HooksUninstallCommand = &cli.Command{
 }
 
 func commandHooksUninstall(ctx context.Context, c *cli.Command) error {
-	color.Yellow.Println("🔍 Starting hooks uninstallation...")
-
-	shell := os.Getenv("SHELL")
-	color.Blue.Println("Current shell:", shell)
-
 	// Create shell services
 	zshService := model.NewZshHookService()
 	fishService := model.NewFishHookService()
@@ -44,6 +38,6 @@ func commandHooksUninstall(ctx context.Context, c *cli.Command) error {
 		return reported(err)
 	}
 
-	color.Green.Println("✅ Shell hooks have been successfully uninstalled!")
+	color.Green.Println("✅ Shell hooks uninstalled")
 	return nil
 }

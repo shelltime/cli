@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 
+	"github.com/gookit/color"
 	"github.com/malamtime/cli/model"
 	"github.com/urfave/cli/v3"
 	"go.opentelemetry.io/otel/attribute"
@@ -89,6 +90,7 @@ func pushDotfiles(ctx context.Context, c *cli.Command) error {
 
 	if len(allDotfiles) == 0 {
 		slog.Info("No dotfiles found to push")
+		fmt.Println("No dotfiles found to push")
 		return nil
 	}
 
@@ -103,8 +105,8 @@ func pushDotfiles(ctx context.Context, c *cli.Command) error {
 	// Generate web link for managing dotfiles
 	webLink := fmt.Sprintf("%s/users/%d/settings/dotfiles", config.WebEndpoint, userID)
 	slog.Info("Successfully pushed dotfiles", slog.String("webLink", webLink))
-	fmt.Printf("\n✅ Successfully pushed %d dotfiles to server\n", len(allDotfiles))
-	fmt.Printf("📁 Manage your dotfiles at: %s\n", webLink)
+	color.Green.Printf("✅ Pushed %s\n", countOf(len(allDotfiles), "dotfile"))
+	fmt.Printf("Manage them at %s\n", webLink)
 
 	return nil
 }

@@ -26,7 +26,7 @@ func TestGrokInstallAndUninstallFlags(t *testing.T) {
 
 	out := captureColor(t)
 	require.NoError(t, app.Run(context.Background(), []string{"t", "grok", "install", "--otel-only"}))
-	assert.Contains(t, stripANSI(out.String()), "Grok Build OTEL configuration has been installed")
+	assert.Contains(t, stripANSI(out.String()), "✅ Grok Build telemetry installed in ~/.grok/config.toml")
 	ok, err := model.NewGrokOtelConfigService().Check()
 	require.NoError(t, err)
 	assert.True(t, ok)
@@ -78,7 +78,8 @@ func TestGrokInstallConfiguresOtelWhenHooksCannotBeInstalled(t *testing.T) {
 	require.NoError(t, checkErr)
 	assert.True(t, ok)
 	text := stripANSI(out.String())
-	assert.Contains(t, text, "Grok Build OTEL sends your prompts")
+	assert.Contains(t, text, "Grok Build telemetry installed in")
+	assert.Contains(t, text, privacyDocsURL)
 	assert.NotContains(t, text, "hooks installed in")
 }
 

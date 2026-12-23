@@ -1047,7 +1047,11 @@ func doctorCheckGrokOtel(env *doctorEnv) []doctorResult {
 		Key:   "grok.otel",
 		Label: "Configure Grok Build OTEL (shelltime grok install --otel-only)",
 		Run: func(context.Context, *cli.Command) error {
-			return installGrokOtelConfig()
+			if err := installGrokOtelConfig(); err != nil {
+				return err
+			}
+			printInstallEnding(grokRestartStep)
+			return nil
 		},
 	}
 	fixHint := "Run `shelltime grok install --otel-only`, then restart Grok Build."
@@ -1283,7 +1287,13 @@ func doctorCheckGlobalHooks(a doctorAgentHooks, file agentHooksFile, status mode
 	rewrite := &doctorFix{
 		Key:   id,
 		Label: fmt.Sprintf("Rewrite the ShellTime hooks in %s (%s --global)", file.Path(), a.command),
-		Run:   func(context.Context, *cli.Command) error { return installAgentHooks(a.hooks, true) },
+		Run: func(context.Context, *cli.Command) error {
+			if err := installAgentHooks(a.hooks, true); err != nil {
+				return err
+			}
+			printInstallEnding(fmt.Sprintf("Restart %s if it's open.", a.hooks.name), a.hooks.cloudStep(true))
+			return nil
+		},
 	}
 	rewriteHint := fmt.Sprintf("Run `%s --global` to rewrite them, or `%s --global` to remove them.", a.command, uninstallCommand(a.hooks))
 

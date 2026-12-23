@@ -272,21 +272,23 @@ func newInitSetup(hooks []model.HookInstallResult, agents []agentSetupStep, hook
 	return setup
 }
 
-// printConnected prints, quiet, one line for the shells and agents that are connected, with the
-// agents to restart under it (--verbose has each installer's own lines), and in any case a line
-// and the command for each agent that was found and doesn't report from every folder.
+// printConnected prints, quiet, one line for the shells and agents that are connected (--verbose
+// has each installer's own lines instead). In any case it names the agents to restart, and has a
+// line and the command for each agent that was found and doesn't report from every folder.
 func printConnected(verbose bool, setup initSetup) {
+	indent := ""
 	if !verbose {
+		indent = "    "
 		if connected := slices.Concat(setup.shells, setup.agents); len(connected) > 0 {
 			color.Green.Printf("✓ %s connected\n", joinWithAnd(connected))
 		}
-		switch len(setup.changed) {
-		case 0:
-		case 1:
-			color.Gray.Printf("    Restart %s if it's open.\n", setup.changed[0])
-		default:
-			color.Gray.Printf("    Restart %s if they're open.\n", joinWithAnd(setup.changed))
-		}
+	}
+	switch len(setup.changed) {
+	case 0:
+	case 1:
+		color.Gray.Printf("%sRestart %s if it's open.\n", indent, setup.changed[0])
+	default:
+		color.Gray.Printf("%sRestart %s if they're open.\n", indent, joinWithAnd(setup.changed))
 	}
 	for _, a := range setup.missing {
 		what := a.name + " found, not connected"

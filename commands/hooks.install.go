@@ -25,14 +25,8 @@ func commandHooksInstall(ctx context.Context, c *cli.Command) error {
 		return nil
 	}
 
-	printHooksHeader()
 	printHookResults(installShellHooks())
 	return nil
-}
-
-// printHooksHeader opens the hook installers' own lines.
-func printHooksHeader() {
-	color.Yellow.Println("🔍 Starting hooks installation...")
 }
 
 // shellHooksInstallable reports whether shell hooks can be installed here, after saying

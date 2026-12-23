@@ -39,46 +39,32 @@ func commandCodexInstall(ctx context.Context, c *cli.Command) error {
 	if err := installCodexOtelConfig(); err != nil {
 		return err
 	}
-	printCodexPrivacyNote()
+	printInstallEnding("Restart Codex if it's open.")
 	return nil
 }
 
-// installCodexOtelConfig is `codex install` without the privacy note, which init leaves out.
+// installCodexOtelConfig is `codex install` without what comes next, which init says in its own
+// words.
 func installCodexOtelConfig() error {
-	color.Yellow.Println("Installing Codex OTEL configuration...")
-
 	service := model.NewCodexOtelConfigService()
 
 	if err := service.Install(); err != nil {
-		color.Red.Printf("Failed to install Codex OTEL config: %v\n", err)
+		color.Red.Printf("❌ Codex telemetry not installed: %v\n", err)
 		return reported(err)
 	}
 
-	color.Green.Println("Codex OTEL configuration has been installed to ~/.codex/config.toml")
-	color.Yellow.Println("The Codex CLI will now send telemetry to ShellTime daemon. Restart Codex if it's open.")
+	color.Green.Printf("✅ Codex telemetry installed in %s\n", tildePath(service.ConfigPath()))
 	return nil
 }
 
-// printCodexPrivacyNote says what the installed config sends beyond token counts.
-func printCodexPrivacyNote() {
-	color.Gray.Println("Privacy: besides usage, Codex now sends your prompts, tool details (shell commands, patches")
-	color.Gray.Println("and other tool arguments, truncated tool output, tool errors), its final responses and the")
-	color.Gray.Println("rationale of its automated approval reviews to your ShellTime account. To keep any of them out,")
-	color.Gray.Println("set otel.log_user_prompt, otel.log_agent_responses or otel.log_guardian_assessments to false")
-	color.Gray.Println("in ~/.codex/config.toml (re-running install resets them).")
-}
-
 func commandCodexUninstall(ctx context.Context, c *cli.Command) error {
-	color.Yellow.Println("Removing Codex OTEL configuration...")
-
 	service := model.NewCodexOtelConfigService()
 
 	if err := service.Uninstall(); err != nil {
-		color.Red.Printf("Failed to uninstall Codex OTEL config: %v\n", err)
+		color.Red.Printf("❌ Codex telemetry not removed: %v\n", err)
 		return reported(err)
 	}
 
-	color.Green.Println("Codex OTEL configuration has been removed from ~/.codex/config.toml")
-
+	color.Green.Printf("✅ Codex telemetry removed from %s\n", tildePath(service.ConfigPath()))
 	return nil
 }

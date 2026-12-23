@@ -53,7 +53,6 @@ func commandInit(ctx context.Context, c *cli.Command) error {
 	if shellHooksInstallable(ctx) {
 		hooks = installShellHooks()
 		if verbose {
-			printHooksHeader()
 			printHookResults(hooks)
 		} else {
 			printHookProblems(hooks)
@@ -71,10 +70,7 @@ func commandInit(ctx context.Context, c *cli.Command) error {
 	// looked for first, since their config creates the folder an install would have
 	claudeFound, codexFound := claudeCodeDetected(initLookPath), codexDetected(initLookPath)
 	ccChanged, ccErr := changesFile(model.NewClaudeSettingsAICodeOtelEnvService().SettingsPath(), func() error {
-		return runInitStep(verbose, func() error {
-			_, err := installCCOtelConfig()
-			return err
-		})
+		return runInitStep(verbose, installCCOtelConfig)
 	})
 	codexChanged, codexErr := changesFile(model.NewCodexOtelConfigService().ConfigPath(), func() error {
 		return runInitStep(verbose, installCodexOtelConfig)

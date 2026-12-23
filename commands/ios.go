@@ -33,12 +33,10 @@ var IosCommand *cli.Command = &cli.Command{
 }
 
 func commandIosDl(ctx context.Context, c *cli.Command) error {
-	color.Green.Printf("ShellTime iOS App Store URL:\n%s\n", appStoreURL)
-
-	err := browser.OpenURL(appStoreURL)
-	if err != nil {
-		fmt.Printf("Could not open browser automatically. Please visit the URL above to download.\n")
+	if err := browser.OpenURL(appStoreURL); err != nil {
+		fmt.Printf("Couldn't open a browser. The app is at %s\n", appStoreURL)
+		return nil
 	}
-
+	color.Green.Printf("Opening %s in your default browser\n", appStoreURL)
 	return nil
 }

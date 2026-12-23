@@ -146,7 +146,7 @@ ShellTime supports live tracking, 10-minute quota sync (while each tool is runni
 |-------|-------|----------|------------|
 | **Claude Code** | `shelltime cc install` | OTEL gRPC (`~/.claude/settings.json`) | Anthropic OAuth |
 | **OpenAI Codex** | `shelltime codex install` | OTEL gRPC (`~/.codex/config.toml`) | `~/.codex/auth.json` |
-| **Grok Build** | `shelltime grok install` | OTEL HTTP (`~/.grok/config.toml`) + hooks (`.cursor/hooks.json` or `--global`) | Grok Build API / `state.vscdb` |
+| **Grok Build** | `shelltime grok install` | OTEL HTTP (`~/.grok/config.toml`) + hooks (`.cursor/hooks.json` or `--global`) | `~/.grok/auth.json` |
 | **Google Antigravity** | `shelltime agy install` | Native hooks (`.agents/hooks.json` or `--global`) | `agy usage --json` |
 
 ### Claude Code Statusline

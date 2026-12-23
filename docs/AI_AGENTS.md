@@ -10,7 +10,7 @@ ShellTime tracks usage, sessions, tokens, costs, quota windows, and pull request
 |-------|---------------|-------------------|---------------------|----------|
 | **Claude Code** | `shelltime cc install` | OTEL gRPC (`~/.claude/settings.json`) | Anthropic OAuth | `shelltime cc backfill` |
 | **OpenAI Codex** | `shelltime codex install` | OTEL gRPC (`~/.codex/config.toml`) | `~/.codex/auth.json` | `shelltime codex backfill` |
-| **Grok Build** | `shelltime grok install` | OTEL HTTP (`~/.grok/config.toml`) + hooks (`.cursor/hooks.json`) | Grok Build API / `state.vscdb` | `shelltime grok backfill` |
+| **Grok Build** | `shelltime grok install` | OTEL HTTP (`~/.grok/config.toml`) + hooks (`.cursor/hooks.json`) | `~/.grok/auth.json` | `shelltime grok backfill` |
 | **Google Antigravity** | `shelltime agy install` | Native hooks (`.agents/hooks.json`) | `agy usage --json` | `shelltime agy backfill` |
 
 ---
@@ -23,15 +23,7 @@ ShellTime tracks usage, sessions, tokens, costs, quota windows, and pull request
 - **Codex**: Merges ShellTime's managed keys into the `[otel]` table of `~/.codex/config.toml` while preserving your other `[otel]` settings.
 - **Grok Build TUI**: Merges ShellTime's managed `otel_*` keys into `[telemetry]` in `$GROK_HOME/config.toml` (default `~/.grok/config.toml`) using `otel_protocol = "http/protobuf"`, preserving all other settings and your comments.
 
-### Telemetry privacy controls
-
-By default, OTEL captures prompts, tool details (commands, file paths, truncated inputs/outputs, errors), and assistant responses alongside token/cost counts. To exclude content:
-
-- **Claude Code** (`~/.claude/settings.json` `env`): set `OTEL_LOG_USER_PROMPTS`, `OTEL_LOG_TOOL_DETAILS`, or `OTEL_LOG_ASSISTANT_RESPONSES` to `0`.
-- **Codex** (`~/.codex/config.toml` `[otel]`): set `log_user_prompt`, `log_agent_responses`, or `log_guardian_assessments` to `false`.
-- **Grok Build TUI** (`~/.grok/config.toml` `[telemetry]`): set `otel_log_user_prompts`, `otel_log_assistant_responses`, or `otel_log_tool_details` to `false` (`otel_log_tool_content` defaults to `false`).
-
-Re-running `install` resets these keys. Run `shelltime doctor` (or `shelltime doctor --fix`) to detect and update configs written by older CLI versions.
+By default the telemetry carries prompts, tool details and responses next to the token and cost counts: see [Privacy](#privacy). Re-running `install` resets ShellTime's keys. Run `shelltime doctor` (or `shelltime doctor --fix`) to detect and update configs written by older CLI versions.
 
 ### Codex quota tracking
 
@@ -76,15 +68,28 @@ shelltime agy install --global      # writes ~/.gemini/config/hooks.json (group:
 - You can safely keep both installed: repository hooks automatically yield to global hooks locally so events are never double-counted.
 - `uninstall` removes ShellTime from both the current repo, global config, and `~/.grok/config.toml`; `uninstall --global` removes only global hooks. Restart the agent after changing hooks.
 
-### Hook privacy & token capture
+### What hooks record
 
-- Hooks capture prompts, responses, tool names/inputs, workspace path, and per-turn token counts. Raw tool output is never stored or uploaded.
-- Data masking and your `exclude` patterns apply automatically.
-- To send only activity and token counts without prompt/response/tool text:
-  ```bash
-  shelltime config disable agentHooks.sendContent
-  ```
+- Prompts, responses, tool names and inputs, the workspace folder, and per-turn token counts. Raw tool output is never stored or uploaded. To send less, see [Privacy](#privacy).
 - **Token counts**: Grok Build includes token counts on its `stop` hook; Antigravity reads completed model steps from the local `.jsonl` transcript referenced by `transcriptPath`.
+
+---
+
+## Privacy
+
+<!-- Released CLIs link to #privacy after every install: keep this heading. -->
+
+`install` turns on content as well as counts, and all of it goes to your ShellTime account. To send less:
+
+| Agent | Sent besides tokens, cost and activity | To keep it out |
+|-------|----------------------------------------|----------------|
+| **Claude Code** | Prompts, tool details (Bash commands, file paths, truncated tool input, tool errors), assistant responses | In the `env` of `~/.claude/settings.json`, set `OTEL_LOG_USER_PROMPTS`, `OTEL_LOG_TOOL_DETAILS` or `OTEL_LOG_ASSISTANT_RESPONSES` to `0` |
+| **Codex** | Prompts, tool details (shell commands, patches and other arguments, truncated output, tool errors), final responses, the rationale of automated approval reviews | In `[otel]` of `~/.codex/config.toml`, set `log_user_prompt`, `log_agent_responses` or `log_guardian_assessments` to `false` |
+| **Grok Build** Terminal UI | Prompts, assistant responses, tool names and details (tool content stays off) | In `[telemetry]` of `~/.grok/config.toml`, set `otel_log_user_prompts`, `otel_log_assistant_responses` or `otel_log_tool_details` to `false` |
+| **Grok Build** and **Antigravity** hooks | Prompts, responses, tool names and inputs (shell commands, file paths), the workspace folder | `shelltime config disable agentHooks.sendContent` |
+
+- Re-running `cc`, `codex` or `grok install` resets that agent's telemetry settings; `agentHooks.sendContent` stays as you set it.
+- Data masking and your `exclude` patterns apply to hook events, not to telemetry.
 
 ---
 
@@ -128,7 +133,7 @@ Details:
 - **Data sources**:
   - **Claude Code**: `~/.claude/projects`, `~/.config/claude/projects`, or `CLAUDE_CONFIG_DIR` (note: Claude Code cleans up transcripts after 30 days by default).
   - **Codex**: `~/.codex/sessions`, `~/.codex/archived_sessions`, or `CODEX_HOME`.
-  - **Grok Build**: Local TUI sessions under `$GROK_HOME/sessions/` (default `~/.grok/sessions/`; Grok Build 2.x: `~/.grok/agent-host/sessions/`) plus Grok Build / Cursor's `GetFilteredUsageEvents` API using `GROK_BUILD_AUTH_TOKEN` / `CURSOR_AUTH_TOKEN`, `GROK_BUILD_API_KEY` / `CURSOR_API_KEY`, `grokBuild.apiKey` (or `cursor.apiKey`) in config, `~/.cursor/auth.json`, or `state.vscdb`. The daemon also syncs Grok Build quota (weekly or monthly pools) and recent usage every 10 minutes while Grok Build (`Grok Build`, `Cursor`, or `grok`) is running.
+  - **Grok Build**: Local TUI sessions under `$GROK_HOME/sessions/` (default `~/.grok/sessions/`; Grok Build 2.x: `~/.grok/agent-host/sessions/`) plus Grok Build / Cursor's `GetFilteredUsageEvents` API using `GROK_BUILD_AUTH_TOKEN` / `CURSOR_AUTH_TOKEN`, `GROK_BUILD_API_KEY` / `CURSOR_API_KEY`, `grokBuild.apiKey` (or `cursor.apiKey`) in config, the TUI login in `$GROK_HOME/auth.json` (default `~/.grok/auth.json`), `~/.cursor/auth.json`, or `state.vscdb`. The daemon also syncs Grok Build quota (weekly or monthly pools) and recent usage every 10 minutes while Grok Build (`Grok Build`, `Cursor`, or `grok`) is running.
   - **Antigravity**: Local SQLite conversation DBs under `~/.gemini/antigravity*`, `~/.config/antigravity`, or `ANTIGRAVITY_DATA_DIR`. The daemon also scans modified DBs and runs `agy usage --json` for quota every 10 minutes while Antigravity is running.
 
 ---

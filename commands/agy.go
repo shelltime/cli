@@ -48,10 +48,11 @@ var AgyUninstallCommand = &cli.Command{
 }
 
 func commandAgyInstall(ctx context.Context, c *cli.Command) error {
-	if err := installAgentHooks(antigravityHooks, globalFlag(ctx, c)); err != nil {
+	global := globalFlag(ctx, c)
+	if err := installAgentHooks(antigravityHooks, global); err != nil {
 		return err
 	}
-	printAgentHooksPrivacyNote("Antigravity")
+	printInstallEnding("Restart Antigravity if it's open.", antigravityHooks.cloudStep(global))
 	return nil
 }
 

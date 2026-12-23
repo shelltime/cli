@@ -106,12 +106,15 @@ func ExchangeCursorAPIKey(ctx context.Context, endpoint, apiKey string, client *
 	return strings.TrimSpace(parsed.AccessToken), nil
 }
 
+const grokCursorSessionKey = "cursor::session"
+
 // LoadCursorAuth resolves a Grok Build / Cursor bearer access token from:
 //  1. GROK_BUILD_AUTH_TOKEN or CURSOR_AUTH_TOKEN environment variable
 //  2. GROK_BUILD_API_KEY or CURSOR_API_KEY environment variable (exchanged via /auth/exchange_user_api_key)
 //  3. cfg.APIKey from ShellTime config (exchanged via /auth/exchange_user_api_key)
-//  4. Local auth files (~/.cursor/auth.json, ~/.config/cursor/auth.json)
-//  5. Local Grok Build / Cursor IDE state.vscdb (cursorAuth/accessToken)
+//  4. Grok Build TUI login ($GROK_AUTH_PATH, then $GROK_HOME/auth.json)
+//  5. Local auth files (~/.cursor/auth.json, ~/.config/cursor/auth.json)
+//  6. Local Grok Build / Cursor IDE state.vscdb (cursorAuth/accessToken)
 func LoadCursorAuth(ctx context.Context, cfg *CursorConfig) (*CursorAuthData, error) {
 	return loadCursorAuthWithClient(ctx, cfg, nil)
 }
@@ -171,6 +174,18 @@ func loadCursorAuthWithClient(ctx context.Context, cfg *CursorConfig, client *ht
 		}, nil
 	}
 
+	if token, origin, src := readGrokTUIAuth(); token != "" {
+		ep := endpoint
+		if origin != "" && !cursorAPIEndpointOverridden(cfg) {
+			ep = origin
+		}
+		return &CursorAuthData{
+			AccessToken: token,
+			Endpoint:    ep,
+			Source:      src,
+		}, nil
+	}
+
 	if token, apiKey, src := readLocalCursorAuthFile(); token != "" || apiKey != "" {
 		if token != "" {
 			return &CursorAuthData{
@@ -203,6 +218,84 @@ func loadCursorAuthWithClient(ctx context.Context, cfg *CursorConfig, client *ht
 	}
 
 	return nil, ErrCursorAuthMissing
+}
+
+func cursorAPIEndpointOverridden(cfg *CursorConfig) bool {
+	if cfg != nil && strings.TrimSpace(cfg.APIEndpoint) != "" {
+		return true
+	}
+	if strings.TrimSpace(os.Getenv("GROK_BUILD_API_ENDPOINT")) != "" {
+		return true
+	}
+	return strings.TrimSpace(os.Getenv("CURSOR_API_ENDPOINT")) != ""
+}
+
+func grokAuthFilePaths() []string {
+	var paths []string
+	seen := map[string]struct{}{}
+	add := func(p string) {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			return
+		}
+		if _, ok := seen[p]; ok {
+			return
+		}
+		seen[p] = struct{}{}
+		paths = append(paths, p)
+	}
+	add(os.Getenv("GROK_AUTH_PATH"))
+	if home := ResolveGrokHome(); home != "" {
+		add(filepath.Join(home, "auth.json"))
+	}
+	return paths
+}
+
+// readGrokTUIAuth reads the Grok Build TUI login written by `grok login`.
+// The Cursor-account session lives under "cursor::session".key.
+func readGrokTUIAuth() (accessToken, apiOrigin, source string) {
+	for _, p := range grokAuthFilePaths() {
+		data, err := os.ReadFile(p)
+		if err != nil {
+			continue
+		}
+		tok, origin := parseGrokAuthJSON(data)
+		if tok != "" {
+			return tok, origin, "file:" + p
+		}
+	}
+	return "", "", ""
+}
+
+func parseGrokAuthJSON(data []byte) (accessToken, apiOrigin string) {
+	var doc map[string]json.RawMessage
+	if err := json.Unmarshal(data, &doc); err != nil {
+		return "", ""
+	}
+	if raw, ok := doc[grokCursorSessionKey]; ok {
+		var sess struct {
+			Key       string `json:"key"`
+			APIOrigin string `json:"api_origin"`
+		}
+		if err := json.Unmarshal(raw, &sess); err == nil {
+			tok := strings.TrimSpace(sess.Key)
+			if tok != "" && !strings.HasPrefix(tok, cursorSafeStorageTokenPrefix) {
+				return tok, strings.TrimRight(strings.TrimSpace(sess.APIOrigin), "/")
+			}
+		}
+	}
+	var legacy struct {
+		AccessToken string `json:"accessToken"`
+		AccessSnake string `json:"access_token"`
+	}
+	if err := json.Unmarshal(data, &legacy); err != nil {
+		return "", ""
+	}
+	tok := strings.TrimSpace(legacy.AccessToken)
+	if tok == "" {
+		tok = strings.TrimSpace(legacy.AccessSnake)
+	}
+	return tok, ""
 }
 
 func readLocalCursorAuthFile() (accessToken, apiKey, source string) {
