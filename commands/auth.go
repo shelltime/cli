@@ -64,35 +64,31 @@ func commandAuth(ctx context.Context, c *cli.Command) error {
 // --verbose), it prints only what the sign-in needs (the link to open, the app's code and
 // errors), and the caller reports the result.
 func authenticate(ctx context.Context, c *cli.Command, verbose bool) error {
-	newToken := c.String("token")
-	email := c.String("email")
-	if newToken != "" && email != "" {
+	if err := checkSignInFlags(c); err != nil {
+		return err
+	}
+	configDir, err := prepareConfigDir()
+	if err != nil {
+		return err
+	}
+	return signIn(ctx, c, configDir, verbose)
+}
+
+func checkSignInFlags(c *cli.Command) error {
+	if c.String("token") != "" && c.String("email") != "" {
 		return errors.New("use either --token or --email, not both")
 	}
+	return nil
+}
+
+// signIn gets a token, unless --token gives it, and saves it to the config in configDir, which
+// prepareConfigDir has made.
+func signIn(ctx context.Context, c *cli.Command, configDir string, verbose bool) error {
+	newToken := c.String("token")
+	email := c.String("email")
 
 	ctx, span := commandTracer.Start(ctx, "auth")
 	defer span.End()
-	configDir := os.ExpandEnv("$HOME/" + model.COMMAND_BASE_STORAGE_FOLDER)
-	if _, err := os.Stat(configDir); os.IsNotExist(err) {
-		err = os.Mkdir(configDir, 0700)
-		if err != nil {
-			return fmt.Errorf("failed to create config directory: %w", err)
-		}
-	} else if err != nil {
-		return fmt.Errorf("failed to stat config directory: %w", err)
-	}
-	// The directory holds the API token. 0755 lets other users on the machine
-	// traverse it and read a world-readable config.yaml.
-	if err := os.Chmod(configDir, 0700); err != nil {
-		return fmt.Errorf("failed to restrict config directory permissions: %w", err)
-	}
-	SetupLogger(configDir)
-
-	// Generate JSON schema for IDE autocompletion
-	schemaFile := configDir + "/config-schema.json"
-	if err := generateSchemaFile(schemaFile); err != nil {
-		slog.Warn("Failed to generate schema file", slog.Any("err", err))
-	}
 
 	var config model.ShellTimeConfig
 	configFile := configDir + "/config.yaml"
@@ -151,6 +147,33 @@ func authenticate(ctx context.Context, c *cli.Command, verbose bool) error {
 		color.Green.Println(" ✅ config file created")
 	}
 	return nil
+}
+
+// prepareConfigDir creates ~/.shelltime when it is missing, keeps it private, starts the log
+// file and writes the config's JSON schema. It returns the directory.
+func prepareConfigDir() (string, error) {
+	configDir := os.ExpandEnv("$HOME/" + model.COMMAND_BASE_STORAGE_FOLDER)
+	if _, err := os.Stat(configDir); os.IsNotExist(err) {
+		err = os.Mkdir(configDir, 0700)
+		if err != nil {
+			return "", fmt.Errorf("failed to create config directory: %w", err)
+		}
+	} else if err != nil {
+		return "", fmt.Errorf("failed to stat config directory: %w", err)
+	}
+	// The directory holds the API token. 0755 lets other users on the machine
+	// traverse it and read a world-readable config.yaml.
+	if err := os.Chmod(configDir, 0700); err != nil {
+		return "", fmt.Errorf("failed to restrict config directory permissions: %w", err)
+	}
+	SetupLogger(configDir)
+
+	// Generate JSON schema for IDE autocompletion
+	schemaFile := configDir + "/config-schema.json"
+	if err := generateSchemaFile(schemaFile); err != nil {
+		slog.Warn("Failed to generate schema file", slog.Any("err", err))
+	}
+	return configDir, nil
 }
 
 func ApplyTokenByHandshake(_ctx context.Context, config model.ShellTimeConfig) (string, error) {

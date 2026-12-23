@@ -41,6 +41,22 @@ Run a single command to sign in, install shell hooks (zsh, bash, fish), start th
 shelltime init
 ```
 
+```
+✓ Signed in as ada
+✓ Daemon running
+✓ zsh, Claude Code and Codex connected
+    Restart Claude Code and Codex if they're open.
+    Coding agents send prompts, responses and tool details to your account. To send less:
+    https://github.com/shelltime/cli/blob/main/docs/AI_AGENTS.md#privacy
+
+One step left:
+  Open a new terminal window and run any command.
+
+See it arrive: https://shelltime.xyz/start
+```
+
+- Run it again at any time: it keeps your sign-in and says what works, what isn't connected yet and when your account's last command arrived. `shelltime auth` signs in to another account.
+- It names the agents to restart: sessions that were already open when it connected them don't report yet.
 - Pass `--email you@example.com` to approve via the ShellTime iOS app (no browser required), `--token <token>` for headless setups, or `--verbose` for detailed output.
 - Grok Build Agents Window and Antigravity hooks live in each repository by default (or add `--global` to track all local workspaces). Grok Build Terminal UI (`grok`) sends native OpenTelemetry via `~/.grok/config.toml`.
 
@@ -65,7 +81,7 @@ shelltime agy install      # run in a repo (or pass --global)
 
 | Command | Description |
 |---------|-------------|
-| `shelltime init` | Interactive bootstrap for auth, shell hooks, daemon, and AI integrations |
+| `shelltime init` | Set up this computer (sign-in, shell hooks, daemon, AI integrations), or say what works and what to do next |
 | `shelltime auth` | Authenticate via browser, iOS app (`--email`), or token (`--token`) |
 | `shelltime doctor` | Diagnose setup issues (`--fix`, `--yes`, `--offline`, `--format json`) |
 | `shelltime update` | Update `shelltime` and `shelltime-daemon` in place (`--check`, `--force`) |
