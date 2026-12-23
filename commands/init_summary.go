@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -59,7 +61,9 @@ func initSignIn(ctx context.Context, c *cli.Command, verbose bool) (initAccount,
 	}
 
 	account, asked := initAccount{}, false
-	if saved, err := configService.ReadConfigFile(ctx, model.WithSkipCache()); err == nil && token != "" && email == "" {
+	saved, err := configService.ReadConfigFile(ctx, model.WithSkipCache())
+	firstConfig := errors.Is(err, model.ErrConfigNotFound)
+	if err == nil && token != "" && email == "" {
 		// Asked before it is saved, so a wrong token never replaces a sign-in that works
 		account.config, asked = saved, true
 		account.config.Token = token
@@ -79,6 +83,10 @@ func initSignIn(ctx context.Context, c *cli.Command, verbose bool) (initAccount,
 	if !asked {
 		// Without an answer init only doesn't say whose account it is
 		if err := account.ask(ctx); isTokenRejected(token, err) {
+			if firstConfig {
+				// signIn has just made it, to know which server to ask: nothing but the token is in it
+				_ = os.Remove(filepath.Join(configDir, "config.yaml"))
+			}
 			return initAccount{}, errTokenRejected
 		}
 	}
@@ -189,28 +197,28 @@ func hookAgentsFound(lookPath func(string) (string, error)) []hookAgent {
 // initSetup is what init found and connected on this computer.
 type initSetup struct {
 	shells []string // the shells that have the hook
-	// shellsReady is true when all of them had it before this run, so terminals that are open
-	// may be recorded already
-	shellsReady bool
-	agents      []string // the agents on this computer that are connected
-	changed     []string // those whose config this run changed: open sessions don't have it yet
-	missing     []hookAgent
+	// ready is true when this computer was connected before this run: all its shells had the
+	// hook, so terminals that are open may be recorded already. One without any (an AI cloud
+	// environment) goes by its agents, when this run changed none of them
+	ready   bool
+	agents  []string // the agents on this computer that are connected
+	changed []string // those whose config this run changed: open sessions don't have it yet
+	missing []hookAgent
 }
 
 func newInitSetup(hooks []model.HookInstallResult, agents []agentSetupStep, hookAgents []hookAgent) initSetup {
-	setup := initSetup{shellsReady: true}
+	setup := initSetup{ready: true}
 	for _, r := range hooks {
 		switch r.Status {
 		case model.HookInstalled:
 			setup.shells = append(setup.shells, r.Shell)
-			setup.shellsReady = false
+			setup.ready = false
 		case model.HookAlreadyInstalled:
 			setup.shells = append(setup.shells, r.Shell)
 		case model.HookFailed:
-			setup.shellsReady = false
+			setup.ready = false
 		}
 	}
-	setup.shellsReady = setup.shellsReady && len(setup.shells) > 0
 
 	for _, a := range agents {
 		if a.err == nil && !a.absent {
@@ -227,23 +235,27 @@ func newInitSetup(hooks []model.HookInstallResult, agents []agentSetupStep, hook
 			setup.missing = append(setup.missing, a)
 		}
 	}
+	if len(setup.shells) == 0 {
+		setup.ready = setup.ready && len(setup.agents) > 0 && len(setup.changed) == 0
+	}
 	return setup
 }
 
 // printConnected prints, quiet, one line for the shells and agents that are connected, with the
-// agents to restart under it, and in any case a line and the command for each agent that was
-// found and isn't.
+// agents to restart under it (--verbose has each installer's own lines), and in any case a line
+// and the command for each agent that was found and isn't.
 func printConnected(verbose bool, setup initSetup) {
-	connected := slices.Concat(setup.shells, setup.agents)
-	if !verbose && len(connected) > 0 {
-		color.Green.Printf("✓ %s connected\n", joinWithAnd(connected))
-	}
-	switch len(setup.changed) {
-	case 0:
-	case 1:
-		color.Gray.Printf("    Restart %s if it's open.\n", setup.changed[0])
-	default:
-		color.Gray.Printf("    Restart %s if they're open.\n", joinWithAnd(setup.changed))
+	if !verbose {
+		if connected := slices.Concat(setup.shells, setup.agents); len(connected) > 0 {
+			color.Green.Printf("✓ %s connected\n", joinWithAnd(connected))
+		}
+		switch len(setup.changed) {
+		case 0:
+		case 1:
+			color.Gray.Printf("    Restart %s if it's open.\n", setup.changed[0])
+		default:
+			color.Gray.Printf("    Restart %s if they're open.\n", joinWithAnd(setup.changed))
+		}
 	}
 	for _, a := range setup.missing {
 		printNotDone(a.name+" found, not connected", a.command)
@@ -260,13 +272,17 @@ func printNotDone(what, command string) {
 // result or, once this computer's commands arrive, when the last one did and the dashboard.
 func printNextStep(account initAccount, setup initSetup, now time.Time) {
 	web := strings.TrimRight(account.config.WebEndpoint, "/")
-	setUpBefore := account.kept && setup.shellsReady
+	setUpBefore := account.kept && setup.ready
 
 	if setUpBefore && account.lastCommandAt != nil {
+		// Without a shell hook the account's commands come from its other computers
+		hasShells := len(setup.shells) > 0
 		ago := now.Sub(*account.lastCommandAt)
-		color.Normal.Printf("Last command received: %s\n", agoText(ago))
+		if hasShells {
+			color.Normal.Printf("Last command received: %s\n", agoText(ago))
+		}
 		color.Normal.Printf("Your dashboard: %s\n", initLink.Sprint(web))
-		if ago >= 24*time.Hour {
+		if hasShells && ago >= 24*time.Hour {
 			printDoctorHint("Expected newer ones?")
 		}
 		return

@@ -73,7 +73,8 @@ Keep code within these package boundaries — do not mix CLI wiring, daemon inte
 ### `shelltime init` (`commands/init.go`, `commands/init_summary.go`)
 - It ends on what is true and one next step: `✓` for what the server or the daemon's socket confirmed (the account, the daemon, the shells and agents it connected), `○` with the command under it for what isn't connected or doesn't answer yet, `✗` for what failed. The last line is one link: `/start` until the account's first command, then its commands page or the dashboard. Never print "ready" for something nobody checked.
 - Running it again keeps a saved sign-in unless the server refuses it, so also when the server doesn't answer (`savedSignIn`); only `--token`, `--email` or a refused token sign in anew. A `--token` the server refuses ends init before it replaces the saved one (`errTokenRejected`), except `model.ProxyInjectedToken`.
-- An agent whose config this run changed (`changesFile`) is named to restart under the connected line: sessions already open don't have it.
+- An agent whose config this run changed (`changesFile`) is named to restart under the connected line: sessions already open don't have it. With `--verbose` each installer says so itself.
+- Without a shell hook (an AI cloud environment) the agents say whether this computer was set up before (`initSetup.ready`), and the account's last command, which came from another computer, isn't shown.
 - `model.FetchSetupStatus` reads the login and the last command (GraphQL `User.setup`), and only the login from an older server. Without an answer, init says less; it never fails because of it.
 
 ### Config, Proxy, Auth & Cloud Mode

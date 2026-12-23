@@ -244,6 +244,25 @@ func TestInit_FirstRunWithLocalConfig(t *testing.T) {
 	it.status = http.StatusUnauthorized
 	_, err = it.run(t, "--token", "st_v1_revoked")
 	assert.ErrorIs(t, err, errTokenRejected)
+	assert.NoFileExists(t, filepath.Join(base, "config.yaml"), "a refused token isn't kept")
+	assert.FileExists(t, filepath.Join(base, "config.local.yaml"))
+}
+
+// An AI cloud environment has no shell hook: running init again still knows it was set up.
+func TestInit_CloudOnlyAgain(t *testing.T) {
+	it := setupInitTest(t)
+	t.Setenv("SHELLTIME_CLOUD", "true")
+	it.answer = setupAnswer("ada", time.Now().UTC().Format(time.RFC3339))
+
+	out, err := it.run(t, "--token", "st_v1_first")
+	require.NoError(t, err)
+	assert.Contains(t, out, "✓ Claude Code connected\n    Restart Claude Code if it's open.\n")
+	assert.Contains(t, out, "One step left:\n  Send a prompt to Claude Code.\n")
+
+	out, err = it.run(t)
+	require.NoError(t, err)
+	assert.Contains(t, out, "✓ Claude Code connected\n")
+	assert.True(t, strings.HasSuffix(out, "\n\nYour dashboard: https://shelltime.xyz"), out)
 }
 
 // A server that can't say more than the login: the ending claims nothing about commands.
@@ -327,22 +346,35 @@ func TestPrintNextStep(t *testing.T) {
 	// Without a shell hook (an AI cloud environment) the first thing to arrive is a prompt
 	assert.Equal(t, "One step left:\n  Send a prompt to Claude Code or Codex.\n\nSee it arrive: https://shelltime.xyz/start",
 		print(account, initSetup{agents: []string{"Claude Code", "Codex"}}))
+	assert.Equal(t, "One step left:\n  Send a prompt to Codex.\n\nSee it arrive: https://shelltime.xyz/start\nStill nothing there? Run `shelltime doctor --fix`.",
+		print(account, initSetup{agents: []string{"Codex"}, ready: true}))
 	assert.Equal(t, "See it arrive: https://shelltime.xyz/start", print(account, initSetup{}))
 
 	last := now.Add(-3 * 24 * time.Hour)
 	account.lastCommandAt = &last
 	assert.Equal(t, "Last command received: 3 days ago\nYour dashboard: https://shelltime.xyz\nExpected newer ones? Run `shelltime doctor --fix`.",
-		print(account, initSetup{shells: []string{"zsh"}, shellsReady: true}))
+		print(account, initSetup{shells: []string{"zsh"}, ready: true}))
+	// Without a shell hook those commands came from another computer
+	assert.Equal(t, "Your dashboard: https://shelltime.xyz", print(account, initSetup{agents: []string{"Claude Code"}, ready: true}))
 }
 
-func TestNewInitSetup_ShellsReady(t *testing.T) {
+func TestNewInitSetup_Ready(t *testing.T) {
 	hook := func(shell string, status model.HookInstallStatus) model.HookInstallResult {
 		return model.HookInstallResult{Shell: shell, Status: status}
 	}
-	assert.True(t, newInitSetup([]model.HookInstallResult{hook("zsh", model.HookAlreadyInstalled), hook("fish", model.HookSkipped)}, nil, nil).shellsReady)
-	assert.False(t, newInitSetup([]model.HookInstallResult{hook("zsh", model.HookAlreadyInstalled), hook("bash", model.HookInstalled)}, nil, nil).shellsReady)
-	assert.False(t, newInitSetup([]model.HookInstallResult{hook("zsh", model.HookSkipped)}, nil, nil).shellsReady)
-	assert.False(t, newInitSetup(nil, nil, nil).shellsReady)
+	assert.True(t, newInitSetup([]model.HookInstallResult{hook("zsh", model.HookAlreadyInstalled), hook("fish", model.HookSkipped)}, nil, nil).ready)
+	assert.False(t, newInitSetup([]model.HookInstallResult{hook("zsh", model.HookAlreadyInstalled), hook("bash", model.HookInstalled)}, nil, nil).ready)
+	assert.False(t, newInitSetup([]model.HookInstallResult{hook("zsh", model.HookSkipped)}, nil, nil).ready)
+	assert.False(t, newInitSetup(nil, nil, nil).ready)
+
+	// Without a shell hook (an AI cloud environment) the agents tell
+	agents := func(changed bool) []agentSetupStep {
+		return []agentSetupStep{{name: "Claude Code"}, {name: "Codex", changed: changed}}
+	}
+	assert.True(t, newInitSetup(nil, agents(false), nil).ready)
+	assert.False(t, newInitSetup(nil, agents(true), nil).ready)
+	assert.False(t, newInitSetup([]model.HookInstallResult{hook("zsh", model.HookFailed)}, agents(false), nil).ready)
+	assert.True(t, newInitSetup([]model.HookInstallResult{hook("zsh", model.HookAlreadyInstalled)}, agents(true), nil).ready)
 }
 
 func TestPrintConnected_Restart(t *testing.T) {
@@ -357,7 +389,7 @@ func TestPrintConnected_Restart(t *testing.T) {
 	assert.Equal(t, "✓ Claude Code and Codex connected\n    Restart Claude Code and Codex if they're open.",
 		printed(false, step("Claude Code", true, false), step("Codex", true, false)))
 	assert.Equal(t, "✓ Claude Code connected", printed(false, step("Claude Code", false, false), step("Codex", true, true)))
-	assert.Equal(t, "Restart Codex if it's open.", printed(true, step("Codex", true, false)))
+	assert.Empty(t, printed(true, step("Codex", true, false)), "its installer said so")
 }
 
 func TestAgoText(t *testing.T) {

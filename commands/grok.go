@@ -134,7 +134,7 @@ func installGrokOtelConfig() error {
 	}
 
 	color.Green.Printf("Grok Build OTEL configuration has been installed to %s\n", tildePath(service.ConfigPath()))
-	color.Yellow.Println("Grok Build Terminal UI will now send telemetry to the ShellTime daemon.")
+	color.Yellow.Println("Grok Build Terminal UI will now send telemetry to the ShellTime daemon. Restart it if it's open.")
 	return nil
 }
 

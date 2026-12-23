@@ -55,7 +55,7 @@ func installCodexOtelConfig() error {
 	}
 
 	color.Green.Println("Codex OTEL configuration has been installed to ~/.codex/config.toml")
-	color.Yellow.Println("The Codex CLI will now send telemetry to ShellTime daemon.")
+	color.Yellow.Println("The Codex CLI will now send telemetry to ShellTime daemon. Restart Codex if it's open.")
 	return nil
 }
 
