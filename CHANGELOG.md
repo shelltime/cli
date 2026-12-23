@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.1.105](https://github.com/shelltime/cli/compare/v0.1.104...v0.1.105) (2026-12-23)
+
+
+### Features
+
+* **commands:** end shelltime init on what works and one next step ([#400](https://github.com/shelltime/cli/issues/400)) ([a8cba77](https://github.com/shelltime/cli/commit/a8cba770a457be4bda1f1b58882a12724f137931))
+* **commands:** sign in with a QR code (shelltime auth --qrcode) ([#401](https://github.com/shelltime/cli/issues/401)) ([f0843ea](https://github.com/shelltime/cli/commit/f0843eae1d27ab95006613834620dd95ac7248e6))
+
+
+### Bug Fixes
+
+* **model:** load Grok Build TUI login for quota sync ([#402](https://github.com/shelltime/cli/issues/402)) ([7cfcea9](https://github.com/shelltime/cli/commit/7cfcea96ab7c796d6e0d9c7a9b233c3359a6a966))
+
+
+### Code Refactoring
+
+* **commands:** shorten what the commands print ([#404](https://github.com/shelltime/cli/issues/404)) ([10e2d9e](https://github.com/shelltime/cli/commit/10e2d9e137ddda6411fcb100e9cb5abeedb56966))
+
 ## [0.1.104](https://github.com/shelltime/cli/compare/v0.1.103...v0.1.104) (2026-12-22)
 
 
