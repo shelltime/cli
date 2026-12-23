@@ -239,6 +239,31 @@ func TestInit_TokenUnconfirmed(t *testing.T) {
 	assert.True(t, strings.HasPrefix(out, "○ Token saved, but ShellTime hasn't confirmed it yet\n    shelltime doctor\n✓ Daemon running\n"), out)
 	assert.NotContains(t, out, "Signed in")
 	assert.Equal(t, "st_v1_first", it.token(t))
+
+	// An answer that names no account confirms nothing either
+	it.status, it.answer = http.StatusOK, setupAnswer("", "null")
+	out, err = it.run(t, "--token", "st_v1_second")
+	require.NoError(t, err)
+	assert.Contains(t, out, "○ Token saved, but ShellTime hasn't confirmed it yet\n    shelltime doctor\n")
+	assert.NotContains(t, out, "Signed in")
+}
+
+// --verbose adds the steps' details; whether the daemon runs is still said once, by its answer.
+func TestInit_VerboseDaemon(t *testing.T) {
+	it := setupInitTest(t)
+	it.answer = setupAnswer("ada", "null")
+
+	out, err := it.run(t, "--token", "st_v1_first", "--verbose")
+	require.NoError(t, err)
+	assert.Contains(t, out, "Starting hooks installation...")
+	assert.Equal(t, 1, strings.Count(out, "✓ Daemon running"), out)
+
+	it.daemonUp = false
+	out, err = it.run(t, "--verbose")
+	require.NoError(t, err)
+	assert.Contains(t, out, "○ Daemon installed, but it isn't answering yet\n    shelltime doctor --fix\n")
+	assert.NotContains(t, out, "Daemon installed and started")
+	assert.NotContains(t, out, "✓ Daemon running")
 }
 
 // The hooks of the repository init runs in record that one alone: said so, with what connects the rest.

@@ -22,8 +22,9 @@ var errTokenRejected = errors.New("ShellTime doesn't accept this token. Copy a n
 
 // Replaced in tests.
 var (
-	fetchInitSetup    = model.FetchSetupStatus
-	initInstallDaemon = commandDaemonInstall
+	fetchInitSetup = model.FetchSetupStatus
+	// Not commandDaemonInstall, which says the daemon started: init says it once it answers
+	initInstallDaemon = daemonInstall
 	// initDaemonWait bounds how long init waits for the daemon it started to answer.
 	initDaemonWait = 3 * time.Second
 )
@@ -36,7 +37,7 @@ type initAccount struct {
 	config model.ShellTimeConfig
 	login  string // "" when the server couldn't be asked
 	kept   bool   // the saved sign-in still works, so init didn't sign in again
-	// unconfirmed is true for a --token that is saved without an answer from the server; a
+	// unconfirmed is true for a --token that is saved without the server saying whose it is; a
 	// sign-in with the browser or a code got its token from it
 	unconfirmed bool
 	// asked is true when the server said whether it has a command from the account
@@ -64,14 +65,13 @@ func initSignIn(ctx context.Context, c *cli.Command, verbose bool) (initAccount,
 	}
 
 	account, asked := initAccount{}, false
-	var askErr error
 	saved, err := configService.ReadConfigFile(ctx, model.WithSkipCache())
 	firstConfig := errors.Is(err, model.ErrConfigNotFound)
 	if err == nil && token != "" && email == "" {
 		// Asked before it is saved, so a wrong token never replaces a sign-in that works
 		account.config, asked = saved, true
 		account.config.Token = token
-		if askErr = account.ask(ctx); isTokenRejected(token, askErr) {
+		if err := account.ask(ctx); isTokenRejected(token, err) {
 			return initAccount{}, errTokenRejected
 		}
 	}
@@ -86,7 +86,7 @@ func initSignIn(ctx context.Context, c *cli.Command, verbose bool) (initAccount,
 	account.config = config
 	if !asked {
 		// Without an answer init only doesn't say whose account it is
-		if askErr = account.ask(ctx); isTokenRejected(token, askErr) {
+		if err := account.ask(ctx); isTokenRejected(token, err) {
 			if firstConfig {
 				// signIn has just made it, to know which server to ask: nothing but the token is in it
 				_ = os.Remove(filepath.Join(configDir, "config.yaml"))
@@ -94,7 +94,7 @@ func initSignIn(ctx context.Context, c *cli.Command, verbose bool) (initAccount,
 			return initAccount{}, errTokenRejected
 		}
 	}
-	account.unconfirmed = token != "" && askErr != nil
+	account.unconfirmed = token != "" && account.login == ""
 	return account, nil
 }
 

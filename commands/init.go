@@ -53,6 +53,7 @@ func commandInit(ctx context.Context, c *cli.Command) error {
 	if shellHooksInstallable(ctx) {
 		hooks = installShellHooks()
 		if verbose {
+			printHooksHeader()
 			printHookResults(hooks)
 		} else {
 			printHookProblems(hooks)
@@ -63,7 +64,7 @@ func commandInit(ctx context.Context, c *cli.Command) error {
 	// still gets the agents' configs, so `shelltime daemon install` is all that's left once
 	// the problem is fixed.
 	daemonErr := runInitStep(verbose, func() error { return initInstallDaemon(ctx, c) })
-	printDaemonStep(verbose, daemonErr, daemonErr == nil && waitForInitDaemon(account.config.SocketPath))
+	printDaemonStep(daemonErr, daemonErr == nil && waitForInitDaemon(account.config.SocketPath))
 
 	// Steps 4 and 5: Claude Code, Codex, and (when detected) Grok Build OTEL configuration.
 	// Claude Code and Codex get theirs also when they aren't here yet, for the day they are;
@@ -105,9 +106,9 @@ func commandInit(ctx context.Context, c *cli.Command) error {
 }
 
 // printDaemonStep reports the daemon step: its failure, unless the step printed it in
-// its own words (reported); that the daemon runs, quiet, once it answers; or that it was
-// installed and doesn't answer.
-func printDaemonStep(verbose bool, err error, answers bool) {
+// its own words (reported); that the daemon runs, once it answers; or that it was installed
+// and doesn't answer.
+func printDaemonStep(err error, answers bool) {
 	if _, ok := errors.AsType[reportedError](err); ok {
 		return
 	}
@@ -116,7 +117,7 @@ func printDaemonStep(verbose bool, err error, answers bool) {
 		color.Red.Printf("✗ Failed to install the daemon: %v\n", err)
 	case !answers:
 		printNotDone("Daemon installed, but it isn't answering yet", "shelltime doctor --fix")
-	case !verbose:
+	default:
 		color.Green.Println("✓ Daemon running")
 	}
 }

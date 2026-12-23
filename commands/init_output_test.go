@@ -208,27 +208,21 @@ func TestPrintInitWithoutDaemon(t *testing.T) {
 
 func TestPrintDaemonStep(t *testing.T) {
 	out := captureColor(t)
-	printDaemonStep(false, nil, true)
+	printDaemonStep(nil, true)
 	assert.Equal(t, "✓ Daemon running", stripANSI(out.String()))
 
-	out = captureColor(t)
-	printDaemonStep(true, nil, true)
-	assert.Empty(t, out.String())
-
 	// Installed is not running: that is said only once it answers
-	for _, verbose := range []bool{false, true} {
-		out = captureColor(t)
-		printDaemonStep(verbose, nil, false)
-		assert.Equal(t, "○ Daemon installed, but it isn't answering yet\n    shelltime doctor --fix", stripANSI(out.String()))
-	}
+	out = captureColor(t)
+	printDaemonStep(nil, false)
+	assert.Equal(t, "○ Daemon installed, but it isn't answering yet\n    shelltime doctor --fix", stripANSI(out.String()))
 
 	out = captureColor(t)
-	printDaemonStep(false, errors.New("no systemd"), false)
+	printDaemonStep(errors.New("no systemd"), false)
 	assert.Equal(t, "✗ Failed to install the daemon: no systemd", stripANSI(out.String()))
 
 	// A failure the daemon step printed in its own words isn't repeated
 	out = captureColor(t)
-	printDaemonStep(false, reported(errors.New("shelltime-daemon binary not found")), false)
+	printDaemonStep(reported(errors.New("shelltime-daemon binary not found")), false)
 	assert.Empty(t, out.String())
 }
 
