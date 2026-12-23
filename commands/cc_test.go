@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/gookit/color"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/urfave/cli/v3"
@@ -119,6 +120,26 @@ func TestCCUninstall_NoConfigsSucceeds(t *testing.T) {
 	setupCCTest(t)
 	// Nothing exists; every Uninstall() returns nil for missing files.
 	runCC(t, "uninstall")
+}
+
+// What was removed is said even when an older shell rc block couldn't be cleaned up.
+func TestCCUninstall_ReportsBothTheRemovalAndAFailedCleanup(t *testing.T) {
+	home := setupCCTest(t)
+	runCC(t, "install")
+	// A directory can't be rewritten as an rc file, whoever runs the test
+	require.NoError(t, os.Mkdir(filepath.Join(home, ".zshrc"), 0755))
+
+	var err error
+	out := stripANSI(captureStdout(t, func() {
+		color.SetOutput(os.Stdout)
+		defer color.ResetOutput()
+		err = commandCCUninstall(context.Background(), nil)
+	}))
+
+	require.Error(t, err)
+	assert.Empty(t, ccSettingsEnv(t, home))
+	assert.Contains(t, out, "✅ Claude Code telemetry removed from ~/.claude/settings.json")
+	assert.Contains(t, out, "❌ Failed to remove the older setup from your zsh config")
 }
 
 func TestCCInstall_IdempotentNoDuplicateKeys(t *testing.T) {

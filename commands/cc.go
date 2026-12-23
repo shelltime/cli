@@ -86,6 +86,8 @@ func commandCCUninstall(ctx context.Context, c *cli.Command) error {
 	err := settingsService.Uninstall()
 	if err != nil {
 		color.Red.Printf("❌ Claude Code telemetry not removed: %v\n", err)
+	} else {
+		color.Green.Printf("✅ Claude Code telemetry removed from %s\n", tildePath(settingsService.SettingsPath()))
 	}
 
 	// Also clean up shell rc blocks written by older versions
@@ -98,7 +100,5 @@ func commandCCUninstall(ctx context.Context, c *cli.Command) error {
 	if err != nil {
 		return reported(err)
 	}
-
-	color.Green.Printf("✅ Claude Code telemetry removed from %s\n", tildePath(settingsService.SettingsPath()))
 	return nil
 }

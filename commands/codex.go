@@ -53,7 +53,7 @@ func installCodexOtelConfig() error {
 		return reported(err)
 	}
 
-	color.Green.Println("✅ Codex telemetry installed in ~/.codex/config.toml")
+	color.Green.Printf("✅ Codex telemetry installed in %s\n", tildePath(service.ConfigPath()))
 	return nil
 }
 
@@ -65,6 +65,6 @@ func commandCodexUninstall(ctx context.Context, c *cli.Command) error {
 		return reported(err)
 	}
 
-	color.Green.Println("✅ Codex telemetry removed from ~/.codex/config.toml")
+	color.Green.Printf("✅ Codex telemetry removed from %s\n", tildePath(service.ConfigPath()))
 	return nil
 }
