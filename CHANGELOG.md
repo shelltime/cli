@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.1.104](https://github.com/shelltime/cli/compare/v0.1.103...v0.1.104) (2026-12-22)
+
+
+### Features
+
+* **grok:** add Grok Build OTEL/hooks telemetry, usage monitor, and migrate Cursor ([#392](https://github.com/shelltime/cli/issues/392)) ([c791856](https://github.com/shelltime/cli/commit/c79185646f3dbd4c0727de6934ecc41a6c87245d))
+* **model:** mask API keys, passwords and connection strings before upload ([#399](https://github.com/shelltime/cli/issues/399)) ([031e65c](https://github.com/shelltime/cli/commit/031e65c3e491ac2e30afa111b7b7aa1dd14ff67b))
+
+
+### Documentation
+
+* clean and streamline README and CLAUDE.md ([#390](https://github.com/shelltime/cli/issues/390)) ([081c942](https://github.com/shelltime/cli/commit/081c942f8fb77e4e1edd91e75767a558f40ae13c))
+* correct data masking claims and cover Grok Build in CLAUDE.md ([#398](https://github.com/shelltime/cli/issues/398)) ([55ff62c](https://github.com/shelltime/cli/commit/55ff62cf3db25be1fb8faae1ae547972fdf83bd0))
+
 ## [0.1.103](https://github.com/shelltime/cli/compare/v0.1.102...v0.1.103) (2026-12-17)
 
 
