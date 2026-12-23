@@ -67,8 +67,10 @@ func initSignIn(ctx context.Context, c *cli.Command, verbose bool) (initAccount,
 	}
 
 	account, asked := initAccount{}, false
+	configFile := filepath.Join(configDir, "config.yaml")
+	_, statErr := os.Stat(configFile)
+	newConfig := errors.Is(statErr, os.ErrNotExist)
 	saved, err := configService.ReadConfigFile(ctx, model.WithSkipCache())
-	firstConfig := errors.Is(err, model.ErrConfigNotFound)
 	if err == nil && token != "" && email == "" {
 		// Asked before it is saved, so a wrong token never replaces a sign-in that works
 		account.config, asked = saved, true
@@ -92,9 +94,10 @@ func initSignIn(ctx context.Context, c *cli.Command, verbose bool) (initAccount,
 		err := account.ask(ctx)
 		refused = isTokenRejected(config.Token, err)
 		if token != "" && refused {
-			if firstConfig {
-				// signIn has just made it, to know which server to ask: nothing but the token is in it
-				_ = os.Remove(filepath.Join(configDir, "config.yaml"))
+			if newConfig {
+				// signIn has just made it, to know which server to ask: nothing but the token is in
+				// it, and it would hide a config.yml or config.toml that couldn't be read
+				_ = os.Remove(configFile)
 			}
 			return initAccount{}, errTokenRejected
 		}
@@ -145,7 +148,11 @@ func isTokenRejected(token string, err error) bool {
 
 func printSignedIn(account initAccount) {
 	if account.unconfirmed {
-		printNotDone("Token saved, but ShellTime hasn't confirmed it yet", "shelltime doctor")
+		what := "Token saved, but ShellTime hasn't confirmed it yet"
+		if account.kept {
+			what = "Your saved sign-in is kept, but ShellTime hasn't confirmed it yet"
+		}
+		printNotDone(what, "shelltime doctor")
 		return
 	}
 	if account.login == "" && account.kept {
@@ -229,11 +236,13 @@ func projectHooksRecord(a agentHooks) bool {
 type initSetup struct {
 	shells []string // the shells that have the hook
 	// ready is true when this computer was connected before this run: all its shells had the
-	// hook, so terminals that are open may be recorded already. One without any (an AI cloud
-	// environment) goes by its agents, when this run changed none of them
+	// hook, so terminals that are open may be recorded already. One without a shell hook (an AI
+	// cloud environment, or a shell ShellTime has no hook for, which init has said by then) goes
+	// by its agents, when this run changed none of them
 	ready   bool
 	agents  []string    // the agents on this computer that are connected
 	changed []string    // those whose config this run changed: open sessions don't have it yet
+	sends   bool        // this run made an agent, here or not yet, send its content
 	missing []hookAgent // those that don't report from every folder
 }
 
@@ -252,6 +261,7 @@ func newInitSetup(hooks []model.HookInstallResult, agents []agentSetupStep, hook
 	}
 
 	for _, a := range agents {
+		setup.sends = setup.sends || (a.err == nil && a.changed)
 		if a.err == nil && !a.absent {
 			setup.agents = append(setup.agents, a.name)
 			if a.changed {
@@ -273,8 +283,9 @@ func newInitSetup(hooks []model.HookInstallResult, agents []agentSetupStep, hook
 }
 
 // printConnected prints, quiet, one line for the shells and agents that are connected (--verbose
-// has each installer's own lines instead). In any case it names the agents to restart, and has a
-// line and the command for each agent that was found and doesn't report from every folder.
+// has each installer's own lines instead). In any case it names the agents to restart, says what
+// they send once this run made them, and has a line and the command for each agent that was found
+// and doesn't report from every folder.
 func printConnected(verbose bool, setup initSetup) {
 	indent := ""
 	if !verbose {
@@ -289,6 +300,10 @@ func printConnected(verbose bool, setup initSetup) {
 		color.Gray.Printf("%sRestart %s if it's open.\n", indent, setup.changed[0])
 	default:
 		color.Gray.Printf("%sRestart %s if they're open.\n", indent, joinWithAnd(setup.changed))
+	}
+	if setup.sends {
+		color.Gray.Printf("%sCoding agents send prompts, responses and tool details to your account. To send less:\n", indent)
+		color.Gray.Printf("%s%s\n", indent, privacyDocsURL)
 	}
 	for _, a := range setup.missing {
 		what := a.name + " found, not connected"
@@ -306,7 +321,8 @@ func printNotDone(what, command string) {
 }
 
 // printNextStep closes an init that finished: the one step left and the page that shows its
-// result or, once this computer's commands arrive, when the last one did and the dashboard.
+// result or, once this computer's commands arrive, when the last one did and the dashboard. With
+// nothing connected it links to the steps instead.
 func printNextStep(account initAccount, setup initSetup, now time.Time) {
 	web := strings.TrimRight(account.config.WebEndpoint, "/")
 	setUpBefore := account.kept && setup.ready
@@ -332,16 +348,22 @@ func printNextStep(account initAccount, setup initSetup, now time.Time) {
 		step = "Open a new terminal window and run any command."
 	case len(setup.agents) > 0:
 		step = fmt.Sprintf("Send a prompt to %s.", joinWithOr(setup.agents))
+	default:
+		// Nothing here reports yet, so nothing will arrive. The lines above say what is missing
+		color.Normal.Printf("How to connect this computer: %s\n", initLink.Sprint(web+"/start"))
+		return
 	}
-	// The start page follows an account's first computer; the commands page shows the next one's
+	// The start page follows an account's first computer; the page of what the step sends shows the
+	// next one's
 	page := web + "/start"
 	if account.lastCommandAt != nil && account.login != "" {
 		page = web + "/users/" + url.PathEscape(account.login) + "/commands"
+		if len(setup.shells) == 0 {
+			page = web + "/users/" + url.PathEscape(account.login) + "/coding-agent"
+		}
 	}
-	if step != "" {
-		color.Bold.Println("One step left:")
-		color.Normal.Printf("  %s\n\n", step)
-	}
+	color.Bold.Println("One step left:")
+	color.Normal.Printf("  %s\n\n", step)
 	color.Normal.Printf("See it arrive: %s\n", initLink.Sprint(page))
 	if setUpBefore && account.asked {
 		printDoctorHint("Still nothing there?")

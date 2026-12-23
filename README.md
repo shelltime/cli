@@ -46,6 +46,8 @@ shelltime init
 ✓ Daemon running
 ✓ zsh, Claude Code and Codex connected
     Restart Claude Code and Codex if they're open.
+    Coding agents send prompts, responses and tool details to your account. To send less:
+    https://github.com/shelltime/cli/blob/main/docs/AI_AGENTS.md#privacy
 
 One step left:
   Open a new terminal window and run any command.

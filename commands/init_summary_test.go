@@ -146,6 +146,8 @@ func TestInit_FirstRunThenAgain(t *testing.T) {
 ✓ Daemon running
 ✓ zsh and Claude Code connected
     Restart Claude Code if it's open.
+    Coding agents send prompts, responses and tool details to your account. To send less:
+    https://github.com/shelltime/cli/blob/main/docs/AI_AGENTS.md#privacy
 
 One step left:
   Open a new terminal window and run any command.
@@ -158,6 +160,7 @@ See it arrive: https://shelltime.xyz/start`, out)
 	require.NoError(t, err)
 	assert.Contains(t, out, "✓ Signed in as ada\n✓ Daemon running\n✓ zsh and Claude Code connected\n")
 	assert.NotContains(t, out, "to continue", "the saved sign-in works")
+	assert.NotContains(t, out, privacyDocsURL, "said by the run that connected them")
 	assert.True(t, strings.HasSuffix(out, "See it arrive: https://shelltime.xyz/start\nStill nothing there? Run `shelltime doctor --fix`."), out)
 	assert.Equal(t, "st_v1_first", it.token(t))
 
@@ -247,7 +250,7 @@ func TestInit_TokenUnconfirmed(t *testing.T) {
 	// Nor does it refuse the saved one, so running init again keeps it and asks for no new sign-in
 	out, err = it.run(t)
 	require.NoError(t, err)
-	assert.True(t, strings.HasPrefix(out, "○ Token saved, but ShellTime hasn't confirmed it yet\n    shelltime doctor\n✓ Daemon running\n"), out)
+	assert.True(t, strings.HasPrefix(out, "○ Your saved sign-in is kept, but ShellTime hasn't confirmed it yet\n    shelltime doctor\n✓ Daemon running\n"), out)
 	assert.Equal(t, "st_v1_second", it.token(t))
 }
 
@@ -337,6 +340,31 @@ func TestInit_FirstRunWithLocalConfig(t *testing.T) {
 	assert.FileExists(t, filepath.Join(base, "config.local.yaml"))
 }
 
+// A config that can't be read stays as it is, whatever the server says about the token.
+func TestInit_TokenRejectedUnreadableConfig(t *testing.T) {
+	// Not the test's server: init reads its address from the config
+	fetchInitSetup = func(context.Context, model.ShellTimeConfig) (model.SetupStatus, error) {
+		return model.SetupStatus{}, &model.HTTPStatusError{StatusCode: http.StatusUnauthorized}
+	}
+	t.Cleanup(func() { fetchInitSetup = model.FetchSetupStatus })
+	for _, name := range []string{"config.yaml", "config.toml"} {
+		it := setupInitTest(t)
+		base := filepath.Join(it.home, model.COMMAND_BASE_STORAGE_FOLDER)
+		require.NoError(t, os.Remove(filepath.Join(base, "config.yaml")))
+		broken := []byte("token: [st_v1_first")
+		require.NoError(t, os.WriteFile(filepath.Join(base, name), broken, 0o600))
+
+		_, err := it.run(t, "--token", "st_v1_revoked")
+		require.Error(t, err)
+		kept, readErr := os.ReadFile(filepath.Join(base, name))
+		require.NoError(t, readErr)
+		assert.Equal(t, broken, kept)
+		if name != "config.yaml" {
+			assert.NoFileExists(t, filepath.Join(base, "config.yaml"), "it would hide "+name)
+		}
+	}
+}
+
 // An AI cloud environment has no shell hook: running init again still knows it was set up.
 func TestInit_CloudOnlyAgain(t *testing.T) {
 	it := setupInitTest(t)
@@ -346,7 +374,7 @@ func TestInit_CloudOnlyAgain(t *testing.T) {
 	out, err := it.run(t, "--token", "st_v1_first")
 	require.NoError(t, err)
 	assert.Contains(t, out, "✓ Claude Code connected\n    Restart Claude Code if it's open.\n")
-	assert.Contains(t, out, "One step left:\n  Send a prompt to Claude Code.\n")
+	assert.True(t, strings.HasSuffix(out, "One step left:\n  Send a prompt to Claude Code.\n\nSee it arrive: https://shelltime.xyz/users/ada/coding-agent"), out)
 
 	out, err = it.run(t)
 	require.NoError(t, err)
@@ -438,7 +466,8 @@ func TestPrintNextStep(t *testing.T) {
 		print(account, initSetup{agents: []string{"Claude Code", "Codex"}}))
 	assert.Equal(t, "One step left:\n  Send a prompt to Codex.\n\nSee it arrive: https://shelltime.xyz/start\nStill nothing there? Run `shelltime doctor --fix`.",
 		print(account, initSetup{agents: []string{"Codex"}, ready: true}))
-	assert.Equal(t, "See it arrive: https://shelltime.xyz/start", print(account, initSetup{}))
+	// Nothing is connected, so nothing will arrive
+	assert.Equal(t, "How to connect this computer: https://shelltime.xyz/start", print(account, initSetup{}))
 
 	last := now.Add(-3 * 24 * time.Hour)
 	account.lastCommandAt = &last
@@ -476,10 +505,13 @@ func TestPrintConnected_Restart(t *testing.T) {
 		printConnected(verbose, newInitSetup(nil, agents, nil))
 		return stripANSI(out.String())
 	}
-	assert.Equal(t, "✓ Claude Code and Codex connected\n    Restart Claude Code and Codex if they're open.",
+	sent := "Coding agents send prompts, responses and tool details to your account. To send less:"
+	assert.Equal(t, "✓ Claude Code and Codex connected\n    Restart Claude Code and Codex if they're open.\n    "+sent+"\n    "+privacyDocsURL,
 		printed(false, step("Claude Code", true, false), step("Codex", true, false)))
-	assert.Equal(t, "✓ Claude Code connected", printed(false, step("Claude Code", false, false), step("Codex", true, true)))
-	assert.Equal(t, "Restart Codex if it's open.", printed(true, step("Codex", true, false)), "its installer has printed the rest")
+	assert.Equal(t, "✓ Claude Code connected\n    "+sent+"\n    "+privacyDocsURL,
+		printed(false, step("Claude Code", false, false), step("Codex", true, true)), "Codex will, once it is here")
+	assert.Equal(t, "✓ Claude Code connected", printed(false, step("Claude Code", false, false)))
+	assert.Equal(t, "Restart Codex if it's open.\n"+sent+"\n"+privacyDocsURL, printed(true, step("Codex", true, false)), "its installer has printed the rest")
 }
 
 func TestAgoText(t *testing.T) {
