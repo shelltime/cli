@@ -30,14 +30,15 @@ import (
 	"go.opentelemetry.io/otel/trace/noop"
 )
 
-// setupDoctorTest isolates HOME, installs a mock ConfigService and stubs every doctor seam that
-// would touch the network, the service manager or the real daemon.
+// setupDoctorTest isolates HOME and GROK_HOME, installs a mock ConfigService and stubs every
+// doctor seam that would touch the network, the service manager or the real daemon.
 func setupDoctorTest(t *testing.T) (string, *model.MockConfigService) {
 	t.Helper()
 	otel.SetTracerProvider(noop.NewTracerProvider())
 	SKIP_LOGGER_SETTINGS = true
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("GROK_HOME", filepath.Join(home, ".grok"))
 	t.Setenv("SHELL", "/bin/zsh")
 	for _, key := range []string{"HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"} {
 		t.Setenv(key, "")

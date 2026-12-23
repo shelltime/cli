@@ -15,11 +15,13 @@ import (
 )
 
 // setupAgentHooksCommand gives the test a temp HOME and runs it in a new repository, whose root
-// it returns with the HOME.
+// it returns with the HOME. GROK_HOME follows that HOME so `grok install` writes OTEL config
+// there instead of the suite folder TestMain uses to hide the developer's login.
 func setupAgentHooksCommand(t *testing.T) (home, repo string) {
 	t.Helper()
 	home = t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("GROK_HOME", filepath.Join(home, ".grok"))
 	repo = t.TempDir()
 	require.NoError(t, os.Mkdir(filepath.Join(repo, ".git"), 0755))
 	t.Chdir(repo)
