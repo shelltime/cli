@@ -1,0 +1,301 @@
+package commands
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/gookit/color"
+	"github.com/malamtime/cli/model"
+	"github.com/urfave/cli/v3"
+)
+
+// errTokenRejected is init's error for a --token the server doesn't know: nothing would ever
+// be uploaded with it.
+var errTokenRejected = errors.New("ShellTime doesn't accept this token. Copy a new one from your settings, or run `shelltime init` without --token to sign in with your browser")
+
+// Replaced in tests.
+var (
+	fetchInitSetup    = model.FetchSetupStatus
+	initInstallDaemon = commandDaemonInstall
+	// initDaemonWait bounds how long init waits for the daemon it started to answer.
+	initDaemonWait = 3 * time.Second
+)
+
+// initLink prints an address the user can open.
+var initLink = color.New(color.FgLightBlue, color.OpUnderscore)
+
+// initAccount is the account this computer is signed in to, as far as the server could be asked.
+type initAccount struct {
+	config model.ShellTimeConfig
+	login  string // "" when the server couldn't be asked
+	kept   bool   // the saved sign-in still works, so init didn't sign in again
+	// asked is true when the server said whether it has a command, lastCommandAt which
+	asked         bool
+	lastCommandAt *time.Time
+}
+
+// initSignIn signs in, or keeps the saved sign-in when the server still accepts it and no other
+// was asked for (--token, --email): running init again says what works instead of starting over.
+// `shelltime auth` signs in to another account.
+func initSignIn(ctx context.Context, c *cli.Command, verbose bool) (initAccount, error) {
+	token, email := c.String("token"), c.String("email")
+	if token == "" && email == "" {
+		if account, ok := savedSignIn(ctx); ok {
+			return account, nil
+		}
+	}
+
+	account, asked := initAccount{}, false
+	if saved, err := configService.ReadConfigFile(ctx, model.WithSkipCache()); err == nil && token != "" && email == "" {
+		// Asked before it is saved, so a wrong token never replaces a sign-in that works
+		if _, err := prepareConfigDir(); err != nil {
+			return initAccount{}, err
+		}
+		account.config, asked = saved, true
+		account.config.Token = token
+		if err := account.ask(ctx); isTokenRejected(token, err) {
+			return initAccount{}, errTokenRejected
+		}
+	}
+
+	if err := authenticate(ctx, c, verbose); err != nil {
+		return initAccount{}, err
+	}
+	config, err := configService.ReadConfigFile(ctx, model.WithSkipCache())
+	if err != nil {
+		return initAccount{}, err
+	}
+	account.config = config
+	if !asked {
+		// Without an answer init only doesn't say whose account it is
+		if err := account.ask(ctx); isTokenRejected(token, err) {
+			return initAccount{}, errTokenRejected
+		}
+	}
+	return account, nil
+}
+
+// savedSignIn is the account of the saved token, when the server accepts it.
+func savedSignIn(ctx context.Context) (initAccount, bool) {
+	config, err := configService.ReadConfigFile(ctx, model.WithSkipCache())
+	if err != nil || strings.TrimSpace(config.Token) == "" {
+		return initAccount{}, false
+	}
+	// Also what signing in again would do for the folder
+	if _, err := prepareConfigDir(); err != nil {
+		return initAccount{}, false
+	}
+	account := initAccount{config: config, kept: true}
+	if err := account.ask(ctx); err != nil || account.login == "" {
+		return initAccount{}, false
+	}
+	return account, true
+}
+
+// ask fills in what the server knows about the account.
+func (a *initAccount) ask(ctx context.Context) error {
+	status, err := fetchInitSetup(ctx, a.config)
+	if err != nil {
+		return err
+	}
+	a.login = status.Login
+	a.asked = status.Known
+	a.lastCommandAt = status.LastCommandAt
+	return nil
+}
+
+// isTokenRejected reports whether err is the server refusing the --token init was given. A cloud
+// environment adds its token to requests on their way out, which may not have started yet when
+// its setup script runs init, so that one is never refused.
+func isTokenRejected(token string, err error) bool {
+	if token == "" || token == model.ProxyInjectedToken {
+		return false
+	}
+	status, ok := errors.AsType[*model.HTTPStatusError](err)
+	return ok && (status.StatusCode == http.StatusUnauthorized || status.StatusCode == http.StatusForbidden)
+}
+
+func printSignedIn(account initAccount) {
+	if account.login == "" {
+		color.Green.Println("✓ Signed in")
+		return
+	}
+	color.Green.Printf("✓ Signed in as %s\n", account.login)
+}
+
+// waitForInitDaemon reports whether the daemon answers on its socket, giving one that was just
+// started a moment to open it.
+func waitForInitDaemon(socketPath string) bool {
+	if socketPath == "" {
+		socketPath = model.DefaultSocketPath
+	}
+	for deadline := time.Now().Add(initDaemonWait); ; time.Sleep(100 * time.Millisecond) {
+		if _, _, err := requestDaemonStatus(socketPath, 500*time.Millisecond); err == nil {
+			return true
+		}
+		if !time.Now().Before(deadline) {
+			return false
+		}
+	}
+}
+
+// hookAgent is an agent found on this computer that reports through hooks.
+type hookAgent struct {
+	name      string // as init names it, e.g. Antigravity
+	command   string // what connects it in every folder
+	connected bool   // its user-level hooks record every folder already
+}
+
+// hookAgentsFound are the agents on this computer that report through hooks: Antigravity, and
+// Grok Build's Agents Window. None on Windows, where their install refuses.
+func hookAgentsFound(lookPath func(string) (string, error)) []hookAgent {
+	if agentHooksGOOS == "windows" {
+		return nil
+	}
+	var found []hookAgent
+	add := func(name string, a agentHooks) {
+		status, err := a.global().Status()
+		found = append(found, hookAgent{
+			name:      name,
+			command:   a.command + " --global",
+			connected: err == nil && globalHooksRecord(status),
+		})
+	}
+	if cursorHooksDetected(lookPath) {
+		name := cursorHooks.name
+		// The terminal UI reports on its own, and init has just connected it under that name
+		if grokTUIDetected(lookPath) {
+			name = "Grok Build's Agents Window"
+		}
+		add(name, cursorHooks)
+	}
+	if antigravityDetected(lookPath) {
+		add(antigravityHooks.name, antigravityHooks)
+	}
+	return found
+}
+
+// initSetup is what init found and connected on this computer.
+type initSetup struct {
+	shells []string // the shells that have the hook
+	// shellsReady is true when all of them had it before this run, so terminals that are open
+	// may be recorded already
+	shellsReady bool
+	agents      []string // the agents on this computer that are connected
+	missing     []hookAgent
+}
+
+func newInitSetup(hooks []model.HookInstallResult, agents []agentSetupStep, hookAgents []hookAgent) initSetup {
+	setup := initSetup{shellsReady: true}
+	for _, r := range hooks {
+		switch r.Status {
+		case model.HookInstalled:
+			setup.shells = append(setup.shells, r.Shell)
+			setup.shellsReady = false
+		case model.HookAlreadyInstalled:
+			setup.shells = append(setup.shells, r.Shell)
+		case model.HookFailed:
+			setup.shellsReady = false
+		}
+	}
+	setup.shellsReady = setup.shellsReady && len(setup.shells) > 0
+
+	for _, a := range agents {
+		if a.err == nil && !a.absent {
+			setup.agents = append(setup.agents, a.name)
+		}
+	}
+	for _, a := range hookAgents {
+		if a.connected {
+			setup.agents = append(setup.agents, a.name)
+		} else {
+			setup.missing = append(setup.missing, a)
+		}
+	}
+	return setup
+}
+
+// printConnected prints, quiet, one line for the shells and agents that are connected, and in
+// any case a line and the command for each agent that was found and isn't.
+func printConnected(verbose bool, setup initSetup) {
+	connected := slices.Concat(setup.shells, setup.agents)
+	if !verbose && len(connected) > 0 {
+		color.Green.Printf("✓ %s connected\n", joinWithAnd(connected))
+	}
+	for _, a := range setup.missing {
+		printNotDone(a.name+" found, not connected", a.command)
+	}
+}
+
+// printNotDone prints what is left to do and, under it, the command that does it.
+func printNotDone(what, command string) {
+	color.Yellow.Printf("○ %s\n", what)
+	color.Gray.Printf("    %s\n", command)
+}
+
+// printNextStep closes an init that finished: the one step left and the page that shows its
+// result or, once this computer's commands arrive, when the last one did and the dashboard.
+func printNextStep(account initAccount, setup initSetup, now time.Time) {
+	web := strings.TrimRight(account.config.WebEndpoint, "/")
+	setUpBefore := account.kept && setup.shellsReady
+
+	if setUpBefore && account.lastCommandAt != nil {
+		ago := now.Sub(*account.lastCommandAt)
+		color.Normal.Printf("Last command received: %s\n", agoText(ago))
+		color.Normal.Printf("Your dashboard: %s\n", initLink.Sprint(web))
+		if ago >= 24*time.Hour {
+			printDoctorHint("Expected newer ones?")
+		}
+		return
+	}
+
+	step := ""
+	switch {
+	case len(setup.shells) > 0:
+		step = "Open a new terminal window and run any command."
+	case len(setup.agents) > 0:
+		step = fmt.Sprintf("Send a prompt to %s.", joinWithOr(setup.agents))
+	}
+	// The start page follows an account's first computer; the commands page shows the next one's
+	page := web + "/start"
+	if account.lastCommandAt != nil && account.login != "" {
+		page = web + "/users/" + account.login + "/commands"
+	}
+	if step != "" {
+		color.Bold.Println("One step left:")
+		color.Normal.Printf("  %s\n\n", step)
+	}
+	color.Normal.Printf("See it arrive: %s\n", initLink.Sprint(page))
+	if setUpBefore && account.asked {
+		printDoctorHint("Still nothing there?")
+	}
+}
+
+func printDoctorHint(question string) {
+	color.Gray.Printf("%s Run `shelltime doctor --fix`.\n", question)
+}
+
+// agoText writes how long ago something was, in its largest unit.
+func agoText(d time.Duration) string {
+	unit := func(n int, name string) string {
+		if n == 1 {
+			return fmt.Sprintf("1 %s ago", name)
+		}
+		return fmt.Sprintf("%d %ss ago", n, name)
+	}
+	switch {
+	case d < time.Minute:
+		return "just now"
+	case d < time.Hour:
+		return unit(int(d/time.Minute), "minute")
+	case d < 24*time.Hour:
+		return unit(int(d/time.Hour), "hour")
+	default:
+		return unit(int(d/(24*time.Hour)), "day")
+	}
+}

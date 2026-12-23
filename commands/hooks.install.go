@@ -79,24 +79,19 @@ func printHookResults(results []model.HookInstallResult) {
 	}
 }
 
-// printHookSummary prints init's line for the shell hooks: the shells that have the hook,
-// and a line per shell that failed. Skipped shells aren't mentioned.
-func printHookSummary(results []model.HookInstallResult) {
-	var hooked []string
-	failed := false
+// printHookProblems prints what init says about the shell hooks before its line of what is
+// connected: the shells whose hook failed, or that no shell has one.
+func printHookProblems(results []model.HookInstallResult) {
+	skipped := 0
 	for _, r := range results {
 		switch r.Status {
-		case model.HookInstalled, model.HookAlreadyInstalled:
-			hooked = append(hooked, r.Shell)
 		case model.HookFailed:
-			failed = true
-			color.Red.Printf("❌ Failed to install the %s hook: %v\n", r.Shell, r.Err)
+			color.Red.Printf("✗ Failed to install the %s hook: %v\n", r.Shell, r.Err)
+		case model.HookSkipped:
+			skipped++
 		}
 	}
-
-	if len(hooked) > 0 {
-		color.Green.Printf("✅ Shell hooks installed for %s\n", joinWithAnd(hooked))
-	} else if !failed {
+	if skipped == len(results) {
 		printNoShellFound(results)
 	}
 }

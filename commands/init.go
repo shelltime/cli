@@ -7,8 +7,10 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"time"
 
 	"github.com/gookit/color"
+	"github.com/malamtime/cli/model"
 	"github.com/urfave/cli/v3"
 )
 
@@ -38,40 +40,43 @@ var InitCommand *cli.Command = &cli.Command{
 
 func commandInit(ctx context.Context, c *cli.Command) error {
 	verbose := c.Bool("verbose")
-	color.Yellow.Println("Initializing ShellTime...")
 
-	// Step 1: Authenticate
-	if err := authenticate(ctx, c, verbose); err != nil {
+	// Step 1: sign in, unless the saved sign-in still works
+	account, err := initSignIn(ctx, c, verbose)
+	if err != nil {
 		return err
 	}
-	if !verbose {
-		color.Green.Println("✅ Signed in")
-	}
+	printSignedIn(account)
 
 	// Step 2: Install shell hooks. A shell that fails doesn't stop the other steps.
-	if verbose {
-		if err := commandHooksInstall(ctx, c); err != nil {
-			return err
+	var hooks []model.HookInstallResult
+	if shellHooksInstallable(ctx) {
+		hooks = installShellHooks()
+		if verbose {
+			printHookResults(hooks)
+		} else {
+			printHookProblems(hooks)
 		}
-	} else if shellHooksInstallable(ctx) {
-		printHookSummary(installShellHooks())
 	}
 
 	// Step 3: Install daemon service. A machine that can't run it (no systemd, a container)
 	// still gets the agents' configs, so `shelltime daemon install` is all that's left once
 	// the problem is fixed.
-	daemonErr := runInitStep(verbose, func() error { return commandDaemonInstall(ctx, c) })
-	printDaemonStep(verbose, daemonErr)
+	daemonErr := runInitStep(verbose, func() error { return initInstallDaemon(ctx, c) })
+	printDaemonStep(verbose, daemonErr, daemonErr == nil && waitForInitDaemon(account.config.SocketPath))
 
-	// Steps 4 and 5: Claude Code, Codex, and (when detected) Grok Build OTEL configuration
+	// Steps 4 and 5: Claude Code, Codex, and (when detected) Grok Build OTEL configuration.
+	// Claude Code and Codex get theirs also when they aren't here yet, for the day they are;
+	// looked for first, since their config creates the folder an install would have
+	claudeFound, codexFound := claudeCodeDetected(initLookPath), codexDetected(initLookPath)
 	ccErr := runInitStep(verbose, func() error {
 		_, err := installCCOtelConfig()
 		return err
 	})
 	codexErr := runInitStep(verbose, installCodexOtelConfig)
 	agents := []agentSetupStep{
-		{name: "Claude Code", config: "Claude Code OTEL config", retry: "shelltime cc install", err: ccErr},
-		{name: "Codex", config: "Codex OTEL config", retry: "shelltime codex install", err: codexErr},
+		{name: "Claude Code", config: "Claude Code OTEL config", retry: "shelltime cc install", absent: !claudeFound, err: ccErr},
+		{name: "Codex", config: "Codex OTEL config", retry: "shelltime codex install", absent: !codexFound, err: codexErr},
 	}
 	if grokTUIDetected(initLookPath) {
 		grokErr := runInitStep(verbose, installGrokOtelConfig)
@@ -82,39 +87,43 @@ func commandInit(ctx context.Context, c *cli.Command) error {
 			err:    grokErr,
 		})
 	}
+	printAgentFailures(agents)
 
-	printAgentTelemetrySummary(verbose, agents)
-	// Step 6: the agents without OTEL take hooks in each project's repository, which init has
-	// none of, so it says how to add them on machines that have the agents
-	printProjectAgentHooksHint(initLookPath)
+	// Step 6: the agents without OTEL take hooks, which init leaves to the user: in every
+	// folder (--global) or in the repositories they choose
+	setup := newInitSetup(hooks, agents, hookAgentsFound(initLookPath))
+	printConnected(verbose, setup)
 
-	return finishInit(daemonErr, agents)
+	return finishInit(account, setup, daemonErr, agents)
 }
 
 // printDaemonStep reports the daemon step: its failure, unless the step printed it in
-// its own words (reported), or, quiet, one line that it worked.
-func printDaemonStep(verbose bool, err error) {
+// its own words (reported); that the daemon runs, quiet, once it answers; or that it was
+// installed and doesn't answer.
+func printDaemonStep(verbose bool, err error, answers bool) {
 	if _, ok := errors.AsType[reportedError](err); ok {
 		return
 	}
-	if err != nil {
-		color.Red.Printf("❌ Failed to install the daemon: %v\n", err)
-	} else if !verbose {
-		color.Green.Println("✅ Daemon installed and running")
+	switch {
+	case err != nil:
+		color.Red.Printf("✗ Failed to install the daemon: %v\n", err)
+	case !answers:
+		printNotDone("Daemon installed, but it isn't answering yet", "shelltime doctor --fix")
+	case !verbose:
+		color.Green.Println("✓ Daemon running")
 	}
 }
 
 // finishInit prints init's closing lines and returns its result: ErrInitIncomplete when
 // the daemon or an agent's telemetry failed to install, after saying how to finish.
-func finishInit(daemonErr error, agents []agentSetupStep) error {
-	names := make([]string, 0, len(agents))
+func finishInit(account initAccount, setup initSetup, daemonErr error, agents []agentSetupStep) error {
 	var configured []string
 	var failed []agentSetupStep
 	for _, a := range agents {
-		names = append(names, a.name)
-		if a.err != nil {
+		switch {
+		case a.err != nil:
 			failed = append(failed, a)
-		} else {
+		case !a.absent:
 			configured = append(configured, a.name)
 		}
 	}
@@ -132,8 +141,7 @@ func finishInit(daemonErr error, agents []agentSetupStep) error {
 		color.Yellow.Printf("ShellTime is set up, except for %s.\n", joinWithAnd(failedNames))
 		color.Normal.Println("Commands are tracked from a new terminal.")
 	default:
-		color.Green.Println("ShellTime is ready.")
-		color.Normal.Printf("Open a new terminal to start tracking commands, and restart any running %s sessions.\n", joinWithOr(names))
+		printNextStep(account, setup, time.Now())
 		return nil
 	}
 	for _, a := range failed {
@@ -162,6 +170,7 @@ type agentSetupStep struct {
 	name   string // the agent, e.g. Claude Code
 	config string // what was installed, e.g. Claude Code OTEL config
 	retry  string // the command that installs it again, e.g. shelltime cc install
+	absent bool   // set up for later: the agent isn't on this computer
 	err    error
 }
 
@@ -190,45 +199,15 @@ func runInitStep(verbose bool, step func() error) error {
 	return err
 }
 
-// printProjectAgentHooksHint says how to track the detected agents whose hooks go into each
-// project's repository, or with --global into every folder: Grok Build and Antigravity. Not on
-// Windows, where their install refuses.
-func printProjectAgentHooksHint(lookPath func(string) (string, error)) {
-	if agentHooksGOOS == "windows" {
-		return
-	}
-	var agents, commands []string
-	if cursorHooksDetected(lookPath) {
-		agents = append(agents, "Grok Build")
-		commands = append(commands, "`shelltime grok install`")
-	}
-	if antigravityDetected(lookPath) {
-		agents = append(agents, "Antigravity")
-		commands = append(commands, "`shelltime agy install`")
-	}
-	if len(agents) == 0 {
-		return
-	}
-	color.Yellow.Printf("To track %s, run %s in each project's repository and commit the hook file,\n", joinWithAnd(agents), joinWithAnd(commands))
-	color.Yellow.Println("or add --global to track every folder on this machine (cloud agents run only a repository's hooks).")
-}
-
-// printAgentTelemetrySummary reports the coding agent steps: a line per failure, and,
-// quiet, one line for the ones that worked.
-func printAgentTelemetrySummary(verbose bool, agents []agentSetupStep) {
-	var configured []string
+// printAgentFailures prints a line per coding agent whose setup failed.
+func printAgentFailures(agents []agentSetupStep) {
 	for _, a := range agents {
-		if a.err != nil {
-			// A step that already printed why it failed (reported) isn't printed again
-			if _, ok := errors.AsType[reportedError](a.err); !ok {
-				color.Red.Printf("❌ Failed to install %s: %v\n", a.config, a.err)
-			}
+		if a.err == nil {
 			continue
 		}
-		configured = append(configured, a.name)
+		// A step that already printed why it failed (reported) isn't printed again
+		if _, ok := errors.AsType[reportedError](a.err); !ok {
+			color.Red.Printf("✗ Failed to install %s: %v\n", a.config, a.err)
+		}
 	}
-	if verbose || len(configured) == 0 {
-		return
-	}
-	color.Green.Printf("✅ %s telemetry configured\n", joinWithAnd(configured))
 }

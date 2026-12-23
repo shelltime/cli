@@ -70,6 +70,11 @@ Keep code within these package boundaries — do not mix CLI wiring, daemon inte
 - **Services** (`model/`): `ConfigService`, `AIService` (SSE streaming via `POST /api/v1/ai/command-suggest`), and `CommandService` (binary lookup with fallback paths for the daemon's limited `PATH`). Injected in `cmd/cli/main.go` via `commands.InjectVar()` and `commands.InjectAIService()`.
 - **Error reporting** (`commands/exit.go`): `main` logs errors where `ShouldLog(err)` is true, prints via `ReportError` unless already `reported(err)`, and exits with `ExitCode(err)` (`VaultRunExitError` forwards the child command's exit code).
 
+### `shelltime init` (`commands/init.go`, `commands/init_summary.go`)
+- It ends on what is true and one next step: `✓` for what the server or the daemon's socket confirmed (the account, the daemon, the shells and agents it connected), `○` with the command under it for what isn't connected or doesn't answer yet, `✗` for what failed. The last line is one link: `/start` until the account's first command, then its commands page or the dashboard. Never print "ready" for something nobody checked.
+- Running it again keeps a saved sign-in the server still accepts (`savedSignIn`); only `--token`, `--email` or a refused token sign in anew. A `--token` the server refuses ends init before it replaces the saved one (`errTokenRejected`), except `model.ProxyInjectedToken`.
+- `model.FetchSetupStatus` reads the login and the last command (GraphQL `User.setup`), and only the login from an older server. Without an answer, init says less; it never fails because of it.
+
 ### Config, Proxy, Auth & Cloud Mode
 - **Config files**: `~/.shelltime/config.yaml` (preferred; `.yml`/`.toml` also supported) merged with `config.local.*`.
 - **Boolean switches**: `shelltime config enable|disable` (`commands/config_set.go`, `model/config_edit.go`) patches only target lines (YAML node positions / TOML `unstable` parser) and verifies the decoded diff before saving.

@@ -72,26 +72,9 @@ func authenticate(ctx context.Context, c *cli.Command, verbose bool) error {
 
 	ctx, span := commandTracer.Start(ctx, "auth")
 	defer span.End()
-	configDir := os.ExpandEnv("$HOME/" + model.COMMAND_BASE_STORAGE_FOLDER)
-	if _, err := os.Stat(configDir); os.IsNotExist(err) {
-		err = os.Mkdir(configDir, 0700)
-		if err != nil {
-			return fmt.Errorf("failed to create config directory: %w", err)
-		}
-	} else if err != nil {
-		return fmt.Errorf("failed to stat config directory: %w", err)
-	}
-	// The directory holds the API token. 0755 lets other users on the machine
-	// traverse it and read a world-readable config.yaml.
-	if err := os.Chmod(configDir, 0700); err != nil {
-		return fmt.Errorf("failed to restrict config directory permissions: %w", err)
-	}
-	SetupLogger(configDir)
-
-	// Generate JSON schema for IDE autocompletion
-	schemaFile := configDir + "/config-schema.json"
-	if err := generateSchemaFile(schemaFile); err != nil {
-		slog.Warn("Failed to generate schema file", slog.Any("err", err))
+	configDir, err := prepareConfigDir()
+	if err != nil {
+		return err
 	}
 
 	var config model.ShellTimeConfig
@@ -151,6 +134,33 @@ func authenticate(ctx context.Context, c *cli.Command, verbose bool) error {
 		color.Green.Println(" ✅ config file created")
 	}
 	return nil
+}
+
+// prepareConfigDir creates ~/.shelltime when it is missing, keeps it private, starts the log
+// file and writes the config's JSON schema. It returns the directory.
+func prepareConfigDir() (string, error) {
+	configDir := os.ExpandEnv("$HOME/" + model.COMMAND_BASE_STORAGE_FOLDER)
+	if _, err := os.Stat(configDir); os.IsNotExist(err) {
+		err = os.Mkdir(configDir, 0700)
+		if err != nil {
+			return "", fmt.Errorf("failed to create config directory: %w", err)
+		}
+	} else if err != nil {
+		return "", fmt.Errorf("failed to stat config directory: %w", err)
+	}
+	// The directory holds the API token. 0755 lets other users on the machine
+	// traverse it and read a world-readable config.yaml.
+	if err := os.Chmod(configDir, 0700); err != nil {
+		return "", fmt.Errorf("failed to restrict config directory permissions: %w", err)
+	}
+	SetupLogger(configDir)
+
+	// Generate JSON schema for IDE autocompletion
+	schemaFile := configDir + "/config-schema.json"
+	if err := generateSchemaFile(schemaFile); err != nil {
+		slog.Warn("Failed to generate schema file", slog.Any("err", err))
+	}
+	return configDir, nil
 }
 
 func ApplyTokenByHandshake(_ctx context.Context, config model.ShellTimeConfig) (string, error) {

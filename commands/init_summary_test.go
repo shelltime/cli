@@ -1,0 +1,340 @@
+package commands
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/gookit/color"
+	"github.com/malamtime/cli/daemon"
+	"github.com/malamtime/cli/model"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"github.com/urfave/cli/v3"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/trace/noop"
+)
+
+// initTest is a computer with zsh and Claude Code, whose daemon answers, and a server.
+type initTest struct {
+	home string
+	// answer is the server's reply to every request, status its code
+	answer   string
+	status   int
+	queries  []string
+	daemonUp bool
+}
+
+func setupInitTest(t *testing.T) *initTest {
+	otel.SetTracerProvider(noop.NewTracerProvider())
+	it := &initTest{home: t.TempDir(), status: http.StatusOK, daemonUp: true}
+	t.Setenv("HOME", it.home)
+	t.Setenv("GROK_HOME", filepath.Join(it.home, ".grok"))
+	t.Setenv("SHELL", "/bin/zsh")
+
+	origSkip := SKIP_LOGGER_SETTINGS
+	SKIP_LOGGER_SETTINGS = true
+	origLook, origInstall, origWait, origConfig := initLookPath, initInstallDaemon, initDaemonWait, configService
+	t.Cleanup(func() {
+		SKIP_LOGGER_SETTINGS = origSkip
+		initLookPath, initInstallDaemon, initDaemonWait, configService = origLook, origInstall, origWait, origConfig
+	})
+	it.install("claude")
+	initDaemonWait = 0
+	initInstallDaemon = func(context.Context, *cli.Command) error { return nil }
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Query string `json:"query"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		it.queries = append(it.queries, body.Query)
+		w.WriteHeader(it.status)
+		_, _ = w.Write([]byte(it.answer))
+	}))
+	t.Cleanup(server.Close)
+
+	// Short, since a socket's path is limited to about 100 bytes
+	dir, err := os.MkdirTemp("", "st-init")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	socket := filepath.Join(dir, "d.sock")
+	listener, err := net.Listen("unix", socket)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = listener.Close() })
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			if it.daemonUp {
+				_ = json.NewEncoder(conn).Encode(daemon.StatusResponse{Version: "v0.1.105"})
+			}
+			_ = conn.Close()
+		}
+	}()
+
+	base := filepath.Join(it.home, model.COMMAND_BASE_STORAGE_FOLDER)
+	require.NoError(t, os.MkdirAll(filepath.Join(base, "bin"), 0755))
+	require.NoError(t, os.WriteFile(filepath.Join(base, "config.yaml"), []byte(
+		"apiEndpoint: "+server.URL+"\nwebEndpoint: https://shelltime.xyz\nsocketPath: "+socket+"\n"), 0600))
+	require.NoError(t, os.WriteFile(filepath.Join(it.home, ".zshrc"), []byte("# mine\n"), 0644))
+	return it
+}
+
+// install puts the agents on PATH, replacing the ones that were.
+func (it *initTest) install(names ...string) {
+	initLookPath = func(name string) (string, error) {
+		if slices.Contains(names, name) {
+			return "/usr/local/bin/" + name, nil
+		}
+		return "", exec.ErrNotFound
+	}
+}
+
+// run runs `shelltime init` as a new process would, and returns what it printed.
+func (it *initTest) run(t *testing.T, args ...string) (string, error) {
+	configService = model.NewConfigService(filepath.Join(it.home, model.COMMAND_BASE_STORAGE_FOLDER))
+	// The real stdout, since a quiet step that ends resets the color package's output to it
+	stdout, err := os.CreateTemp(it.home, "stdout")
+	require.NoError(t, err)
+	defer stdout.Close()
+	orig := os.Stdout
+	os.Stdout = stdout
+	color.ResetOutput()
+	defer func() {
+		os.Stdout = orig
+		color.ResetOutput()
+	}()
+
+	app := &cli.Command{Name: "t", Commands: []*cli.Command{InitCommand}}
+	runErr := app.Run(context.Background(), append([]string{"t", "init"}, args...))
+	printed, err := os.ReadFile(stdout.Name())
+	require.NoError(t, err)
+	return stripANSI(string(printed)), runErr
+}
+
+func (it *initTest) token(t *testing.T) string {
+	cfg, err := model.NewConfigService(filepath.Join(it.home, model.COMMAND_BASE_STORAGE_FOLDER)).ReadConfigFile(context.Background())
+	require.NoError(t, err)
+	return cfg.Token
+}
+
+func setupAnswer(login, lastCommandAt string) string {
+	if lastCommandAt != "null" {
+		lastCommandAt = `"` + lastCommandAt + `"`
+	}
+	return `{"data":{"fetchUser":{"login":"` + login + `","setup":{"lastCommandAt":` + lastCommandAt + `}}}}`
+}
+
+func TestInit_FirstRunThenAgain(t *testing.T) {
+	it := setupInitTest(t)
+	it.answer = setupAnswer("ada", "null")
+
+	out, err := it.run(t, "--token", "st_v1_first")
+	require.NoError(t, err)
+	assert.Equal(t, `✓ Signed in as ada
+✓ Daemon running
+✓ zsh and Claude Code connected
+
+One step left:
+  Open a new terminal window and run any command.
+
+See it arrive: https://shelltime.xyz/start`, out)
+	assert.Equal(t, "st_v1_first", it.token(t))
+
+	// Again while nothing has arrived: no new sign-in, and the way to find out why
+	out, err = it.run(t)
+	require.NoError(t, err)
+	assert.Contains(t, out, "✓ Signed in as ada\n✓ Daemon running\n✓ zsh and Claude Code connected\n")
+	assert.NotContains(t, out, "to continue", "the saved sign-in works")
+	assert.True(t, strings.HasSuffix(out, "See it arrive: https://shelltime.xyz/start\nStill nothing there? Run `shelltime doctor --fix`."), out)
+	assert.Equal(t, "st_v1_first", it.token(t))
+
+	// Once commands arrive: what works, what isn't connected, and the dashboard
+	it.install("claude", "codex", "agy")
+	it.answer = setupAnswer("ada", time.Now().Add(-2*time.Minute-time.Second).UTC().Format(time.RFC3339))
+	out, err = it.run(t)
+	require.NoError(t, err)
+	assert.Equal(t, `✓ Signed in as ada
+✓ Daemon running
+✓ zsh, Claude Code and Codex connected
+○ Antigravity found, not connected
+    shelltime agy install --global
+
+Last command received: 2 minutes ago
+Your dashboard: https://shelltime.xyz`, out)
+}
+
+// The account has commands from another computer: they say nothing about this one.
+func TestInit_AnotherComputer(t *testing.T) {
+	it := setupInitTest(t)
+	it.answer = setupAnswer("ada", time.Now().UTC().Format(time.RFC3339))
+
+	out, err := it.run(t, "--token", "st_v1_second")
+	require.NoError(t, err)
+	assert.Contains(t, out, "One step left:")
+	assert.Contains(t, out, "See it arrive: https://shelltime.xyz/users/ada/commands")
+	assert.NotContains(t, out, "Last command received")
+}
+
+func TestInit_TokenRejected(t *testing.T) {
+	it := setupInitTest(t)
+	it.answer = setupAnswer("ada", "null")
+	_, err := it.run(t, "--token", "st_v1_first")
+	require.NoError(t, err)
+	it.status, it.answer = http.StatusUnauthorized, `{"code":401,"error":"token expired"}`
+
+	out, err := it.run(t, "--token", "st_v1_revoked")
+	assert.ErrorIs(t, err, errTokenRejected)
+	assert.Equal(t, 1, ExitCode(err))
+	assert.Empty(t, out, "main prints the error; nothing was set up")
+	assert.Equal(t, "st_v1_first", it.token(t), "a wrong token never replaces a sign-in")
+
+	// The agent proxy of a cloud environment may not be up yet when init runs
+	out, err = it.run(t, "--token", model.ProxyInjectedToken)
+	require.NoError(t, err)
+	assert.Contains(t, out, "✓ Signed in\n")
+	assert.Equal(t, model.ProxyInjectedToken, it.token(t))
+}
+
+// A computer whose only config is config.local.yaml, which names another server: that one is asked.
+func TestInit_FirstRunWithLocalConfig(t *testing.T) {
+	it := setupInitTest(t)
+	it.answer = setupAnswer("ada", "null")
+	base := filepath.Join(it.home, model.COMMAND_BASE_STORAGE_FOLDER)
+	require.NoError(t, os.Rename(filepath.Join(base, "config.yaml"), filepath.Join(base, "config.local.yaml")))
+
+	out, err := it.run(t, "--token", "st_v1_first")
+	require.NoError(t, err)
+	assert.Contains(t, out, "✓ Signed in as ada\n✓ Daemon running\n")
+	assert.Equal(t, "st_v1_first", it.token(t))
+
+	require.NoError(t, os.Remove(filepath.Join(base, "config.yaml")))
+	it.status = http.StatusUnauthorized
+	_, err = it.run(t, "--token", "st_v1_revoked")
+	assert.ErrorIs(t, err, errTokenRejected)
+}
+
+// A server that can't say more than the login: the ending claims nothing about commands.
+func TestInit_OlderServer(t *testing.T) {
+	it := setupInitTest(t)
+	it.answer = setupAnswer("ada", "null")
+	_, err := it.run(t, "--token", "st_v1_first")
+	require.NoError(t, err)
+
+	fetchInitSetup = func(context.Context, model.ShellTimeConfig) (model.SetupStatus, error) {
+		return model.SetupStatus{Login: "ada"}, nil
+	}
+	t.Cleanup(func() { fetchInitSetup = model.FetchSetupStatus })
+	out, err := it.run(t)
+	require.NoError(t, err)
+	assert.True(t, strings.HasSuffix(out, "See it arrive: https://shelltime.xyz/start"), out)
+}
+
+func TestInit_DaemonSilentOrFailed(t *testing.T) {
+	it := setupInitTest(t)
+	it.answer = setupAnswer("ada", "null")
+	it.daemonUp = false
+
+	out, err := it.run(t, "--token", "st_v1_first")
+	require.NoError(t, err)
+	assert.Contains(t, out, "○ Daemon installed, but it isn't answering yet\n    shelltime doctor --fix\n")
+	assert.NotContains(t, out, "Daemon running")
+
+	initInstallDaemon = func(context.Context, *cli.Command) error { return errors.New("no systemd") }
+	out, err = it.run(t)
+	assert.ErrorIs(t, err, ErrInitIncomplete)
+	assert.Contains(t, out, "✗ Failed to install the daemon: no systemd\n✓ zsh and Claude Code connected\n")
+	assert.Contains(t, out, "ShellTime is set up, except for the daemon.")
+}
+
+func TestHookAgentsFound(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("GROK_HOME", filepath.Join(home, ".grok"))
+	found := func(names ...string) func(string) (string, error) {
+		return func(name string) (string, error) {
+			if slices.Contains(names, name) {
+				return "/usr/local/bin/" + name, nil
+			}
+			return "", exec.ErrNotFound
+		}
+	}
+
+	assert.Empty(t, hookAgentsFound(found()))
+	assert.Equal(t, []hookAgent{
+		{name: "Grok Build", command: "shelltime grok install --global"},
+		{name: "Antigravity", command: "shelltime agy install --global"},
+	}, hookAgentsFound(found("cursor", "agy")))
+	// The terminal UI is connected already, under the agent's name
+	assert.Equal(t, "Grok Build's Agents Window", hookAgentsFound(found("cursor", "grok"))[0].name)
+
+	require.NoError(t, antigravityHooks.global().Install())
+	agents := hookAgentsFound(found("agy"))
+	require.Len(t, agents, 1)
+	assert.True(t, agents[0].connected)
+	setup := newInitSetup(nil, nil, agents)
+	assert.Equal(t, []string{"Antigravity"}, setup.agents)
+	assert.Empty(t, setup.missing)
+
+	orig := agentHooksGOOS
+	agentHooksGOOS = "windows"
+	t.Cleanup(func() { agentHooksGOOS = orig })
+	assert.Empty(t, hookAgentsFound(found("cursor", "agy")), "Windows can't install them")
+}
+
+func TestPrintNextStep(t *testing.T) {
+	now := time.Now()
+	account := initAccount{config: model.ShellTimeConfig{WebEndpoint: "https://shelltime.xyz/"}, login: "ada", kept: true, asked: true}
+	print := func(account initAccount, setup initSetup) string {
+		out := captureColor(t)
+		printNextStep(account, setup, now)
+		return stripANSI(out.String())
+	}
+
+	// Without a shell hook (an AI cloud environment) the first thing to arrive is a prompt
+	assert.Equal(t, "One step left:\n  Send a prompt to Claude Code or Codex.\n\nSee it arrive: https://shelltime.xyz/start",
+		print(account, initSetup{agents: []string{"Claude Code", "Codex"}}))
+	assert.Equal(t, "See it arrive: https://shelltime.xyz/start", print(account, initSetup{}))
+
+	last := now.Add(-3 * 24 * time.Hour)
+	account.lastCommandAt = &last
+	assert.Equal(t, "Last command received: 3 days ago\nYour dashboard: https://shelltime.xyz\nExpected newer ones? Run `shelltime doctor --fix`.",
+		print(account, initSetup{shells: []string{"zsh"}, shellsReady: true}))
+}
+
+func TestNewInitSetup_ShellsReady(t *testing.T) {
+	hook := func(shell string, status model.HookInstallStatus) model.HookInstallResult {
+		return model.HookInstallResult{Shell: shell, Status: status}
+	}
+	assert.True(t, newInitSetup([]model.HookInstallResult{hook("zsh", model.HookAlreadyInstalled), hook("fish", model.HookSkipped)}, nil, nil).shellsReady)
+	assert.False(t, newInitSetup([]model.HookInstallResult{hook("zsh", model.HookAlreadyInstalled), hook("bash", model.HookInstalled)}, nil, nil).shellsReady)
+	assert.False(t, newInitSetup([]model.HookInstallResult{hook("zsh", model.HookSkipped)}, nil, nil).shellsReady)
+	assert.False(t, newInitSetup(nil, nil, nil).shellsReady)
+}
+
+func TestAgoText(t *testing.T) {
+	for d, want := range map[time.Duration]string{
+		-time.Second:     "just now",
+		30 * time.Second: "just now",
+		time.Minute:      "1 minute ago",
+		59 * time.Minute: "59 minutes ago",
+		time.Hour:        "1 hour ago",
+		23 * time.Hour:   "23 hours ago",
+		49 * time.Hour:   "2 days ago",
+	} {
+		assert.Equal(t, want, agoText(d))
+	}
+}
