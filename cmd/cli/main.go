@@ -135,7 +135,7 @@ func run() int {
 	// How a command ended (the exit of the command `vault run` ran, doctor's problems)
 	// is not a failure of ours to log
 	if commands.ShouldLog(err) {
-		slog.Error("CLI error", slog.Any("err", err))
+		commands.LogFailure(configDir, err)
 	}
 	commands.CloseLogger()
 	// The log file is not where anyone looks: say in the terminal why it failed, unless

@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gookit/color"
 	"github.com/malamtime/cli/agenthook"
 	"github.com/malamtime/cli/daemon"
 	"github.com/malamtime/cli/model"
@@ -1147,10 +1148,45 @@ func TestGroupDoctorActionsAndFixes(t *testing.T) {
 	assert.Same(t, hookFix, fixes[0])
 	assert.Same(t, daemonFix, fixes[1])
 
-	assert.NotPanics(t, func() {
-		printDoctorReport(results)
-		printDoctorSummary(nil, false)
-	})
+}
+
+func TestPrintDoctorReport(t *testing.T) {
+	results := []doctorResult{
+		{Section: "System", Status: doctorOK, Message: "On your PATH."},
+		{Section: "System", Status: doctorSkip, Message: "Skipped the update check."},
+		{Section: "Codex", Status: doctorSkip, Message: "Codex wasn't found."},
+		{Section: "Daemon", Status: doctorInfo, Message: "Encryption is off.", Fix: "Turn it on."},
+		{Section: "Daemon", Status: doctorWarn, Message: "The daemon isn't running.", Fix: "Run it.", AutoFix: &doctorFix{Key: "daemon"}},
+	}
+	print := func(fn func()) string {
+		return stripANSI(captureStdout(t, func() {
+			color.SetOutput(os.Stdout)
+			defer color.ResetOutput()
+			fn()
+		}))
+	}
+
+	assert.Equal(t, `System
+  ✓ On your PATH.
+  - Skipped the update check.
+
+Daemon
+  ℹ️ Encryption is off.
+    → Turn it on.
+  ⚠️ The daemon isn't running.
+
+Not checked
+  - Codex wasn't found.
+
+1 passed · 1 warning · 0 failed · 2 skipped
+
+How to fix
+  1. Run it. (auto-fixable)`, print(func() { printDoctorReport(results) }))
+
+	// After --fix ran, nothing above says what is still wrong
+	assert.Contains(t, print(func() { printDoctorSummary(results, false) }), "  1. Run it.\n     ⚠️ [Daemon] The daemon isn't running.")
+	assert.Equal(t, "✓ Everything looks good: 1 passed · 0 warnings · 0 failed · 0 skipped",
+		print(func() { printDoctorSummary(results[:1], true) }))
 }
 
 func doctorActionIDs(action *doctorAction) []string {

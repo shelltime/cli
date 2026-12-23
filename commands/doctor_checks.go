@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gookit/color"
 	"github.com/malamtime/cli/agenthook"
 	"github.com/malamtime/cli/daemon"
 	"github.com/malamtime/cli/model"
@@ -1283,7 +1284,13 @@ func doctorCheckGlobalHooks(a doctorAgentHooks, file agentHooksFile, status mode
 	rewrite := &doctorFix{
 		Key:   id,
 		Label: fmt.Sprintf("Rewrite the ShellTime hooks in %s (%s --global)", file.Path(), a.command),
-		Run:   func(context.Context, *cli.Command) error { return installAgentHooks(a.hooks, true) },
+		Run: func(context.Context, *cli.Command) error {
+			if err := installAgentHooks(a.hooks, true); err != nil {
+				return err
+			}
+			color.Normal.Printf("Restart %s if it's open.\n", a.hooks.name)
+			return nil
+		},
 	}
 	rewriteHint := fmt.Sprintf("Run `%s --global` to rewrite them, or `%s --global` to remove them.", a.command, uninstallCommand(a.hooks))
 

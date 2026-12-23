@@ -137,5 +137,6 @@ Keep code within these package boundaries — do not mix CLI wiring, daemon inte
 ## Conventions
 
 - **Commits**: Conventional Commits with scope (`fix(daemon): ...`, `feat(commands): ...`, `refactor(model): ...`, `docs(readme): ...`).
+- **Command output**: Short. One line per result with its path (`tildePath`), then the next step; no "Starting..." lines before quick work, and no explanations that belong in `docs/`. A command that starts sending content says so in one line with a link (`printInstallEnding`).
 - **Docs**: Update `README.md` and `docs/` in the same commit when commands, config, or integrations change.
 - **Encryption**: Requires daemon mode and a token with encryption capability; fails closed on key/crypto errors.

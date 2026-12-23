@@ -1,6 +1,8 @@
 package commands
 
 import (
+	"bytes"
+	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -97,4 +99,24 @@ func TestCloseLogger_SkippedWhenFlagSet(t *testing.T) {
 	t.Cleanup(func() { SKIP_LOGGER_SETTINGS = prev })
 	// Should early-return without touching loggerFile.
 	assert.NotPanics(t, func() { CloseLogger() })
+}
+
+func TestLogFailure(t *testing.T) {
+	withLoggerEnabled(t)
+	var stderr bytes.Buffer
+	slog.SetDefault(slog.New(slog.NewTextHandler(&stderr, nil)))
+
+	// Without ShellTime's folder there is no log, and none is made
+	missing := filepath.Join(t.TempDir(), ".shelltime")
+	LogFailure(missing, errors.New("no browser"))
+	assert.NoDirExists(t, missing)
+
+	// A command that never set the logger up is logged to the file all the same
+	base := t.TempDir()
+	LogFailure(base, errors.New("no browser"))
+	CloseLogger()
+	log, err := os.ReadFile(filepath.Join(base, "log.log"))
+	require.NoError(t, err)
+	assert.Contains(t, string(log), `msg="CLI error" err="no browser"`)
+	assert.Empty(t, stderr.String(), "main prints why it failed, once")
 }

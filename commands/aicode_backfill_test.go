@@ -168,7 +168,9 @@ func TestCCBackfill_UploadsOnlyNewSessions(t *testing.T) {
 	bs.statuses["sess-done"] = model.AICodeBackfillSessionStatus{SessionID: "sess-done", Status: model.AICodeBackfillStatusBackfilled, EventCount: 2}
 	bs.statuses["sess-partial"] = model.AICodeBackfillSessionStatus{SessionID: "sess-partial", Status: model.AICodeBackfillStatusBackfilled, EventCount: 1}
 
+	out := captureColor(t)
 	require.NoError(t, runBackfill(t, CCBackfillCommand, "cc"))
+	assert.NotContains(t, out.String(), "Free plans", "every session is recent enough for them")
 
 	require.Len(t, bs.uploads, 1)
 	upload := bs.uploads[0]
@@ -184,6 +186,17 @@ func TestCCBackfill_UploadsOnlyNewSessions(t *testing.T) {
 	require.Len(t, bs.completeCalls, 1)
 	assert.Equal(t, model.AICodeClientClaudeCode, bs.completeCalls[0].ClientType)
 	assert.False(t, bs.completeCalls[0].From.After(bs.completeCalls[0].To))
+}
+
+func TestCCBackfill_SaysWhatFreePlansDoNotShow(t *testing.T) {
+	setupBackfillTest(t, "test-token")
+	root := t.TempDir()
+	writeClaudeSession(t, filepath.Join(root, "projects"), "sess-old", time.Now().AddDate(0, 0, -20), 1)
+	t.Setenv("CLAUDE_CONFIG_DIR", root)
+
+	out := captureColor(t)
+	require.NoError(t, runBackfill(t, CCBackfillCommand, "cc"))
+	assert.Contains(t, stripANSI(out.String()), "Free plans show the last 7 days of AI coding history.")
 }
 
 func TestCCBackfill_SplitsLargeBackfills(t *testing.T) {

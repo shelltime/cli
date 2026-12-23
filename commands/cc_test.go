@@ -1,7 +1,6 @@
 package commands
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"os"
@@ -9,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gookit/color"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/urfave/cli/v3"
@@ -139,21 +137,31 @@ func TestCCInstall_IdempotentNoDuplicateKeys(t *testing.T) {
 	assert.Equal(t, 1, strings.Count(string(second), "OTEL_EXPORTER_OTLP_ENDPOINT"))
 }
 
-func TestInstallPrivacyNotes(t *testing.T) {
-	var buf bytes.Buffer
-	color.SetOutput(&buf)
-	t.Cleanup(color.ResetOutput)
+// The installs say in one line that content is sent and link to what is and how to turn it
+// off, so that section has to exist and name every switch.
+func TestInstallEnding_LinksToThePrivacyDocs(t *testing.T) {
+	out := captureColor(t)
+	printInstallEnding("Restart it.", "For the cloud, commit it.")
+	text := stripANSI(out.String())
+	assert.Contains(t, text, "Restart it.\nFor the cloud, commit it.\n")
+	assert.Contains(t, text, "Prompts, responses and tool details are sent to your ShellTime account.")
+	assert.Contains(t, text, privacyDocsURL)
 
-	printCCPrivacyNote("/home/u/.claude/settings.json")
-	cc := buf.String()
-	for _, want := range []string{"Bash", "file paths", "tool input", "tool errors", "assistant responses", "OTEL_LOG_TOOL_DETAILS", "OTEL_LOG_ASSISTANT_RESPONSES", "/home/u/.claude/settings.json"} {
-		assert.Contains(t, cc, want)
-	}
-
-	buf.Reset()
-	printCodexPrivacyNote()
-	codex := buf.String()
-	for _, want := range []string{"shell commands", "tool output", "responses", "otel.log_agent_responses", "approval reviews", "otel.log_guardian_assessments", "~/.codex/config.toml"} {
-		assert.Contains(t, codex, want)
+	file, ok := strings.CutPrefix(privacyDocsURL, "https://github.com/shelltime/cli/blob/main/")
+	require.True(t, ok)
+	path, anchor, _ := strings.Cut(file, "#")
+	assert.Equal(t, "privacy", anchor)
+	docs, err := os.ReadFile(filepath.Join("..", path))
+	require.NoError(t, err)
+	_, section, found := strings.Cut(string(docs), "\n## Privacy\n")
+	require.True(t, found, "released versions link to #privacy")
+	section, _, _ = strings.Cut(section, "\n## ")
+	for _, want := range []string{
+		"OTEL_LOG_USER_PROMPTS", "OTEL_LOG_TOOL_DETAILS", "OTEL_LOG_ASSISTANT_RESPONSES",
+		"log_user_prompt", "log_agent_responses", "log_guardian_assessments",
+		"otel_log_user_prompts", "otel_log_assistant_responses", "otel_log_tool_details",
+		"shelltime config disable agentHooks.sendContent",
+	} {
+		assert.Contains(t, section, want)
 	}
 }

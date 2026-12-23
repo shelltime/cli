@@ -135,22 +135,33 @@ func TestCommandDaemonStatus_Connected(t *testing.T) {
 	}, nil)
 
 	app := &cli.Command{Name: "t", Commands: []*cli.Command{DaemonStatusCommand}}
-	// The action always returns nil; it prints status. We assert it runs cleanly
-	// against a responding daemon socket.
-	err := app.Run(context.Background(), []string{"t", "status"})
-	require.NoError(t, err)
+	colored := captureColor(t)
+	out := captureStdout(t, func() {
+		require.NoError(t, app.Run(context.Background(), []string{"t", "status"}))
+	})
+	assert.Equal(t, "✅ Daemon is running", stripANSI(colored.String()))
+	assert.Contains(t, out, "   Version        v9.9.9 (go1.26, linux/amd64)\n")
+	assert.Contains(t, out, "   Uptime         5m (since ")
+	assert.Contains(t, out, "   Socket         "+socketPath+" (answers in ")
+	assert.Contains(t, out, "   AICodeOtel     enabled (port 54027, debug off)\n")
+	assert.Contains(t, out, "   Code tracking  enabled\n")
+	assert.NotContains(t, out, "daemon install")
 }
 
 func TestCommandDaemonStatus_DaemonNotRunning(t *testing.T) {
 	mc := setupDaemonStatusTest(t)
 	// Socket path points nowhere -> dial error / "not running" branch.
-	mc.On("ReadConfigFile", mock.Anything).Return(model.ShellTimeConfig{
-		SocketPath: filepath.Join(t.TempDir(), "missing.sock"),
-	}, nil)
+	socketPath := filepath.Join(t.TempDir(), "missing.sock")
+	mc.On("ReadConfigFile", mock.Anything).Return(model.ShellTimeConfig{SocketPath: socketPath}, nil)
 
 	app := &cli.Command{Name: "t", Commands: []*cli.Command{DaemonStatusCommand}}
-	err := app.Run(context.Background(), []string{"t", "status"})
-	require.NoError(t, err)
+	colored := captureColor(t)
+	out := captureStdout(t, func() {
+		require.NoError(t, app.Run(context.Background(), []string{"t", "status"}))
+	})
+	assert.Equal(t, "❌ Daemon isn't running", stripANSI(colored.String()))
+	assert.Contains(t, out, "   Socket         "+socketPath+" (not found)\n")
+	assert.Contains(t, out, "Run `shelltime daemon install` to start it.")
 }
 
 func TestCommandDaemonStatus_ConfigReadErrorUsesDefaultSocket(t *testing.T) {

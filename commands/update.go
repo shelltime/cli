@@ -45,8 +45,6 @@ func commandUpdate(ctx context.Context, c *cli.Command) error {
 	force := c.Bool("force")
 	skipDaemonReinstall := c.Bool("skip-daemon-reinstall")
 
-	color.Yellow.Println("🔍 Checking for updates...")
-
 	cliPath, err := model.ResolveCLIBinaryPath()
 	if err != nil {
 		return fmt.Errorf("resolve running binary path: %w", err)
@@ -54,12 +52,10 @@ func commandUpdate(ctx context.Context, c *cli.Command) error {
 
 	switch model.DetectInstallKind(cliPath) {
 	case model.InstallKindHomebrew:
-		color.Yellow.Println("📦 Detected Homebrew installation.")
-		color.Yellow.Printf("   Run: %s\n", model.HomebrewUpgradeCommand(cliPath))
+		fmt.Printf("ShellTime was installed with Homebrew. To update it, run: %s\n", model.HomebrewUpgradeCommand(cliPath))
 		return nil
 	case model.InstallKindUnknown:
-		color.Yellow.Printf("⚠️  Binary at %s is not in a known auto-updatable location.\n", cliPath)
-		color.Yellow.Println("   Reinstall via the curl installer or Homebrew to enable in-place updates.")
+		color.Yellow.Printf("⚠️  %s can't be updated in place. Reinstall with the curl installer or Homebrew.\n", cliPath)
 		return nil
 	}
 
@@ -74,28 +70,25 @@ func commandUpdate(ctx context.Context, c *cli.Command) error {
 	}
 	status := compareToLatest(current, latest)
 
-	color.Cyan.Printf("   Current: %s\n", current)
-	color.Cyan.Printf("   Latest:  %s\n", latest)
-
 	if check {
 		switch {
 		case status == 0:
-			color.Green.Println("✅ Already on the latest version.")
+			color.Green.Printf("✅ %s is the latest version.\n", current)
 		case status > 0:
-			color.Green.Println("✅ Already newer than the latest release.")
+			color.Green.Printf("✅ %s is newer than the latest release, %s.\n", current, latest)
 		default:
-			color.Yellow.Println("⬆️  An update is available. Run `shelltime update` to install it.")
+			color.Yellow.Printf("An update is available: %s to %s. Run `shelltime update` to install it.\n", current, latest)
 		}
 		return nil
 	}
 
 	if current == "dev" && !force {
-		color.Yellow.Println("⚠️  Refusing to overwrite a dev build. Use --force to proceed anyway.")
+		color.Yellow.Printf("⚠️  This is a dev build. Use --force to replace it with %s.\n", latest)
 		return nil
 	}
 
 	if status == 0 && !force {
-		color.Green.Println("✅ Already on the latest version. Use --force to reinstall.")
+		color.Green.Printf("✅ %s is the latest version. Use --force to reinstall it.\n", current)
 		return nil
 	}
 
@@ -117,7 +110,7 @@ func commandUpdate(ctx context.Context, c *cli.Command) error {
 		return fmt.Errorf("fetch checksums.txt: %w", err)
 	}
 	if !ok {
-		color.Yellow.Println("⚠️  No checksum entry for this archive — proceeding without verification.")
+		color.Yellow.Println("⚠️  This release has no checksum for the download, so it isn't verified.")
 	}
 
 	tmpDir, err := os.MkdirTemp("", "shelltime-update-*")
@@ -127,7 +120,7 @@ func commandUpdate(ctx context.Context, c *cli.Command) error {
 	defer os.RemoveAll(tmpDir)
 
 	archivePath := filepath.Join(tmpDir, archiveName)
-	color.Yellow.Printf("⬇️  Downloading %s ...\n", archiveName)
+	fmt.Printf("Updating %s to %s...\n", current, latest)
 	if err := model.DownloadAndVerify(ctx, downloadURL, expectedSum, archivePath); err != nil {
 		return fmt.Errorf("download release: %w", err)
 	}
@@ -144,32 +137,24 @@ func commandUpdate(ctx context.Context, c *cli.Command) error {
 		return fmt.Errorf("archive %s did not contain a shelltime binary", archiveName)
 	}
 
-	color.Yellow.Println("🔄 Replacing binaries...")
-
 	if err := model.ReplaceBinary(binaries["shelltime"], cliPath); err != nil {
 		return fmt.Errorf("replace shelltime binary: %w", err)
 	}
-	color.Green.Printf("   shelltime -> %s\n", cliPath)
-
 	if daemonSrc, ok := binaries["shelltime-daemon"]; ok {
-		daemonDest := resolveDaemonDest()
-		if err := model.ReplaceBinary(daemonSrc, daemonDest); err != nil {
+		if err := model.ReplaceBinary(daemonSrc, resolveDaemonDest()); err != nil {
 			return fmt.Errorf("replace shelltime-daemon binary: %w", err)
 		}
-		color.Green.Printf("   shelltime-daemon -> %s\n", daemonDest)
 	}
 
 	if shouldReinstallDaemon(ctx, skipDaemonReinstall) {
-		color.Yellow.Println("🔁 Refreshing daemon service...")
 		if err := runDaemonReinstall(ctx, cliPath); err != nil {
-			color.Yellow.Printf("⚠️  Daemon reinstall reported an error: %v\n", err)
-			color.Yellow.Println("   You can rerun `shelltime daemon reinstall` manually.")
+			color.Yellow.Printf("⚠️  The daemon wasn't restarted (%v). Run `shelltime daemon reinstall` to try again.\n", err)
 		}
 	} else {
-		color.Yellow.Println("ℹ️  Skipping daemon reinstall. Run `shelltime daemon reinstall` to pick up the new binary.")
+		color.Yellow.Println("The daemon wasn't restarted. Run `shelltime daemon reinstall` if you use it.")
 	}
 
-	color.Green.Printf("✅ Updated to %s. Restart your shell to use the new binary.\n", latest)
+	color.Green.Printf("✅ Updated to %s. Restart your shell to use it.\n", latest)
 	return nil
 }
 

@@ -46,15 +46,6 @@ func commandList(ctx context.Context, c *cli.Command) error {
 		return fmt.Errorf("unsupported format: %s. Use 'table' or 'json'", format)
 	}
 
-	// TODO: add un-sync data list here
-	if format == "table" {
-		color.Yellow.Println("⚠️ Note: Unsaved commands are not included in this list")
-	}
-
-	if format == "table" {
-		color.Yellow.Println("⚠️ Note: Local data will be cleaned periodically for performance and disk efficiency. To view all of your commands, please run 'shelltime web'")
-	}
-
 	config, err := configService.ReadConfigFile(ctx)
 	if err != nil {
 		return err
@@ -81,7 +72,11 @@ func commandList(ctx context.Context, c *cli.Command) error {
 	if format == "json" {
 		return outputJSON(commands)
 	}
-	return outputTable(commands)
+	if err := outputTable(commands); err != nil {
+		return err
+	}
+	color.Gray.Println("Only what is still saved on this machine. For every command, run `shelltime web`.")
+	return nil
 }
 
 func outputJSON(commands any) error {

@@ -87,11 +87,13 @@ func commandGrokInstall(ctx context.Context, c *cli.Command) error {
 		otelErr = installGrokOtelConfig()
 	}
 
-	if !otelOnly && hooksErr == nil {
-		printAgentHooksPrivacyNote("Grok Build")
-	}
-	if !hooksOnly && otelErr == nil {
-		printGrokOtelPrivacyNote()
+	hooksInstalled := !otelOnly && hooksErr == nil
+	if hooksInstalled || (!hooksOnly && otelErr == nil) {
+		steps := []string{"Restart Grok Build if it's open."}
+		if hooksInstalled {
+			steps = append(steps, cursorHooks.cloudStep(global))
+		}
+		printInstallEnding(steps...)
 	}
 	return errors.Join(hooksErr, otelErr)
 }
@@ -123,37 +125,26 @@ func commandGrokUninstall(ctx context.Context, c *cli.Command) error {
 	return errors.Join(hooksErr, otelErr)
 }
 
-// installGrokOtelConfig is `grok install --otel-only` without the privacy note, which init leaves out.
+// installGrokOtelConfig is `grok install --otel-only` without what comes next, which init says in
+// its own words.
 func installGrokOtelConfig() error {
-	color.Yellow.Println("Installing Grok Build OTEL configuration...")
-
 	service := model.NewGrokOtelConfigService()
 	if err := service.Install(); err != nil {
-		color.Red.Printf("Failed to install Grok Build OTEL config: %v\n", err)
+		color.Red.Printf("❌ Grok Build telemetry not installed: %v\n", err)
 		return reported(err)
 	}
 
-	color.Green.Printf("Grok Build OTEL configuration has been installed to %s\n", tildePath(service.ConfigPath()))
-	color.Yellow.Println("Grok Build Terminal UI will now send telemetry to the ShellTime daemon.")
+	color.Green.Printf("✅ Grok Build telemetry installed in %s\n", tildePath(service.ConfigPath()))
 	return nil
 }
 
 func uninstallGrokOtelConfig() error {
-	color.Yellow.Println("Removing Grok Build OTEL configuration...")
-
 	service := model.NewGrokOtelConfigService()
 	if err := service.Uninstall(); err != nil {
-		color.Red.Printf("Failed to uninstall Grok Build OTEL config: %v\n", err)
+		color.Red.Printf("❌ Grok Build telemetry not removed: %v\n", err)
 		return reported(err)
 	}
 
-	color.Green.Printf("Grok Build OTEL configuration has been removed from %s\n", tildePath(service.ConfigPath()))
+	color.Green.Printf("✅ Grok Build telemetry removed from %s\n", tildePath(service.ConfigPath()))
 	return nil
-}
-
-func printGrokOtelPrivacyNote() {
-	color.Gray.Println("Privacy: Grok Build OTEL sends your prompts, assistant responses, tool names and details")
-	color.Gray.Println("to your ShellTime account (tool content stays off). To turn any of them off, set")
-	color.Gray.Println("otel_log_user_prompts, otel_log_assistant_responses or otel_log_tool_details to false")
-	color.Gray.Println("under [telemetry] in ~/.grok/config.toml (re-running install resets them).")
 }

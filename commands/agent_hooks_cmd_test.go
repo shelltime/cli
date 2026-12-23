@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/malamtime/cli/agenthook"
@@ -44,20 +45,17 @@ func TestCursorInstallAndUninstallCommands(t *testing.T) {
 
 	out := captureColor(t)
 	require.NoError(t, app.Run(context.Background(), []string{"t", "cursor", "install"}))
-	assert.NotContains(t, stripANSI(out.String()), "keep recording your other folders")
+	assert.NotContains(t, stripANSI(out.String()), "Also in")
 
 	installUserHooksFor(t, userPath, "cursor", []string{"stop"}, "")
 	out.Reset()
 	require.NoError(t, app.Run(context.Background(), []string{"t", "cursor", "install"}))
 	text := stripANSI(out.String())
 	assert.Contains(t, text, "Grok Build hooks installed in "+path)
-	assert.Contains(t, text, "The ShellTime hooks in "+userPath+" keep recording your other folders")
-	assert.Contains(t, text, "nothing is counted twice. `shelltime grok uninstall` removes both.")
-	assert.Contains(t, text, "Commit it: Grok Build Cloud Agents run only the hooks in the repository.")
-	assert.Contains(t, text, "Restart Grok Build")
-	assert.Contains(t, text, "SHELLTIME_CLOUD=true")
-	assert.Contains(t, text, "Privacy: the Grok Build hooks send your prompts")
-	assert.Contains(t, text, "shelltime config disable agentHooks.sendContent")
+	assert.Contains(t, text, "Also in ~/.cursor/hooks.json; nothing is counted twice.")
+	assert.Contains(t, text, "Restart Grok Build if it's open.")
+	assert.Contains(t, text, "For Cloud Agents, also commit the hooks file and install ShellTime there.")
+	assert.Equal(t, 1, strings.Count(text, privacyDocsURL), "said once for the hooks and the telemetry")
 
 	status, err := model.NewCursorProjectHooksService(repo).Status()
 	require.NoError(t, err)
@@ -87,8 +85,8 @@ func TestCursorInstallCommand_RefusesInvalidFile(t *testing.T) {
 	out := captureColor(t)
 	err := app.Run(context.Background(), []string{"t", "cursor", "i"})
 	assert.ErrorIs(t, err, model.ErrHookFileInvalid)
-	assert.Contains(t, out.String(), "Failed to install the Grok Build hooks")
-	assert.NotContains(t, out.String(), "the Grok Build hooks send your prompts")
+	assert.Contains(t, out.String(), "❌ Grok Build hooks not installed: ")
+	assert.NotContains(t, out.String(), "hooks installed in")
 }
 
 func TestCursorInstallCommand_RefusesWindows(t *testing.T) {
@@ -114,8 +112,8 @@ func TestCursorInstallCommand_RefusesTheHomeFolder(t *testing.T) {
 	err := app.Run(context.Background(), []string{"t", "cursor", "install"})
 	assert.ErrorIs(t, err, model.ErrHomeIsNotAProject)
 	text := stripANSI(out.String())
-	assert.Contains(t, text, "Failed to find the project")
-	assert.Contains(t, text, "To track Grok Build in every folder on this machine, run `shelltime grok install --global`.")
+	assert.Contains(t, text, "❌ Grok Build hooks not installed: ")
+	assert.Contains(t, text, "To track every folder on this machine, run `shelltime grok install --global`.")
 	assert.NoFileExists(t, filepath.Join(home, ".cursor", "hooks.json"), "Grok Build's user-level file isn't written without --global")
 }
 
@@ -136,12 +134,11 @@ func TestCursorInstallCommand_Global(t *testing.T) {
 	out := captureColor(t)
 	require.NoError(t, app.Run(context.Background(), []string{"t", "cursor", "install", "--global"}))
 	text := stripANSI(out.String())
-	assert.Contains(t, text, "Grok Build hooks installed in "+userPath)
-	assert.Contains(t, text, "They record Grok Build in every folder on this machine")
-	assert.Contains(t, text, "Grok Build Cloud Agents run only a repository's .cursor/hooks.json")
-	assert.Contains(t, text, "Restart Grok Build")
-	assert.Contains(t, text, "Privacy: the Grok Build hooks send your prompts")
-	assert.NotContains(t, text, "Commit it", "nothing to commit")
+	assert.Contains(t, text, "Grok Build hooks installed in ~/.cursor/hooks.json, for every folder on this machine")
+	assert.Contains(t, text, "For Cloud Agents, run `shelltime grok install` in the repository too.")
+	assert.Contains(t, text, "Restart Grok Build if it's open.")
+	assert.Contains(t, text, privacyDocsURL)
+	assert.NotContains(t, text, "commit", "nothing to commit")
 
 	status, err := model.NewCursorHooksService().Status()
 	require.NoError(t, err)
@@ -158,10 +155,10 @@ func TestCursorInstallCommand_Global(t *testing.T) {
 	t.Chdir(repo)
 	out.Reset()
 	require.NoError(t, app.Run(context.Background(), []string{"t", "cursor", "install"}))
-	assert.Contains(t, stripANSI(out.String()), "The ShellTime hooks in "+userPath+" keep recording your other folders")
+	assert.Contains(t, stripANSI(out.String()), "Also in ~/.cursor/hooks.json; nothing is counted twice.")
 	out.Reset()
 	require.NoError(t, app.Run(context.Background(), []string{"t", "cursor", "uninstall", "-g"}))
-	assert.Contains(t, stripANSI(out.String()), "Grok Build hooks removed from "+userPath)
+	assert.Contains(t, stripANSI(out.String()), "Grok Build hooks removed from ~/.cursor/hooks.json")
 	status, err = model.NewCursorHooksService().Status()
 	require.NoError(t, err)
 	assert.False(t, status.Present)
@@ -172,7 +169,7 @@ func TestCursorInstallCommand_Global(t *testing.T) {
 
 	out.Reset()
 	require.NoError(t, app.Run(context.Background(), []string{"t", "cursor", "uninstall", "--global"}))
-	assert.Contains(t, stripANSI(out.String()), "No ShellTime hooks for Grok Build to remove in "+userPath)
+	assert.Contains(t, stripANSI(out.String()), "No Grok Build hooks to remove in ~/.cursor/hooks.json")
 }
 
 func TestCursorInstallCommand_GlobalRefusesWindows(t *testing.T) {
@@ -196,7 +193,7 @@ func TestCursorUninstallCommand_GlobalInvalidFileIsAnError(t *testing.T) {
 
 	out := captureColor(t)
 	assert.ErrorIs(t, app.Run(context.Background(), []string{"t", "cursor", "uninstall", "--global"}), model.ErrHookFileInvalid)
-	assert.Contains(t, stripANSI(out.String()), "Failed to remove the Grok Build hooks from "+userPath)
+	assert.Contains(t, stripANSI(out.String()), "❌ Grok Build hooks not removed: ")
 }
 
 func TestAgyInstallCommand_Global(t *testing.T) {
@@ -210,10 +207,9 @@ func TestAgyInstallCommand_Global(t *testing.T) {
 	out := captureColor(t)
 	require.NoError(t, app.Run(context.Background(), []string{"t", "agy", "install", "--global"}))
 	text := stripANSI(out.String())
-	assert.Contains(t, text, "Antigravity hooks installed in "+userPath)
-	assert.Contains(t, text, "They record Antigravity in every folder on this machine")
-	assert.Contains(t, text, "Gemini API sandbox reads only a repository's .agents/hooks.json")
-	assert.Contains(t, text, "Privacy: the Antigravity hooks send")
+	assert.Contains(t, text, "Antigravity hooks installed in ~/.gemini/config/hooks.json, for every folder on this machine")
+	assert.Contains(t, text, "For the Gemini API sandbox, run `shelltime agy install` in the repository too.")
+	assert.Contains(t, text, privacyDocsURL)
 
 	var root map[string]json.RawMessage
 	require.NoError(t, json.Unmarshal(mustReadFile(t, userPath), &root))
@@ -236,7 +232,7 @@ func TestCursorUninstallCommand_OutsideAProjectCleansTheUserFile(t *testing.T) {
 
 	out := captureColor(t)
 	require.NoError(t, app.Run(context.Background(), []string{"t", "cursor", "uninstall"}))
-	assert.Contains(t, stripANSI(out.String()), "Grok Build hooks removed from "+userPath)
+	assert.Contains(t, stripANSI(out.String()), "Grok Build hooks removed from ~/.cursor/hooks.json")
 	status, err := model.NewCursorHooksService().Status()
 	require.NoError(t, err)
 	assert.False(t, status.Installed)
@@ -249,7 +245,7 @@ func TestCursorUninstallCommand_NothingToRemoveOutsideAProject(t *testing.T) {
 
 	out := captureColor(t)
 	require.NoError(t, app.Run(context.Background(), []string{"t", "cursor", "uninstall"}))
-	assert.Contains(t, stripANSI(out.String()), "No ShellTime hooks for Grok Build to remove here")
+	assert.Contains(t, stripANSI(out.String()), "No Grok Build hooks to remove here or in ~/.cursor/hooks.json.")
 }
 
 func TestCursorUninstallCommand_RepositoryWithoutHooksIsNoRemoval(t *testing.T) {
@@ -260,7 +256,7 @@ func TestCursorUninstallCommand_RepositoryWithoutHooksIsNoRemoval(t *testing.T) 
 	require.NoError(t, app.Run(context.Background(), []string{"t", "cursor", "uninstall"}))
 	text := stripANSI(out.String())
 	assert.NotContains(t, text, "removed from", "nothing was there to remove")
-	assert.Contains(t, text, "No ShellTime hooks for Grok Build to remove here")
+	assert.Contains(t, text, "No Grok Build hooks to remove here or in ~/.cursor/hooks.json.")
 }
 
 func TestCursorUninstallCommand_CleansTheUserFileWhenTheProjectFileIsInvalid(t *testing.T) {
@@ -292,8 +288,8 @@ func TestAgyUninstallCommand_InvalidGlobalFileIsAWarning(t *testing.T) {
 	require.NoError(t, app.Run(context.Background(), []string{"t", "agy", "uninstall"}), "the project's hooks were removed, which is what was asked")
 	text := stripANSI(out.String())
 	assert.Contains(t, text, "Antigravity hooks removed from "+filepath.Join(repo, ".agents", "hooks.json"))
-	assert.Contains(t, text, "Couldn't read "+userPath)
-	assert.NotContains(t, text, "Failed")
+	assert.Contains(t, text, "Couldn't read ~/.gemini/config/hooks.json")
+	assert.NotContains(t, text, "❌")
 }
 
 func TestAgyInstallAndUninstallCommands(t *testing.T) {
@@ -307,10 +303,9 @@ func TestAgyInstallAndUninstallCommands(t *testing.T) {
 	require.NoError(t, app.Run(context.Background(), []string{"t", "antigravity", "install"}))
 	text := stripANSI(out.String())
 	assert.Contains(t, text, "Antigravity hooks installed in "+path)
-	assert.Contains(t, text, "Gemini API sandbox")
-	assert.Contains(t, text, "Restart Antigravity")
-	assert.Contains(t, text, "Privacy: the Antigravity hooks send")
-	assert.NotContains(t, text, "older version", "there was nothing to remove")
+	assert.Contains(t, text, "For the Gemini API sandbox, also commit the hooks file and install ShellTime there.")
+	assert.Contains(t, text, "Restart Antigravity if it's open.")
+	assert.Contains(t, text, privacyDocsURL)
 
 	var root map[string]map[string]json.RawMessage
 	data, err := os.ReadFile(path)
@@ -339,7 +334,7 @@ func TestAgyUninstallCommand_RemovesADisabledGroup(t *testing.T) {
 	require.NoError(t, app.Run(context.Background(), []string{"t", "agy", "uninstall"}))
 	text := stripANSI(out.String())
 	assert.Contains(t, text, "Antigravity hooks removed from "+projectPath)
-	assert.Contains(t, text, "Antigravity hooks removed from "+userPath)
+	assert.Contains(t, text, "Antigravity hooks removed from ~/.gemini/config/hooks.json")
 	assert.JSONEq(t, `{}`, string(mustReadFile(t, projectPath)))
 	assert.JSONEq(t, `{"mine":{}}`, string(mustReadFile(t, userPath)), "disabled hooks would run again once enabled")
 }

@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"os"
 	"strings"
-
-	"github.com/gookit/color"
 )
 
 const (
@@ -166,8 +164,6 @@ func (s *BashAICodeOtelEnvService) Install() error {
 	if err := s.addEnvLines(s.configPath, s.envLines); err != nil {
 		return err
 	}
-
-	color.Green.Printf("Claude Code OTEL config installed in %s\n", s.configPath)
 	return nil
 }
 
@@ -255,8 +251,6 @@ func (s *ZshAICodeOtelEnvService) Install() error {
 	if err := s.addEnvLines(s.configPath, s.envLines); err != nil {
 		return err
 	}
-
-	color.Green.Printf("Claude Code OTEL config installed in %s\n", s.configPath)
 	return nil
 }
 
@@ -344,8 +338,6 @@ func (s *FishAICodeOtelEnvService) Install() error {
 	if err := s.addEnvLines(s.configPath, s.envLines); err != nil {
 		return err
 	}
-
-	color.Green.Printf("Claude Code OTEL config installed in %s\n", s.configPath)
 	return nil
 }
 

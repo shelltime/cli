@@ -3,6 +3,7 @@ package commands
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"runtime"
 	"strings"
@@ -32,12 +33,8 @@ type agentHooks struct {
 	// (`install --global`; older versions installed there too); read when called, since it lives
 	// under $HOME
 	global func() agentHooksFile
-	// commit says why the project file is committed
-	commit string
-	// cloud says what the global file doesn't reach and what to run for it
+	// cloud is where the agent runs only a repository's hook file, as messages name it
 	cloud string
-	// restart says what to restart for the hooks to apply
-	restart string
 	// command is the install command
 	command string
 }
@@ -46,9 +43,7 @@ var cursorHooks = agentHooks{
 	name:    "Grok Build",
 	project: func(root string) agentHooksFile { return model.NewCursorProjectHooksService(root) },
 	global:  func() agentHooksFile { return model.NewCursorHooksService() },
-	commit:  "Commit it: Grok Build Cloud Agents run only the hooks in the repository.",
-	cloud:   "Grok Build Cloud Agents run only a repository's .cursor/hooks.json: run `shelltime grok install` in the repository for those.",
-	restart: "Restart Grok Build (the Agents Window and any running CLI sessions) to apply them.",
+	cloud:   "Cloud Agents",
 	command: "shelltime grok install",
 }
 
@@ -56,9 +51,7 @@ var antigravityHooks = agentHooks{
 	name:    "Antigravity",
 	project: func(root string) agentHooksFile { return model.NewAntigravityProjectHooksService(root) },
 	global:  func() agentHooksFile { return model.NewAntigravityHooksService() },
-	commit:  "Commit it: the Antigravity agent reads .agents/hooks.json from the repository its Gemini API sandbox mounts.",
-	cloud:   "The Antigravity agent's Gemini API sandbox reads only a repository's .agents/hooks.json: run `shelltime agy install` in the repository for it.",
-	restart: "Restart Antigravity (the app and any running agy sessions) to apply them.",
+	cloud:   "the Gemini API sandbox",
 	command: "shelltime agy install",
 }
 
@@ -72,40 +65,42 @@ func globalFlag(ctx context.Context, c *cli.Command) bool {
 // is in, or with global in the agent's user-level file, which it runs in every folder on this
 // machine. Both can be installed: a project's hooks leave events to the global ones, so nothing
 // is counted twice. Windows is refused: the hook command is POSIX sh, and the daemon it records
-// through doesn't run there.
+// through doesn't run there. What is left to do is printInstallEnding.
 func installAgentHooks(a agentHooks, global bool) error {
-	color.Yellow.Printf("Installing %s hooks...\n", a.name)
-
 	if agentHooksGOOS == "windows" {
-		color.Red.Printf("Failed to install the %s hooks: %v\n", a.name, model.ErrProjectHooksUnsupported)
-		return reported(model.ErrProjectHooksUnsupported)
+		return agentHooksNotInstalled(a, model.ErrProjectHooksUnsupported)
 	}
 	if global {
 		return installGlobalAgentHooks(a)
 	}
 	root, err := currentProjectRoot()
 	if err != nil {
-		color.Red.Printf("Failed to find the project: %v\n", err)
+		err = agentHooksNotInstalled(a, err)
 		if errors.Is(err, model.ErrHomeIsNotAProject) {
-			color.Yellow.Printf("To track %s in every folder on this machine, run `%s --global`.\n", a.name, a.command)
+			color.Yellow.Printf("To track every folder on this machine, run `%s --global`.\n", a.command)
 		}
-		return reported(err)
+		return err
 	}
 	svc := a.project(root)
 	if err := svc.Install(); err != nil {
-		color.Red.Printf("Failed to install the %s hooks: %v\n", a.name, err)
-		return reported(err)
+		return agentHooksNotInstalled(a, err)
 	}
-	color.Green.Printf("%s hooks installed in %s\n", a.name, svc.Path())
+	color.Green.Printf("✅ %s hooks installed in %s\n", a.name, tildePath(svc.Path()))
 	if status, err := a.global().Status(); err == nil && globalHooksRecord(status) {
-		color.Gray.Printf("The ShellTime hooks in %s keep recording your other folders; this project's hooks\n", a.global().Path())
-		color.Gray.Printf("leave events to them, so nothing is counted twice. `%s` removes both.\n", uninstallCommand(a))
+		color.Gray.Printf("   Also in %s; nothing is counted twice.\n", tildePath(a.global().Path()))
 	}
-
-	color.Yellow.Println(a.commit)
-	color.Yellow.Println(a.restart)
-	printProjectHooksNote()
 	return nil
+}
+
+// agentHooksNotInstalled prints why the agent's hooks weren't installed and marks err as printed.
+func agentHooksNotInstalled(a agentHooks, err error) error {
+	color.Red.Printf("❌ %s hooks not installed: %v\n", a.name, err)
+	return reported(err)
+}
+
+// agentHooksNotRemoved prints why the agent's hooks weren't removed.
+func agentHooksNotRemoved(a agentHooks, err error) {
+	color.Red.Printf("❌ %s hooks not removed: %v\n", a.name, err)
 }
 
 // installGlobalAgentHooks registers ShellTime in the agent's user-level hook file, replacing in
@@ -113,15 +108,19 @@ func installAgentHooks(a agentHooks, global bool) error {
 func installGlobalAgentHooks(a agentHooks) error {
 	svc := a.global()
 	if err := svc.Install(); err != nil {
-		color.Red.Printf("Failed to install the %s hooks: %v\n", a.name, err)
-		return reported(err)
+		return agentHooksNotInstalled(a, err)
 	}
-	color.Green.Printf("%s hooks installed in %s\n", a.name, svc.Path())
-	color.Gray.Printf("They record %s in every folder on this machine; projects with ShellTime hooks of their own\n", a.name)
-	color.Gray.Println("leave events to them, so nothing is counted twice.")
-	color.Yellow.Println(a.cloud)
-	color.Yellow.Println(a.restart)
+	color.Green.Printf("✅ %s hooks installed in %s, for every folder on this machine\n", a.name, tildePath(svc.Path()))
 	return nil
+}
+
+// cloudStep says what the agent's cloud runs need: they read only a repository's hook file, and
+// record where ShellTime is installed. docs/AI_AGENTS.md, "Cloud Agents", has the setup.
+func (a agentHooks) cloudStep(global bool) string {
+	if global {
+		return fmt.Sprintf("For %s, run `%s` in the repository too.", a.cloud, a.command)
+	}
+	return fmt.Sprintf("For %s, also commit the hooks file and install ShellTime there.", a.cloud)
 }
 
 // uninstallCommand is the agent's uninstall command.
@@ -135,7 +134,6 @@ func uninstallCommand(a agentHooks) string {
 // can't read is reported and left alone, as install does: the project's file is what this
 // command is for.
 func uninstallAgentHooks(a agentHooks, global bool) error {
-	color.Yellow.Printf("Removing %s hooks...\n", a.name)
 	if global {
 		return uninstallGlobalAgentHooks(a)
 	}
@@ -156,14 +154,14 @@ func uninstallAgentHooks(a agentHooks, global bool) error {
 			err = svc.Uninstall()
 		}
 		if err != nil {
-			color.Red.Printf("Failed to remove the %s hooks: %v\n", a.name, err)
+			agentHooksNotRemoved(a, err)
 			projectErr = err
 			break
 		}
-		color.Green.Printf("%s hooks removed from %s\n", a.name, svc.Path())
+		printAgentHooksRemoved(a, svc)
 		removed = true
 	case !errors.Is(err, model.ErrHomeIsNotAProject):
-		color.Red.Printf("Failed to find the project: %v\n", err)
+		agentHooksNotRemoved(a, err)
 		projectErr = err
 	}
 
@@ -171,15 +169,15 @@ func uninstallAgentHooks(a agentHooks, global bool) error {
 	status, err := user.Status()
 	switch {
 	case err != nil:
-		color.Yellow.Printf("Couldn't read %s, so any ShellTime hooks in it stay: %v\n", user.Path(), err)
+		color.Yellow.Printf("Couldn't read %s, so any ShellTime hooks in it stay: %v\n", tildePath(user.Path()), err)
 	case status.Present:
 		if err := user.Uninstall(); err != nil {
-			color.Yellow.Printf("Couldn't remove the ShellTime hooks from %s: %v\n", user.Path(), err)
+			color.Yellow.Printf("Couldn't remove the ShellTime hooks from %s: %v\n", tildePath(user.Path()), err)
 			break
 		}
-		color.Green.Printf("%s hooks removed from %s\n", a.name, user.Path())
+		printAgentHooksRemoved(a, user)
 	case !removed && projectErr == nil:
-		color.Yellow.Printf("No ShellTime hooks for %s to remove here or in %s.\n", a.name, user.Path())
+		color.Yellow.Printf("No %s hooks to remove here or in %s.\n", a.name, tildePath(user.Path()))
 	}
 	return reported(projectErr)
 }
@@ -190,18 +188,22 @@ func uninstallGlobalAgentHooks(a agentHooks) error {
 	svc := a.global()
 	status, err := svc.Status()
 	if err == nil && !status.Present {
-		color.Yellow.Printf("No ShellTime hooks for %s to remove in %s.\n", a.name, svc.Path())
+		color.Yellow.Printf("No %s hooks to remove in %s.\n", a.name, tildePath(svc.Path()))
 		return nil
 	}
 	if err == nil {
 		err = svc.Uninstall()
 	}
 	if err != nil {
-		color.Red.Printf("Failed to remove the %s hooks from %s: %v\n", a.name, svc.Path(), err)
+		agentHooksNotRemoved(a, err)
 		return reported(err)
 	}
-	color.Green.Printf("%s hooks removed from %s\n", a.name, svc.Path())
+	printAgentHooksRemoved(a, svc)
 	return nil
+}
+
+func printAgentHooksRemoved(a agentHooks, from agentHooksFile) {
+	color.Green.Printf("✅ %s hooks removed from %s\n", a.name, tildePath(from.Path()))
 }
 
 // currentProjectRoot is the root of the project the working directory is in, where agents look
@@ -214,20 +216,17 @@ func currentProjectRoot() (string, error) {
 	return model.ProjectHooksRoot(wd)
 }
 
-// printProjectHooksNote says what a committed project hook file does on other machines and what
-// a cloud environment needs for it.
-func printProjectHooksNote() {
-	color.Gray.Println("The hooks record events only where shelltime and shelltime-daemon are installed (on PATH, or in")
-	color.Gray.Println("~/.shelltime/bin, /opt/homebrew/bin or /usr/local/bin), each to that machine's account; anywhere")
-	color.Gray.Println("else they let the agent carry on.")
-	color.Gray.Println("In a cloud environment, install shelltime, sign it in (`shelltime auth --token …`), set")
-	color.Gray.Println("SHELLTIME_CLOUD=true, and start shelltime-daemon with it set, so its sessions show as cloud sessions.")
-}
+// privacyDocsURL says, per agent, what is sent and how to send less. Keep the heading there: released
+// versions link to it.
+const privacyDocsURL = "https://github.com/shelltime/cli/blob/main/docs/AI_AGENTS.md#privacy"
 
-// printAgentHooksPrivacyNote says what the Cursor or Antigravity hooks send.
-func printAgentHooksPrivacyNote(agent string) {
-	color.Gray.Printf("Privacy: the %s hooks send your prompts, the agent's responses, tool names and inputs\n", agent)
-	color.Gray.Println("(shell commands, file paths) and the workspace folder to your ShellTime account. Data masking")
-	color.Gray.Println("and your exclude patterns apply. To keep prompt, response and tool input text out and send only")
-	color.Gray.Println("the activity, run `shelltime config disable agentHooks.sendContent`.")
+// printInstallEnding closes `cc|codex|grok|agy install`: what to do now, then what leaves this
+// machine from now on and where to turn it down.
+func printInstallEnding(steps ...string) {
+	color.Println()
+	for _, step := range steps {
+		color.Normal.Println(step)
+	}
+	color.Gray.Println("Prompts, responses and tool details are sent to your ShellTime account. To send less:")
+	color.Gray.Println(privacyDocsURL)
 }
