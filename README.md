@@ -54,7 +54,7 @@ See it arrive: https://shelltime.xyz/start
 ```
 
 - Run it again at any time: it keeps your sign-in and says what works, what isn't connected yet and when the last command arrived. `shelltime auth` signs in to another account.
-- Restart Claude Code, Codex and Grok Build sessions that are already open, so they start reporting.
+- It names the agents to restart: sessions that were already open when it connected them don't report yet.
 - Pass `--email you@example.com` to approve via the ShellTime iOS app (no browser required), `--token <token>` for headless setups, or `--verbose` for detailed output.
 - Grok Build Agents Window and Antigravity hooks live in each repository by default (or add `--global` to track all local workspaces). Grok Build Terminal UI (`grok`) sends native OpenTelemetry via `~/.grok/config.toml`.
 

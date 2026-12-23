@@ -248,6 +248,25 @@ func TestInit_TokenUnconfirmed(t *testing.T) {
 	assert.NotContains(t, out, "Signed in")
 }
 
+// A sign-in with a code gets its token from the server, so without an answer it is a sign-in all the
+// same, but not once the server refuses the token.
+func TestInit_EmailSignInConfirmed(t *testing.T) {
+	for status, first := range map[int]string{
+		http.StatusBadGateway:   "✓ Signed in\n",
+		http.StatusUnauthorized: "○ Token saved, but ShellTime hasn't confirmed it yet\n    shelltime doctor\n",
+	} {
+		it := setupInitTest(t)
+		useFakeAppApproval(t, &fakeAppApproval{ticket: testTicket, steps: []pollStep{approvedWith("st_v1_code")}})
+		it.status, it.answer = status, `{"code":0,"error":"no"}`
+
+		out, err := it.run(t, "--email", "ada@example.com")
+		require.NoError(t, err)
+		assert.Contains(t, out, first)
+		assert.Equal(t, status == http.StatusBadGateway, strings.Contains(out, "✓ Signed in"), out)
+		assert.Equal(t, "st_v1_code", it.token(t))
+	}
+}
+
 // --verbose adds the steps' details; whether the daemon runs is still said once, by its answer.
 func TestInit_VerboseDaemon(t *testing.T) {
 	it := setupInitTest(t)

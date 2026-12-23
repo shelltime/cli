@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -37,8 +38,8 @@ type initAccount struct {
 	config model.ShellTimeConfig
 	login  string // "" when the server couldn't be asked
 	kept   bool   // the saved sign-in still works, so init didn't sign in again
-	// unconfirmed is true for a --token that is saved without the server saying whose it is; a
-	// sign-in with the browser or a code got its token from it
+	// unconfirmed is true for a --token that is saved without the server saying whose it is, and
+	// for a sign-in with the browser or a code, whose token came from the server, once it refuses it
 	unconfirmed bool
 	// asked is true when the server said whether it has a command from the account
 	asked bool
@@ -84,9 +85,12 @@ func initSignIn(ctx context.Context, c *cli.Command, verbose bool) (initAccount,
 		return initAccount{}, err
 	}
 	account.config = config
+	refused := false
 	if !asked {
 		// Without an answer init only doesn't say whose account it is
-		if err := account.ask(ctx); isTokenRejected(token, err) {
+		err := account.ask(ctx)
+		refused = isTokenRejected(config.Token, err)
+		if token != "" && refused {
 			if firstConfig {
 				// signIn has just made it, to know which server to ask: nothing but the token is in it
 				_ = os.Remove(filepath.Join(configDir, "config.yaml"))
@@ -94,7 +98,7 @@ func initSignIn(ctx context.Context, c *cli.Command, verbose bool) (initAccount,
 			return initAccount{}, errTokenRejected
 		}
 	}
-	account.unconfirmed = token != "" && account.login == ""
+	account.unconfirmed = account.login == "" && (token != "" || refused)
 	return account, nil
 }
 
@@ -325,7 +329,7 @@ func printNextStep(account initAccount, setup initSetup, now time.Time) {
 	// The start page follows an account's first computer; the commands page shows the next one's
 	page := web + "/start"
 	if account.lastCommandAt != nil && account.login != "" {
-		page = web + "/users/" + account.login + "/commands"
+		page = web + "/users/" + url.PathEscape(account.login) + "/commands"
 	}
 	if step != "" {
 		color.Bold.Println("One step left:")
