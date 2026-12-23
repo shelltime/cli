@@ -125,7 +125,7 @@ func commandDoctor(ctx context.Context, c *cli.Command) error {
 		return doctorOutcome(results)
 	}
 
-	color.Cyan.Println("🩺 Running shelltime doctor...")
+	color.Gray.Println("Checking your setup...")
 	results := runDoctorChecks(ctx, opts)
 	printDoctorReport(results)
 
@@ -136,12 +136,12 @@ func commandDoctor(ctx context.Context, c *cli.Command) error {
 		color.Yellow.Println("\nNone of these problems can be fixed automatically; follow the steps above.")
 	case fix && len(fixes) > 0:
 		if applyDoctorFixes(ctx, c, fixes, c.Bool("yes")) {
-			color.Cyan.Println("\n🩺 Re-running checks...")
+			color.Cyan.Println("\nChecking again...")
 			results = runDoctorChecks(ctx, opts)
 			printDoctorSummary(results, false)
 		}
 	case len(fixes) > 0:
-		color.Cyan.Printf("\nRun 'shelltime doctor --fix' to apply %d of these fixes automatically.\n", len(fixes))
+		color.Cyan.Printf("\nRun `shelltime doctor --fix` to apply the %d auto-fixable ones.\n", len(fixes))
 	}
 
 	return doctorOutcome(results)
@@ -196,18 +196,40 @@ func writeDoctorJSON(results []doctorResult) error {
 	return err
 }
 
+// printDoctorReport prints the checks by section, then the summary. A section whose every check was
+// skipped (an agent that isn't on this machine) is a line under "Not checked" at the end.
 func printDoctorReport(results []doctorResult) {
-	section := ""
+	checked := map[string]bool{}
 	for _, r := range results {
+		if r.Status != doctorSkip {
+			checked[r.Section] = true
+		}
+	}
+
+	section := ""
+	var notChecked []doctorResult
+	for _, r := range results {
+		if !checked[r.Section] {
+			notChecked = append(notChecked, r)
+			continue
+		}
 		if r.Section != section {
 			printSectionHeader(r.Section)
 			section = r.Section
 		}
 		printDoctorResult(r)
 	}
+	if len(notChecked) > 0 {
+		printSectionHeader("Not checked")
+		for _, r := range notChecked {
+			printDoctorResult(r)
+		}
+	}
 	printDoctorSummary(results, true)
 }
 
+// printDoctorResult prints what a check found. How to fix a problem is left to the summary's
+// "How to fix" list, so only what isn't a problem has its tip here.
 func printDoctorResult(r doctorResult) {
 	switch r.Status {
 	case doctorOK:
@@ -221,14 +243,9 @@ func printDoctorResult(r doctorResult) {
 	case doctorSkip:
 		printSkip(r.Message)
 	}
-	if r.Fix == "" {
-		return
+	if r.Fix != "" && r.Status != doctorWarn && r.Status != doctorFail {
+		color.Gray.Printf("    → %s\n", r.Fix)
 	}
-	label := "fix"
-	if r.Status != doctorWarn && r.Status != doctorFail {
-		label = "tip"
-	}
-	color.Gray.Printf("      → %s: %s\n", label, r.Fix)
 }
 
 // doctorAction is one step of the "How to fix" list together with the problems it resolves.
@@ -268,33 +285,32 @@ func groupDoctorActions(results []doctorResult) []*doctorAction {
 	return actions
 }
 
-// printDoctorSummary prints the counts and the "How to fix" list. markAuto tags the steps
-// `doctor --fix` can handle.
-func printDoctorSummary(results []doctorResult, markAuto bool) {
+// printDoctorSummary prints the counts and the "How to fix" list. underReport says the problems
+// were just listed, so the list needs only the steps, and tags those `doctor --fix` can handle;
+// after the fixes ran, each step names the problems it is for.
+func printDoctorSummary(results []doctorResult, underReport bool) {
 	s := summarizeDoctor(results)
-	fmt.Println()
-	color.Style{color.FgCyan, color.OpBold}.Println("Summary")
-	fmt.Printf("  %d passed · %d warnings · %d failed · %d skipped\n", s.OK, s.Warn, s.Fail, s.Skip)
+	counts := fmt.Sprintf("%d passed · %s · %d failed · %d skipped", s.OK, countOf(s.Warn, "warning"), s.Fail, s.Skip)
 
 	actions := groupDoctorActions(results)
 	if len(actions) == 0 {
-		color.Green.Println("\n✓ Everything looks good.")
+		color.Green.Printf("\n✓ Everything looks good: %s\n", counts)
 		return
 	}
+	fmt.Printf("\n%s\n", counts)
 
-	fmt.Println()
-	color.Style{color.FgCyan, color.OpBold}.Println("How to fix")
+	printSectionHeader("How to fix")
 	for i, action := range actions {
 		heading := action.fix
 		if heading == "" {
 			heading = action.problems[0].Message
 		}
 		auto := ""
-		if markAuto && action.auto {
+		if underReport && action.auto {
 			auto = color.Green.Render(" (auto-fixable)")
 		}
 		fmt.Printf("  %d. %s%s\n", i+1, heading, auto)
-		if action.fix == "" {
+		if underReport || action.fix == "" {
 			continue
 		}
 		for _, r := range action.problems {
@@ -324,8 +340,7 @@ func collectDoctorFixes(results []doctorResult) []*doctorFix {
 // applyDoctorFixes asks for confirmation (unless assumeYes) and runs the fixes. It reports whether
 // any fix was attempted.
 func applyDoctorFixes(ctx context.Context, c *cli.Command, fixes []*doctorFix, assumeYes bool) bool {
-	fmt.Println()
-	color.Style{color.FgCyan, color.OpBold}.Println("Automatic fixes")
+	printSectionHeader("Automatic fixes")
 	for i, f := range fixes {
 		fmt.Printf("  %d. %s\n", i+1, f.Label)
 	}
@@ -358,7 +373,6 @@ func applyDoctorFixes(ctx context.Context, c *cli.Command, fixes []*doctorFix, a
 
 func printSectionHeader(title string) {
 	color.Style{color.FgCyan, color.OpBold}.Println("\n" + title)
-	fmt.Println(strings.Repeat("-", len(title)))
 }
 
 func printSuccess(message string) {

@@ -64,10 +64,7 @@ func commandInit(ctx context.Context, c *cli.Command) error {
 	printDaemonStep(verbose, daemonErr)
 
 	// Steps 4 and 5: Claude Code, Codex, and (when detected) Grok Build OTEL configuration
-	ccErr := runInitStep(verbose, func() error {
-		_, err := installCCOtelConfig()
-		return err
-	})
+	ccErr := runInitStep(verbose, installCCOtelConfig)
 	codexErr := runInitStep(verbose, installCodexOtelConfig)
 	agents := []agentSetupStep{
 		{name: "Claude Code", config: "Claude Code OTEL config", retry: "shelltime cc install", err: ccErr},

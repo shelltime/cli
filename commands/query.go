@@ -177,10 +177,8 @@ func commandQuery(ctx context.Context, c *cli.Command) error {
 				actionType, actionType)
 		}
 	} else if showQueryTip(cfg) {
-		color.Yellow.Printf("\nTip: Let shelltime q run the commands it suggests:\n")
-		color.Yellow.Printf("   shelltime config enable ai.agent view        # read-only commands\n")
-		color.Yellow.Printf("   shelltime config enable ai.agent view,edit   # and commands that change files\n")
-		color.Yellow.Printf("   Hide tips: shelltime config disable ai.showTips\n")
+		color.Yellow.Println("\nTip: to let shelltime q run read-only commands itself, run `shelltime config enable ai.agent view`.")
+		color.Gray.Println("To hide tips, run `shelltime config disable ai.showTips`.")
 	}
 
 	return nil

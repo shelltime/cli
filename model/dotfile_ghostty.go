@@ -160,7 +160,6 @@ func (g *GhosttyApp) Save(ctx context.Context, files map[string]string, isDryRun
 		if isDryRun {
 			// In dry-run mode, show the diff
 			fmt.Printf("\n📄 %s:\n", expandedPath)
-			fmt.Println("--- Changes to be applied ---")
 
 			// Show added keys (from remote)
 			remoteKeys := make(map[string]string)
@@ -187,10 +186,8 @@ func (g *GhosttyApp) Save(ctx context.Context, files map[string]string, isDryRun
 			}
 
 			if !hasChanges {
-				fmt.Println("No new keys from remote")
+				fmt.Println("Nothing to add")
 			}
-
-			fmt.Println("--- End of changes ---")
 			continue
 		}
 

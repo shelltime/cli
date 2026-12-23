@@ -10,8 +10,6 @@ import (
 	"os/user"
 	"path/filepath"
 	"strings"
-
-	"github.com/gookit/color"
 )
 
 // ClaudeSettingsAICodeOtelEnvService installs the Claude Code OTEL env vars into the `env` object of
@@ -115,8 +113,6 @@ func (s *ClaudeSettingsAICodeOtelEnvService) Install() error {
 	if err := s.writeSettings(root, mode); err != nil {
 		return err
 	}
-
-	color.Green.Printf("Claude Code OTEL config installed in %s\n", s.settingsPath)
 	return nil
 }
 

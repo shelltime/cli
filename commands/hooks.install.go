@@ -25,7 +25,6 @@ func commandHooksInstall(ctx context.Context, c *cli.Command) error {
 		return nil
 	}
 
-	color.Yellow.Println("🔍 Starting hooks installation...")
 	printHookResults(installShellHooks())
 	return nil
 }

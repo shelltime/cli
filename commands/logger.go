@@ -56,6 +56,21 @@ func SetupLogger(baseFolder string) {
 	slog.Debug("Setting up logger", slog.String("version", commitID))
 }
 
+// LogFailure writes why a command failed to the log file. A command that never set the
+// logger up would log to stderr, right above the message main prints there, so the file is
+// opened for it; without ShellTime's folder there is no log, and none is worth creating it.
+func LogFailure(baseFolder string, err error) {
+	if loggerFile == nil && !SKIP_LOGGER_SETTINGS {
+		if _, statErr := os.Stat(baseFolder); statErr != nil {
+			return
+		}
+		if SetupLogger(baseFolder); loggerFile == nil {
+			return
+		}
+	}
+	slog.Error("CLI error", slog.Any("err", err))
+}
+
 func CloseLogger() {
 	if SKIP_LOGGER_SETTINGS {
 		return
