@@ -41,7 +41,7 @@ Run a single command to sign in, install shell hooks (zsh, bash, fish), start th
 shelltime init
 ```
 
-- Pass `--email you@example.com` to approve via the ShellTime iOS app (no browser required), `--token <token>` for headless setups, or `--verbose` for detailed output.
+- Pass `--qrcode` to sign in by scanning a QR code with the ShellTime app on your phone, `--email you@example.com` to approve via the ShellTime iOS app (neither needs a browser), `--token <token>` for headless setups, or `--verbose` for detailed output.
 - Grok Build Agents Window and Antigravity hooks live in each repository by default (or add `--global` to track all local workspaces). Grok Build Terminal UI (`grok`) sends native OpenTelemetry via `~/.grok/config.toml`.
 
 <details>
@@ -59,7 +59,7 @@ shelltime agy install      # run in a repo (or pass --global)
 
 </details>
 
-No browser on this machine? `shelltime auth --qrcode` draws a QR code in the terminal (at least 40 columns by 24 rows). Scan it with the ShellTime app on an iPhone or Android phone that is signed in (**You**, then the scan button at the top), check that both show the same number, and approve. Then run the other steps above.
+No browser on this machine? `shelltime init --qrcode` (or `shelltime auth --qrcode` for the sign-in alone) draws a QR code in the terminal (at least 40 columns by 24 rows). Scan it with the ShellTime app on an iPhone or Android phone that is signed in (**You**, then the scan button at the top), check that both show the same number, and approve.
 
 ## Commands
 

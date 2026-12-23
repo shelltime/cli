@@ -69,7 +69,7 @@ func ApplyTokenByQRCode(_ctx context.Context, config model.ShellTimeConfig) (str
 			reason = apiErr.Message
 		}
 		color.Red.Println(" ❌ Couldn't get a sign-in code: " + reason)
-		color.Yellow.Println("Run `shelltime auth` without --qrcode to sign in with your browser instead.")
+		color.Yellow.Println("Run the command without --qrcode to sign in with your browser instead.")
 		return "", fmt.Errorf("%w: %w", ErrAuthNotApproved, err)
 	}
 	code, err := newTerminalQR(ticket.URL)
@@ -104,7 +104,7 @@ func ApplyTokenByQRCode(_ctx context.Context, config model.ShellTimeConfig) (str
 		} else {
 			color.Red.Println(" ❌ The code expired before it was scanned.")
 		}
-		fmt.Println("    Run `shelltime auth --qrcode` for a new one.")
+		fmt.Println("    Run the command again for a new one.")
 	default:
 		color.Red.Println(" ❌ " + err.Error())
 	}
@@ -147,7 +147,7 @@ func (s *qrScreen) showCode(code terminalQR) {
 			"  the scan button at the top of You.",
 		}
 	}
-	s.draw(text, len(text))
+	s.draw(text, s.wrapped(text))
 	s.status()
 }
 

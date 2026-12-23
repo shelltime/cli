@@ -32,10 +32,7 @@ var AuthCommand *cli.Command = &cli.Command{
 			Required: false,
 		},
 		emailFlag,
-		&cli.BoolFlag{
-			Name:  "qrcode",
-			Usage: "Sign in by scanning a QR code with the ShellTime app on your iPhone or Android phone",
-		},
+		qrcodeFlag,
 	},
 	Action:       commandAuth,
 	StopOnNthArg: flagsEndAtFirstArg,
@@ -48,6 +45,12 @@ var emailFlag = &cli.StringFlag{
 	Aliases:  []string{"e"},
 	Usage:    "Sign in by approving a request on the iPhone of the account with this email (ShellTime iOS app)",
 	Required: false,
+}
+
+// qrcodeFlag signs in by scanning a code in the terminal with the ShellTime app.
+var qrcodeFlag = &cli.BoolFlag{
+	Name:  "qrcode",
+	Usage: "Sign in by scanning a QR code with the ShellTime app on your iPhone or Android phone",
 }
 
 // ErrAuthNotApproved means signing in through the app did not complete:

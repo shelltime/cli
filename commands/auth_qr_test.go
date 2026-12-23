@@ -119,6 +119,26 @@ func TestAuthWithQRCodeNeedsATerminal(t *testing.T) {
 	}
 }
 
+// init signs in with the same flags. Both of these end before it installs anything.
+func TestInitTakesQRCode(t *testing.T) {
+	run := func(args ...string) (string, error) {
+		home := t.TempDir()
+		t.Setenv("HOME", home)
+		app := &cli.Command{Commands: []*cli.Command{InitCommand}}
+		return home, app.Run(context.Background(), append([]string{"shelltime", "init"}, args...))
+	}
+
+	useQRTerminal(t, 0, 0, false)
+	home, err := run("--qrcode")
+	require.ErrorContains(t, err, "--qrcode needs a terminal")
+	assert.NoDirExists(t, filepath.Join(home, model.COMMAND_BASE_STORAGE_FOLDER))
+
+	useQRTerminal(t, 80, 24, true)
+	useFakeAppApproval(t, &fakeAppApproval{ticket: testQRTicket, steps: []pollStep{statusStep(model.AppApprovalDenied)}})
+	_, err = run("--qrcode")
+	require.ErrorIs(t, err, ErrAuthNotApproved)
+}
+
 // An address too long for the window, once the server named it.
 func TestApplyTokenByQRCodeLargerCode(t *testing.T) {
 	useQRTerminal(t, 80, 24, true)
