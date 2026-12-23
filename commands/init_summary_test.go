@@ -31,7 +31,6 @@ type initTest struct {
 	// answer is the server's reply to every request, status its code
 	answer   string
 	status   int
-	queries  []string
 	daemonUp bool
 }
 
@@ -54,12 +53,7 @@ func setupInitTest(t *testing.T) *initTest {
 	initDaemonWait = 0
 	initInstallDaemon = func(context.Context, *cli.Command) error { return nil }
 
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var body struct {
-			Query string `json:"query"`
-		}
-		_ = json.NewDecoder(r.Body).Decode(&body)
-		it.queries = append(it.queries, body.Query)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(it.status)
 		_, _ = w.Write([]byte(it.answer))
 	}))
@@ -178,7 +172,7 @@ See it arrive: https://shelltime.xyz/start`, out)
 ○ Antigravity found, not connected
     shelltime agy install --global
 
-Last command received: 2 minutes ago
+Last command from your account: 2 minutes ago
 Your dashboard: https://shelltime.xyz`, out)
 }
 
@@ -191,7 +185,7 @@ func TestInit_AnotherComputer(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, out, "One step left:")
 	assert.Contains(t, out, "See it arrive: https://shelltime.xyz/users/ada/commands")
-	assert.NotContains(t, out, "Last command received")
+	assert.NotContains(t, out, "Last command from your account")
 }
 
 // Without an answer the saved sign-in stays: a new one would need the server too.
@@ -200,13 +194,16 @@ func TestInit_ServerDoesNotAnswer(t *testing.T) {
 	it.answer = setupAnswer("ada", "null")
 	_, err := it.run(t, "--token", "st_v1_first")
 	require.NoError(t, err)
-	it.status, it.answer = http.StatusBadGateway, "bad gateway"
+	// A 403 is a firewall or a proxy in front of the server, not its word on the token
+	for _, status := range []int{http.StatusBadGateway, http.StatusForbidden} {
+		it.status, it.answer = status, http.StatusText(status)
 
-	out, err := it.run(t)
-	require.NoError(t, err)
-	assert.True(t, strings.HasPrefix(out, "○ ShellTime can't be reached now. Your saved sign-in is kept\n    shelltime doctor\n✓ Daemon running\n"), out)
-	assert.True(t, strings.HasSuffix(out, "See it arrive: https://shelltime.xyz/start"), out)
-	assert.Equal(t, "st_v1_first", it.token(t))
+		out, err := it.run(t)
+		require.NoError(t, err)
+		assert.True(t, strings.HasPrefix(out, "○ ShellTime can't be reached now. Your saved sign-in is kept\n    shelltime doctor\n✓ Daemon running\n"), out)
+		assert.True(t, strings.HasSuffix(out, "See it arrive: https://shelltime.xyz/start"), out)
+		assert.Equal(t, "st_v1_first", it.token(t))
+	}
 }
 
 func TestInit_TokenRejected(t *testing.T) {
@@ -439,7 +436,7 @@ func TestPrintNextStep(t *testing.T) {
 
 	last := now.Add(-3 * 24 * time.Hour)
 	account.lastCommandAt = &last
-	assert.Equal(t, "Last command received: 3 days ago\nYour dashboard: https://shelltime.xyz\nExpected newer ones? Run `shelltime doctor --fix`.",
+	assert.Equal(t, "Last command from your account: 3 days ago\nYour dashboard: https://shelltime.xyz\nExpected newer ones? Run `shelltime doctor --fix`.",
 		print(account, initSetup{shells: []string{"zsh"}, ready: true}))
 	// Without a shell hook those commands came from another computer
 	assert.Equal(t, "Your dashboard: https://shelltime.xyz", print(account, initSetup{agents: []string{"Claude Code"}, ready: true}))

@@ -130,13 +130,14 @@ func (a *initAccount) ask(ctx context.Context) error {
 
 // isTokenRejected reports whether err is the server refusing token, the saved one or --token's. A cloud
 // environment adds its token to requests on their way out, which may not have started yet when
-// its setup script runs init, so that one is never refused.
+// its setup script runs init, so that one is never refused. Only a 401 is the server's word on a
+// token: a 403 comes from what is in front of it (a firewall, a company's proxy).
 func isTokenRejected(token string, err error) bool {
 	if token == "" || token == model.ProxyInjectedToken {
 		return false
 	}
 	status, ok := errors.AsType[*model.HTTPStatusError](err)
-	return ok && (status.StatusCode == http.StatusUnauthorized || status.StatusCode == http.StatusForbidden)
+	return ok && status.StatusCode == http.StatusUnauthorized
 }
 
 func printSignedIn(account initAccount) {
@@ -310,7 +311,8 @@ func printNextStep(account initAccount, setup initSetup, now time.Time) {
 		hasShells := len(setup.shells) > 0
 		ago := now.Sub(*account.lastCommandAt)
 		if hasShells {
-			color.Normal.Printf("Last command received: %s\n", agoText(ago))
+			// The account's, since the server doesn't say which computer it came from
+			color.Normal.Printf("Last command from your account: %s\n", agoText(ago))
 		}
 		color.Normal.Printf("Your dashboard: %s\n", initLink.Sprint(web))
 		if hasShells && ago >= 24*time.Hour {
