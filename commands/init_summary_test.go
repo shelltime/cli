@@ -243,6 +243,12 @@ func TestInit_TokenUnconfirmed(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, out, "○ Token saved, but ShellTime hasn't confirmed it yet\n    shelltime doctor\n")
 	assert.NotContains(t, out, "Signed in")
+
+	// Nor does it refuse the saved one, so running init again keeps it and asks for no new sign-in
+	out, err = it.run(t)
+	require.NoError(t, err)
+	assert.True(t, strings.HasPrefix(out, "○ Token saved, but ShellTime hasn't confirmed it yet\n    shelltime doctor\n✓ Daemon running\n"), out)
+	assert.Equal(t, "st_v1_second", it.token(t))
 }
 
 // A sign-in with a code gets its token from the server, so without an answer it is a sign-in all the

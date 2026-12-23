@@ -61,7 +61,8 @@ func FetchSetupStatus(ctx context.Context, config ShellTimeConfig) (SetupStatus,
 		return status, nil
 	}
 
-	// A server that couldn't be reached, or that refused the token, says the same twice
+	// A server that couldn't be reached or refused the token says the same twice, and so does
+	// whatever answers 403 in front of it: both questions go to the same address
 	if _, unreachable := errors.AsType[*url.Error](err); unreachable {
 		return SetupStatus{}, err
 	}

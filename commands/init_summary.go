@@ -38,8 +38,9 @@ type initAccount struct {
 	config model.ShellTimeConfig
 	login  string // "" when the server couldn't be asked
 	kept   bool   // the saved sign-in still works, so init didn't sign in again
-	// unconfirmed is true for a --token that is saved without the server saying whose it is, and
-	// for a sign-in with the browser or a code, whose token came from the server, once it refuses it
+	// unconfirmed is true for a --token that is saved without the server saying whose it is, for a
+	// saved sign-in it answers without saying so, and for a sign-in with the browser or a code,
+	// whose token came from the server, once it refuses it
 	unconfirmed bool
 	// asked is true when the server said whether it has a command from the account
 	asked bool
@@ -103,7 +104,8 @@ func initSignIn(ctx context.Context, c *cli.Command, verbose bool) (initAccount,
 }
 
 // savedSignIn is the account of the saved token, unless the server refuses it. One the server
-// couldn't be asked about is kept too: signing in again needs the server as well.
+// couldn't be asked about is kept too: signing in again needs the server as well. An answer that
+// names no account refuses nothing either, so it stays, unconfirmed.
 func savedSignIn(ctx context.Context) (initAccount, bool) {
 	config, err := configService.ReadConfigFile(ctx, model.WithSkipCache())
 	if err != nil || strings.TrimSpace(config.Token) == "" {
@@ -113,7 +115,8 @@ func savedSignIn(ctx context.Context) (initAccount, bool) {
 	if err := account.ask(ctx); err != nil {
 		return account, !isTokenRejected(config.Token, err)
 	}
-	return account, account.login != ""
+	account.unconfirmed = account.login == ""
+	return account, true
 }
 
 // ask fills in what the server knows about the account.
@@ -141,12 +144,12 @@ func isTokenRejected(token string, err error) bool {
 }
 
 func printSignedIn(account initAccount) {
-	if account.login == "" && account.kept {
-		printNotDone("ShellTime can't be reached now. Your saved sign-in is kept", "shelltime doctor")
-		return
-	}
 	if account.unconfirmed {
 		printNotDone("Token saved, but ShellTime hasn't confirmed it yet", "shelltime doctor")
+		return
+	}
+	if account.login == "" && account.kept {
+		printNotDone("ShellTime can't be reached now. Your saved sign-in is kept", "shelltime doctor")
 		return
 	}
 	if account.login == "" {
@@ -199,7 +202,7 @@ func hookAgentsFound(lookPath func(string) (string, error)) []hookAgent {
 	}
 	if cursorHooksDetected(lookPath) {
 		name := cursorHooks.name
-		// The terminal UI reports on its own, and init has just connected it under that name
+		// The terminal UI reports on its own, and init says under that name how connecting it went
 		if grokTUIDetected(lookPath) {
 			name = "Grok Build's Agents Window"
 		}
