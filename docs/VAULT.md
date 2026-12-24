@@ -108,7 +108,7 @@ Every vault read and write is logged with timestamp, action, channel (CLI, API, 
 
 ## Direct HTTP API
 
-Scripts can also fetch secrets directly with your CLI token:
+Scripts can also fetch secrets directly with an API token that has the `vault:read` [permission](CONFIG.md#token-permissions). Create one that does nothing else under **Settings › API Tokens** on the web, starting from **Secrets reader**:
 
 ```bash
 # JSON response with full value

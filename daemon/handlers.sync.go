@@ -42,6 +42,10 @@ func handlePubSubSync(ctx context.Context, socketMsgPayload any) error {
 	}
 
 	err = sendTrackArgsToServer(ctx, syncMsg)
+	if model.IsInsufficientScope(err) {
+		slog.Warn("The API token may not send commands, dropping them", slog.Int("count", len(syncMsg.Data)))
+		return nil
+	}
 	if err == nil || syncCircuitBreaker == nil || !isRetryableSyncError(err) {
 		return err
 	}
@@ -66,6 +70,9 @@ func handlePubSubSync(ctx context.Context, socketMsgPayload any) error {
 //     token, or a plan limit. The same batch goes through once the user has signed in
 //     again, and dropping it meanwhile loses it like any other failure would.
 //
+// A token without the permission to send it (IsInsufficientScope) is not among them: its
+// owner decided what it may send.
+//
 // A batch the server refused for what it holds (any other 4xx) would be refused again.
 //
 // With several endpoints the error holds every endpoint's failure. The batch is worth
@@ -75,6 +82,9 @@ func isRetryableSyncError(err error) bool {
 		return slices.ContainsFunc(joined.Unwrap(), isRetryableSyncError)
 	}
 
+	if model.IsInsufficientScope(err) {
+		return false
+	}
 	if statusErr, ok := errors.AsType[*model.HTTPStatusError](err); ok {
 		switch statusErr.StatusCode {
 		case http.StatusTooManyRequests, http.StatusRequestTimeout,
@@ -190,7 +200,8 @@ func sendTrackArgsToServer(ctx context.Context, syncMsg model.PostTrackArgs) err
 	)
 
 	if err != nil {
-		if syncCircuitBreaker != nil {
+		// The server is fine when it only refuses the token's permissions
+		if syncCircuitBreaker != nil && !model.IsInsufficientScope(err) {
 			syncCircuitBreaker.RecordFailure()
 		}
 		slog.Error("Failed to sync data to server", slog.Any("err", err))

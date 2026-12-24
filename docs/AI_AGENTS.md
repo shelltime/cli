@@ -97,6 +97,8 @@ shelltime agy install --global      # writes ~/.gemini/config/hooks.json (group:
 
 In cloud/sandbox agent environments, set `SHELLTIME_CLOUD=true` (or `aiCloudOnly: true` in `~/.shelltime/config.yaml`) so ShellTime collects only AI agent telemetry and does not register the ephemeral VM as a regular host.
 
+Give a cloud environment a token of its own that can only send agent data: create it under **Settings › API Tokens** on the web starting from **Cloud agent or CI** (`agents:write`). Add `vault:read` only when the agent has to read secrets. See [Token permissions](CONFIG.md#token-permissions).
+
 - **Claude Code cloud**: Detected automatically via `CLAUDE_CODE_REMOTE=true`.
 - **Grok Build Cloud Agents**: Install ShellTime, authenticate (`shelltime auth --token ...`), set `SHELLTIME_CLOUD=true`, and start `shelltime-daemon` with that environment variable. Repo-level `.cursor/hooks.json` handles the rest.
 - **Antigravity Gemini API sandbox**: Same setup as Grok Build Cloud Agents, with repo-level `.agents/hooks.json`. The sandbox's OS user (`antigravity`) automatically tags Antigravity events as cloud sessions, and `SHELLTIME_CLOUD=true` enables AI-cloud-only mode.

@@ -52,6 +52,10 @@ func handlePubSubHeartbeat(ctx context.Context, socketMsgPayload any) error {
 
 	// Try to send to server
 	response, err := model.SendHeartbeatsToServer(ctx, cfg, heartbeatPayload)
+	if model.IsInsufficientScope(err) {
+		slog.Warn("The API token may not send editor activity, dropping it", slog.Int("count", len(heartbeatPayload.Heartbeats)))
+		return nil
+	}
 	if err != nil {
 		slog.Warn("Failed to send heartbeats to server, saving to local file", slog.Any("err", err))
 		return saveHeartbeatsForResync(heartbeatPayload)

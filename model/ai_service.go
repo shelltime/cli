@@ -65,7 +65,7 @@ func (s *sseAIService) QueryCommandStream(
 		if readErr == nil {
 			var errResp errorResponse
 			if jsonErr := json.Unmarshal(body, &errResp); jsonErr == nil && errResp.ErrorMessage != "" {
-				return fmt.Errorf("%s", errResp.ErrorMessage)
+				return newHTTPStatusError(resp.StatusCode, body)
 			}
 		}
 		return fmt.Errorf("server returned status %d", resp.StatusCode)

@@ -90,6 +90,7 @@ type doctorEnv struct {
 	latestVersion *doctorCall[string]
 	profile       *doctorCall[model.UserProfileResponse]
 	publicKey     *doctorCall[*model.OpenTokenPublicKey]
+	tokenInfo     *doctorCall[model.TokenInfo]
 	// stopPrefetch cancels the prefetched checks; runDoctorChecks calls it when the sections
 	// are done, so a check no section took doesn't run on until its timeout.
 	stopPrefetch context.CancelFunc
@@ -146,8 +147,15 @@ func (env *doctorEnv) prefetchNetworkChecks() {
 		return
 	}
 	env.profile = startDoctorCall(ctx, doctorNetworkTimeout, doctorProfileFetch(cfg))
+	env.tokenInfo = startDoctorCall(ctx, doctorNetworkTimeout, doctorTokenInfoFetch(cfg))
 	if cfg.Encrypted != nil && *cfg.Encrypted {
 		env.publicKey = startDoctorCall(ctx, doctorNetworkTimeout, doctorPublicKeyFetch(cfg))
+	}
+}
+
+func doctorTokenInfoFetch(cfg model.ShellTimeConfig) func(context.Context) (model.TokenInfo, error) {
+	return func(ctx context.Context) (model.TokenInfo, error) {
+		return model.FetchTokenInfo(ctx, model.Endpoint{Token: cfg.Token, APIEndpoint: cfg.APIEndpoint})
 	}
 }
 
@@ -594,7 +602,52 @@ func doctorCheckAccount(env *doctorEnv) []doctorResult {
 		result.Message = fmt.Sprintf("Couldn't reach %s to verify your token: %v", cfg.APIEndpoint, err)
 		result.Fix = "Check your network connection and proxy settings, then run `shelltime doctor` again."
 	}
-	return append(results, result)
+	results = append(results, result)
+	if result.Status == doctorOK {
+		results = append(results, doctorCheckTokenPermissions(env)...)
+	}
+	return results
+}
+
+// doctorCheckTokenPermissions says what the token may not do. It says nothing when the server
+// doesn't tell: one from before permissions has no such endpoint.
+func doctorCheckTokenPermissions(env *doctorEnv) []doctorResult {
+	info, err := doctorFetch(env.ctx, &env.tokenInfo, doctorNetworkTimeout, doctorTokenInfoFetch(env.cfg))
+	if err != nil || info.ID == 0 {
+		return nil
+	}
+	tokensPage := doctorTokensPage(env)
+	result := doctorResult{ID: "auth.permissions", Status: doctorOK}
+	missing := info.MissingCLIScopes()
+	switch {
+	case info.FullAccess:
+		result.Status = doctorInfo
+		result.Message = "Your token is from before permissions and has full access to your account."
+		result.Fix = fmt.Sprintf("Limit it at %s.", tokensPage)
+	case len(missing) == 0:
+		result.Message = "Your token has every permission the CLI uses."
+	default:
+		result.Status = doctorInfo
+		// A permission to send that this computer uses on its own: its data is dropped
+		if slices.Contains(missing, "agents:write") || slices.Contains(missing, "commands:write") && !model.IsAICloudOnly(env.cfg, os.Getenv) {
+			result.Status = doctorWarn
+		}
+		result.Message = fmt.Sprintf("Your token doesn't have these permissions: %s.", strings.Join(missing, ", "))
+		if result.Status == doctorWarn {
+			result.Message += " What it may not send is dropped, not kept for later."
+		}
+		result.Fix = fmt.Sprintf("If that isn't what you want, add them at %s.", tokensPage)
+	}
+	return []doctorResult{result}
+}
+
+// doctorTokensPage is where the account's tokens are managed.
+func doctorTokensPage(env *doctorEnv) string {
+	web := strings.TrimRight(env.cfg.WebEndpoint, "/")
+	if env.login == "" {
+		return web + " (Settings > API Tokens)"
+	}
+	return fmt.Sprintf("%s/users/%s/settings/open-token", web, env.login)
 }
 
 func maskDoctorToken(token string) string {
@@ -663,15 +716,11 @@ func doctorCheckPrivacy(env *doctorEnv) []doctorResult {
 	case err != nil:
 		results = append(results, doctorResult{ID: "privacy.encryption_key", Status: doctorSkip, Message: fmt.Sprintf("Couldn't check your token's encryption key: %v", err)})
 	case strings.TrimSpace(key.PublicKey) == "":
-		tokensPage := strings.TrimRight(cfg.WebEndpoint, "/") + " (Settings → Open Token)"
-		if env.login != "" {
-			tokensPage = fmt.Sprintf("%s/users/%s/settings/open-token", strings.TrimRight(cfg.WebEndpoint, "/"), env.login)
-		}
 		results = append(results, doctorResult{
 			ID:      "privacy.encryption_key",
 			Status:  doctorWarn,
 			Message: "Encryption is on, but your token is an older one without an encryption key, so commands are uploaded unencrypted.",
-			Fix:     fmt.Sprintf("Create a new token at %s, then run `shelltime auth --token <new token>`.", tokensPage),
+			Fix:     fmt.Sprintf("Create a new token at %s, then run `shelltime auth --token <new token>`.", doctorTokensPage(env)),
 		})
 	default:
 		results = append(results, doctorResult{ID: "privacy.encryption_key", Status: doctorOK, Message: "Your token has an encryption key."})

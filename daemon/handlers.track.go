@@ -255,7 +255,12 @@ func flushTrackStore(ctx context.Context, store model.CommandStore, cfg model.Sh
 		Meta:     result.Meta.WithOSInfo(),
 	}
 
-	if err := sendTrackArgsToServer(ctx, args); err != nil {
+	switch err := sendTrackArgsToServer(ctx, args); {
+	case model.IsInsufficientScope(err):
+		// The token may not send commands: let these go, as if sent, rather than pile them up
+		// and ask again for good
+		slog.Warn("The API token may not send commands, dropping them", slog.Int("count", len(args.Data)))
+	case err != nil:
 		slog.Error("Failed to send tracking data from command store", slog.Any("err", err))
 		// Leave the data in the store and don't advance the cursor. The next post
 		// sends again (these commands are past the flush interval or flushCount by
