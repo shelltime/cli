@@ -93,6 +93,23 @@ webEndpoint: "https://shelltime.xyz"
 
 In a Claude Code cloud environment set up with [cloud.bash](https://github.com/shelltime/installation/blob/main/cloud.bash), the token is `proxy-injected`: the environment keeps your real token as a network secret, and its agent proxy adds it to every request for `api.shelltime.xyz`, so the CLI sends none itself. See [Track your Claude Code cloud sessions](https://shelltime.xyz/blogs/track-claude-code-cloud-sessions).
 
+#### Token permissions
+
+A token carries the permissions it was given. `shelltime init` and `shelltime auth` get one with everything the CLI uses, which you can narrow on the page that approves a browser sign-in. For a server or a cloud environment, create one that can do less under **Settings › API Tokens** on the web and pass it with `--token`; you can change its permissions there at any time.
+
+| Permission | What needs it |
+|---|---|
+| `commands:write` | sending the commands you run |
+| `commands:read` | `shelltime rg` |
+| `agents:write` | coding agent usage: telemetry, hooks, quotas, pull requests |
+| `agents:read` | the usage in `shelltime cc statusline`; with `agents:write`, `shelltime cc projects` |
+| `editor:write` | the editor plugins' activity |
+| `vault:read`, `vault:write` | `shelltime vault` |
+| `dotfiles:read`, `dotfiles:write` | `shelltime dotfiles`, `shelltime alias` |
+| `ai:use` | `shelltime q` |
+
+A command that needs a permission the token doesn't have names it. What the daemon collects and the token may not send is dropped, not kept for later. `shelltime doctor` lists the permissions the token lacks. Tokens from before permissions keep full access to your account until you limit them on the same page.
+
 ### Sync Settings
 
 | Option | Type | Default | Description |
@@ -650,7 +667,7 @@ shelltime config view   # the merged configuration
 shelltime doctor        # a health check of the whole setup
 ```
 
-`shelltime doctor` checks the config files, your token (against the server), data masking and
+`shelltime doctor` checks the config files, your token (against the server, and what it may do), data masking and
 encryption, the daemon, the shell hook for your current shell, the Claude Code and Codex
 integrations, the AI usage receiver (`aiCodeOtel`) and queued uploads. Every problem comes with
 the command or config change that fixes it.

@@ -328,6 +328,10 @@ func TestDoctorCheckAccount(t *testing.T) {
 	var status int
 	var body, authHeader string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/token" { // TestDoctorCheckTokenPermissions
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
 		authHeader = r.Header.Get("Authorization")
 		assert.Equal(t, "/api/v2/graphql", r.URL.Path)
 		w.WriteHeader(status)
@@ -354,6 +358,62 @@ func TestDoctorCheckAccount(t *testing.T) {
 
 	srv.Close()
 	assert.Equal(t, doctorWarn, findDoctorResult(t, doctorCheckAccount(env), "auth.server").Status, "unreachable server")
+}
+
+func TestDoctorCheckTokenPermissions(t *testing.T) {
+	setupDoctorTest(t)
+
+	var body string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/token" {
+			_, _ = w.Write([]byte(`{"data":{"fetchUser":{"id":1,"login":"annatar"}}}`))
+			return
+		}
+		if body == "" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		_, _ = w.Write([]byte(body))
+	}))
+	defer srv.Close()
+
+	env := newTestDoctorEnv(doctorTestConfig(t))
+	env.cfg.APIEndpoint = srv.URL
+	env.cfg.WebEndpoint = "https://shelltime.xyz"
+	permissions := func() doctorResult {
+		t.Helper()
+		return findDoctorResult(t, doctorCheckAccount(env), "auth.permissions")
+	}
+	cliScopes, err := json.Marshal(model.CLITokenScopes)
+	require.NoError(t, err)
+
+	body = `{"id":7,"scopes":[],"fullAccess":true}`
+	result := permissions()
+	assert.Equal(t, doctorInfo, result.Status)
+	assert.Contains(t, result.Fix, "https://shelltime.xyz/users/annatar/settings/open-token")
+
+	body = `{"id":7,"scopes":` + string(cliScopes) + `}`
+	assert.Equal(t, doctorOK, permissions().Status)
+
+	body = `{"id":7,"scopes":["commands:write","agents:write"]}`
+	result = permissions()
+	assert.Equal(t, doctorInfo, result.Status, "reading is a choice")
+	assert.Contains(t, result.Message, "vault:read")
+	assert.NotContains(t, result.Message, "agents:write")
+
+	body = `{"id":7,"scopes":["agents:write"]}`
+	assert.Equal(t, doctorWarn, permissions().Status, "commands are dropped")
+	t.Setenv("CLAUDE_CODE_REMOTE", "true")
+	assert.Equal(t, doctorInfo, permissions().Status, "an AI cloud environment sends no commands")
+
+	body = `{"id":7,"scopes":["commands:write"]}`
+	assert.Equal(t, doctorWarn, permissions().Status, "agent usage is dropped")
+
+	// A server from before permissions says nothing
+	body = ""
+	for _, result := range doctorCheckAccount(env) {
+		assert.NotEqual(t, "auth.permissions", result.ID)
+	}
 }
 
 // In a Claude Code cloud environment the token is a network secret: doctor says so, checks it

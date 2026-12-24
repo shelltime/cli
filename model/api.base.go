@@ -29,6 +29,10 @@ type HTTPRequestOptions[T any, R any] struct {
 type HTTPStatusError struct {
 	StatusCode int
 	Message    string
+	// Reason and Scope say why a token was refused (IsInsufficientScope): Scope is the
+	// permission it lacks, empty when none would do
+	Reason string
+	Scope  string
 }
 
 func (e *HTTPStatusError) Error() string {
@@ -93,14 +97,9 @@ func SendHTTPRequestJSON[T any, R any](opts HTTPRequestOptions[T, R]) error {
 	}
 
 	if resp.StatusCode != http.StatusOK {
-		var msg errorResponse
-		err = json.Unmarshal(buf, &msg)
-		if err != nil {
-			slog.Error("Failed to parse error response", slog.Any("err", err))
-			return &HTTPStatusError{StatusCode: resp.StatusCode, Message: fmt.Sprintf("HTTP error: %d", resp.StatusCode)}
-		}
-		slog.Error("Error response", slog.String("message", msg.ErrorMessage))
-		return &HTTPStatusError{StatusCode: resp.StatusCode, Message: msg.ErrorMessage}
+		statusErr := newHTTPStatusError(resp.StatusCode, buf)
+		slog.Error("Error response", slog.Int("status", resp.StatusCode), slog.String("message", statusErr.Message))
+		return statusErr
 	}
 
 	// Only try to unmarshal if we have a response struct

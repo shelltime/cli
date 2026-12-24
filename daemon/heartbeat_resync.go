@@ -214,11 +214,16 @@ func resyncHeartbeatLine(ctx context.Context, cfg model.ShellTimeConfig, line st
 	return r
 }
 
-// resendHeartbeats sends a saved batch and reports whether the server stored it, by the same
+// resendHeartbeats sends a saved batch and reports whether it is done with: the server stored
+// it, or refuses editor activity from this token. Whether it stored it goes by the same
 // rule as handlePubSubHeartbeat: servers before chunked inserts answer 200 with every row as
 // an error when storing failed.
 func resendHeartbeats(ctx context.Context, cfg model.ShellTimeConfig, payload model.HeartbeatPayload) bool {
 	response, err := model.SendHeartbeatsToServer(ctx, cfg, payload)
+	if model.IsInsufficientScope(err) {
+		slog.Warn("The API token may not send editor activity, dropping saved heartbeats", slog.Int("count", len(payload.Heartbeats)))
+		return true
+	}
 	if err != nil {
 		slog.Warn("Failed to resync heartbeats, keeping for next retry", slog.Any("err", err))
 		return false

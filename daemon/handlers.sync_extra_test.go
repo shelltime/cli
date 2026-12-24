@@ -244,6 +244,8 @@ func TestIsRetryableSyncError(t *testing.T) {
 		// The sender was refused, not the batch: it goes through after the next sign-in
 		{name: "unauthorized", err: &model.HTTPStatusError{StatusCode: http.StatusUnauthorized}, want: true},
 		{name: "forbidden", err: &model.HTTPStatusError{StatusCode: http.StatusForbidden}, want: true},
+		// Its owner decided the token may not send this
+		{name: "missing permission", err: &model.HTTPStatusError{StatusCode: http.StatusForbidden, Reason: "insufficient_scope"}, want: false},
 		{name: "payment required", err: &model.HTTPStatusError{StatusCode: http.StatusPaymentRequired}, want: true},
 		// Several endpoints: one failure that can work later is enough, in any order
 		{name: "refused by one endpoint, failing on another", want: true, err: errors.Join(

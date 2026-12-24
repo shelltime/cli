@@ -305,6 +305,38 @@ func TestX3TrySyncLocalToServer_SyncErrorPropagates(t *testing.T) {
 	require.Error(t, err)
 }
 
+// A token that may not send commands: tracking lets them go instead of asking the server again
+// after every command, while `shelltime sync` says which permission is missing.
+func TestTrySyncLocalToServer_MissingPermission(t *testing.T) {
+	SKIP_LOGGER_SETTINGS = true
+	t.Setenv("HOME", t.TempDir())
+	x3SeedPair(t)
+
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"code":403,"error":"no","reason":"insufficient_scope","scope":"commands:write"}`))
+	}))
+	t.Cleanup(srv.Close)
+	cfg := model.ShellTimeConfig{
+		Token:       "tok",
+		APIEndpoint: srv.URL,
+		SocketPath:  filepath.Join(t.TempDir(), "absent.sock"),
+		FlushCount:  1,
+	}
+
+	err := trySyncLocalToServer(context.Background(), cfg, syncOptions{isForceSync: true})
+	require.ErrorContains(t, err, "commands:write")
+	_, noCursor, err := model.NewFileStore().GetLastCursor(context.Background())
+	require.NoError(t, err)
+	assert.True(t, noCursor, "a sync that was asked for leaves the commands where they are")
+
+	require.NoError(t, trySyncLocalToServer(context.Background(), cfg, syncOptions{}))
+	require.NoError(t, trySyncLocalToServer(context.Background(), cfg, syncOptions{}))
+	assert.Equal(t, int32(2), calls.Load(), "the second run has nothing left to send")
+}
+
 // --- DoSyncData direct ---------------------------------------------------------
 
 // TestX3DoSyncData_HTTPWhenSocketUnready covers the HTTP branch of DoSyncData

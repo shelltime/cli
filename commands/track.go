@@ -308,6 +308,12 @@ func trySyncLocalToServer(
 	}
 
 	err = DoSyncData(ctx, config, result.LatestRecordingTime, result.Data, result.Meta.WithOSInfo())
+	if model.IsInsufficientScope(err) && !isForceSync && !isDryRun {
+		// The token may not send commands. Let these go as if sent, or every command from now
+		// on would ask the server again. `shelltime sync` was asked for, so it says why instead.
+		slog.Warn("The API token may not send commands, dropping them", slog.Int("count", len(result.Data)))
+		return store.SetCursor(ctx, result.LatestRecordingTime)
+	}
 	if err != nil {
 		slog.Error("Failed to send data to server", slog.Any("err", err))
 		return err
