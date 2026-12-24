@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.106](https://github.com/shelltime/cli/compare/v0.1.105...v0.1.106) (2026-12-24)
+
+
+### Features
+
+* **auth:** name the permission a token lacks and drop refused data ([#405](https://github.com/shelltime/cli/issues/405)) ([0eca402](https://github.com/shelltime/cli/commit/0eca402e83e7baca00aa6dd01b476f7267aa5d73))
+
 ## [0.1.105](https://github.com/shelltime/cli/compare/v0.1.104...v0.1.105) (2026-12-23)
 
 
